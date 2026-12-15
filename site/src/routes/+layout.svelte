@@ -1,9 +1,8 @@
 <script lang="ts">
 	import '../app.css';
-	import { base } from '$app/paths';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import { KINDS, loadManifest, type ManifestSource } from '$lib/data.svelte';
+	import { KINDS, loadManifest, type ManifestSource, under } from '#lib/data.svelte.ts';
 
 	let { children } = $props();
 	let sources = $state<ManifestSource[]>([]);
@@ -20,7 +19,8 @@
 		if (href === '/') return path === '/';
 		return path.startsWith(href) || (href === '/bench/' && path.startsWith('/ratio/'));
 	}
-	let path = $derived(page.url.pathname.slice(base.length) || '/');
+	// The route, without the base path: `/bench/[source]` → `/bench/[source]/`.
+	let path = $derived(!page.route.id || page.route.id === '/' ? '/' : `${page.route.id}/`);
 
 	// Dark unless the viewer chose light (app.html applies it before paint).
 	let light = $state(false);
@@ -37,10 +37,10 @@
 </script>
 
 <header>
-	<a class="brand" href="{base}/">{page.data.project.title}</a>
+	<a class="brand" href={under('/')}>{page.data.project.title}</a>
 	<nav>
 		{#each nav as n (n.href)}
-			<a href="{base}{n.href}" class:active={active(n.href)}>{n.label}</a>
+			<a href={under(n.href)} class:active={active(n.href)}>{n.label}</a>
 		{/each}
 	</nav>
 	<button class="theme" onclick={toggleTheme} aria-label={light ? 'Switch to dark theme' : 'Switch to light theme'}>

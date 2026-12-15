@@ -1,6 +1,6 @@
 // Reads the dataset described in DATA.md (format 1) and nothing else.
 // Every file is fetched at most once and kept in memory.
-import { base } from '$app/paths';
+import { resolve } from '$app/paths';
 
 export type Kind = 'bench' | 'fuzz' | 'conformance' | 'size' | 'coverage' | 'compile' | 'ci';
 
@@ -138,11 +138,14 @@ export const FORMAT = 1;
 
 const files = new Map<string, Promise<unknown>>();
 
+/** `path` under the site's root, for links and data: `/bench/x/` → `<base>/bench/x/`. */
+export const under = (path: string) => `${resolve('/')}${path.replace(/^\//, '')}`;
+
 /** Fetch a path relative to the dataset root, once. */
 export function fetchData<T>(path: string): Promise<T> {
 	let p = files.get(path);
 	if (!p) {
-		p = fetch(`${base}/data/${path}`).then((r) => {
+		p = fetch(under(`/data/${path}`)).then((r) => {
 			if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
 			return r.json();
 		});

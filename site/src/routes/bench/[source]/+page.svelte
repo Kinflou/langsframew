@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import SourcePage from '$lib/SourcePage.svelte';
-	import BenchChart from '$lib/BenchChart.svelte';
-	import Shard from '$lib/Shard.svelte';
-	import VirtualTable from '$lib/VirtualTable.svelte';
-	import { fmtNum } from '$lib/data.svelte';
+	import SourcePage from '#lib/SourcePage.svelte';
+	import BenchChart from '#lib/BenchChart.svelte';
+	import Shard from '#lib/Shard.svelte';
+	import VirtualTable from '#lib/VirtualTable.svelte';
+	import { fmtNum } from '#lib/data.svelte.ts';
 
 	type BenchShard = { benches: Record<string, Record<string, number | null>> };
 	let id = $derived(page.params.source ?? '');
