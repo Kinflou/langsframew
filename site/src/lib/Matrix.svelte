@@ -75,8 +75,10 @@
 		for (const s of srcs) for (const [id, f] of Object.entries(s.index.features ?? {})) if (!seen.has(id)) seen.set(id, f);
 		for (const c of columns) for (const f of c.rows.keys()) if (!seen.has(f)) seen.set(f, { title: f, description: null, requires: null, levels: null });
 		// Titles may carry Markdown code spans; show them as plain text.
+		const listed = new Set(srcs.flatMap((s) => Object.keys(s.index.features ?? {})));
 		return [...seen.entries()].map(([id, f]) => ({
 			id,
+			listed: listed.has(id),
 			title: (f.title ?? id).replaceAll('`', ''),
 			description: [f.description, f.requires && `proven at "${f.requires}" or above (${f.levels!.join(' < ')})`].filter(Boolean).join('\n'),
 			requires: f.requires
@@ -136,6 +138,9 @@
 	});
 
 	/** A cell's verdict, or its state for a dataset without verdicts; `metric` picks another row. */
+	// The matrix's rows at `at`: the catalog's features, plus any other (a renamed or
+	// dropped one, from older reports) that a column has a value for there.
+	let atFeatures = $derived(features.filter((f) => f.listed || columns.some((c) => stateOf(c, f.id, atVs[c.k]) !== null)));
 	function stateOf(c: Column, feat: string, vi: number | null, metric?: string): Value | undefined {
 		if (vi === null) return null;
 		const r = c.rows.get(feat);
@@ -300,7 +305,7 @@
 				<tr><th>feature</th>{#each columns as c (c.k + c.subject)}<th>{c.title}</th>{/each}</tr>
 			</thead>
 			<tbody>
-				{#each features as f (f.id)}
+				{#each atFeatures as f (f.id)}
 					<tr>
 						<th title={f.description}>{f.title}</th>
 						{#each columns as c (c.k + c.subject)}
