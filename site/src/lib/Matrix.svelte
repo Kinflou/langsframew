@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { page } from '$app/state';
 	import { UrlState } from './url.svelte';
 	import { loadManifest, loadSource, mark, shortCommit, shortDate, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
@@ -241,11 +242,11 @@
 	const isUrl = (s: string) => /^https?:\/\//.test(s);
 </script>
 
-<svelte:head><title>{matrix} conformance · Comline Observatory</title></svelte:head>
+<svelte:head><title>{matrix} conformance · {page.data.project.title}</title></svelte:head>
 
 <h1>Conformance: {matrix}</h1>
 <p class="secondary">
-	{matrix === 'wire' ? 'Wire features × runtimes.' : matrix === 'codegen' ? 'Generator features × target languages.' : ''}
+	{page.data.matrices.find((m) => m.id === matrix)?.description ?? ''}
 	Each cell is what the producer's own conformance run proved.
 </p>
 {#if err}<p class="error">{err}</p>{/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { base } from '$app/paths';
+	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import SourceCards from '$lib/SourceCards.svelte';
 	import { KINDS, loadManifest, type ManifestSource } from '$lib/data.svelte';
@@ -16,9 +17,9 @@
 	let twoBenches = $derived(sources.filter((s) => s.kind === 'bench' && s.status === 'ok').length >= 2);
 </script>
 
-<svelte:head><title>Comline Observatory</title></svelte:head>
+<svelte:head><title>{page.data.project.title}</title></svelte:head>
 
-<h1>Comline Observatory</h1>
+<h1>{page.data.project.title}</h1>
 <p class="secondary">Benchmarks, fuzzing, conformance, size, coverage, compile times and CI over every published version.</p>
 {#if err}<p class="error">{err}</p>{/if}
 

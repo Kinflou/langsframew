@@ -13,6 +13,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 	import { UrlState } from './url.svelte';
 	import { directionOf, loadSource, shortCommit, shortDate, type Metric, type Source } from './data.svelte';
 	import VersionPicker from './VersionPicker.svelte';
@@ -111,7 +112,7 @@
 	let ctx = $derived<Ctx>({ at, open: (vi) => url.set({ at: label(vi) }), marked: mode === 'multi' ? vs : [], group, text });
 </script>
 
-<svelte:head><title>{heading}{src ? `: ${src.index.title}` : ''} · Comline Observatory</title></svelte:head>
+<svelte:head><title>{heading}{src ? `: ${src.index.title}` : ''} · {page.data.project.title}</title></svelte:head>
 
 <h1>{heading}{src ? `: ${src.index.title}` : ''}</h1>
 {#if src}

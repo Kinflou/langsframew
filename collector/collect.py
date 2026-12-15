@@ -22,7 +22,6 @@ FORMAT = 1
 KINDS = ("bench", "fuzz", "conformance", "size", "compile", "coverage", "ci")
 CI_EVENTS = ("push", "schedule", "workflow_dispatch")
 CI_LIMIT = 1000
-MATRICES = ("wire", "codegen")
 STATES = ("supported", "partial", "ignored", "unsupported")
 UNRELEASED = "unreleased"
 INT_RE = re.compile(r"^(0|[1-9][0-9]*)$")
@@ -413,7 +412,7 @@ def fetch_runs(slug, branch, token):
             url = (f"https://api.github.com/repos/{slug}/actions/runs?status=completed"
                    f"&branch={branch}&event={event}&per_page=100&page={page}")
             headers = {"Accept": "application/vnd.github+json",
-                       "User-Agent": "comline-observatory",
+                       "User-Agent": "langsframew",
                        "X-GitHub-Api-Version": "2022-11-28"}
             if token:
                 headers["Authorization"] = f"Bearer {token}"
@@ -740,9 +739,10 @@ def write_summary(out, entries):
     return put(out, "sources", "summary", {"sources": cards})
 
 
-def write_manifest(out, entries):
+def write_manifest(out, entries, project, matrices):
     manifest = {"format": FORMAT, "generated": now_utc(), "sources": entries,
-                "summary": write_summary(out, entries)}
+                "summary": write_summary(out, entries),
+                "project": project, "matrices": matrices}
     (Path(out) / "manifest.json").write_bytes(dumps(manifest))
 
 
@@ -759,11 +759,21 @@ def manifest_entry(src, index=None, reason=None):
 # ------------------------------------------------------------------ collecting
 
 def load_config(path):
+    """(project, matrices, repos, sources) from `sources.toml` (DATA.md)."""
     try:
         with open(path, "rb") as f:
             doc = tomllib.load(f)
     except (OSError, tomllib.TOMLDecodeError) as e:
         raise ConfigError(f"{path}: {e}")
+    matrices = []
+    for m in doc.get("matrix", []):
+        if not re.fullmatch(r"[a-z0-9-]+", str(m.get("id", ""))):
+            raise ConfigError(f"matrix id {m.get('id')!r} must match [a-z0-9-]+")
+        if any(x["id"] == m["id"] for x in matrices):
+            raise ConfigError(f"duplicate matrix {m['id']}")
+        if not isinstance(m.get("description", ""), str):
+            raise ConfigError(f"matrix {m['id']}: `description` is a string")
+        matrices.append({"id": m["id"], "description": m.get("description")})
     repos = {}
     for r in doc.get("repo", []):
         for k in ("name", "url", "default_branch", "tag"):
@@ -794,8 +804,8 @@ def load_config(path):
             raise ConfigError(f"source {s['id']}: unknown kind {s['kind']!r}")
         if s["repo"] not in repos:
             raise ConfigError(f"source {s['id']}: unknown repo {s['repo']!r}")
-        if s["kind"] == "conformance" and s.get("matrix") not in MATRICES:
-            raise ConfigError(f"source {s['id']}: `matrix` must be wire or codegen")
+        if s["kind"] == "conformance" and s.get("matrix") not in {m["id"] for m in matrices}:
+            raise ConfigError(f"source {s['id']}: `matrix` must name a declared [[matrix]]")
         if "ledger" in s and (s["kind"] != "bench" or not isinstance(s["ledger"], str)):
             raise ConfigError(f"source {s['id']}: `ledger` is a path, on bench sources only")
         f = s.get("features")
@@ -804,7 +814,22 @@ def load_config(path):
         if s["kind"] == "ci":
             s["branch"], s["path"] = repos[s["repo"]]["default_branch"], None
         sources.append(s)
-    return repos, sources
+    return project_config(doc.get("project", {}), sources), matrices, repos, sources
+
+
+def project_config(p, sources):
+    """`[project]`: the site's title, and the bench source the ratio page compares against."""
+    title = p.get("title", "Observatory")
+    if not isinstance(title, str) or not title:
+        raise ConfigError("project: `title` is a non-empty string")
+    baseline = p.get("baseline")
+    if baseline is not None:
+        src = next((s for s in sources if s["id"] == baseline.get("source")), None) \
+            if isinstance(baseline, dict) else None
+        if src is None or src["kind"] != "bench":
+            raise ConfigError("project: `baseline.source` must name a bench source")
+        baseline = {"source": src["id"], "name": baseline.get("name", src["title"])}
+    return {"title": title, "baseline": baseline}
 
 
 class Collector:
@@ -953,7 +978,7 @@ class Collector:
 
 
 def run(sources_path, out, cache, locals_, strict, network=True):
-    repos, sources = load_config(sources_path)
+    project, matrices, repos, sources = load_config(sources_path)
     reset_out(out)
     col = Collector(repos, cache, locals_, network)
     entries, bad = [], 0
@@ -964,7 +989,7 @@ def run(sources_path, out, cache, locals_, strict, network=True):
             bad += 1
             warn(f"{src['id']}: unpublished: {e}")
             entries.append(manifest_entry(src, reason=str(e)))
-    write_manifest(out, entries)
+    write_manifest(out, entries, project, matrices)
     return 1 if strict and bad else 0
 
 

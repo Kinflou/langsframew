@@ -7,6 +7,16 @@ request, and bump `format` when the shape changes.
 ## Inputs: `sources.toml`
 
 ```toml
+[project]
+title = "Comline Observatory"                   # the site's name; default "Observatory"
+# The bench source the ratio page compares against, and what to call it
+# (default: the source's title). Optional.
+baseline = { source = "runtime-bench", name = "Rust" }
+
+[[matrix]]
+id = "wire"                                     # [a-z0-9-]+, unique; conformance sources name it
+description = "Wire features × runtimes."       # shown under the matrix's heading; optional
+
 [[repo]]
 name = "runtime"                                # used in source ids and links
 url = "https://github.com/ComlineProject/runtime"
@@ -28,7 +38,7 @@ ledger = "runtime/core/benches/accepted-regressions.toml"
 [[source]]
 id = "wire-rust"
 kind = "conformance"
-matrix = "wire"                                 # conformance only: wire | codegen
+matrix = "wire"                                 # conformance only: a declared [[matrix]]
 title = "Rust runtime"
 repo = "runtime"
 branch = "main"
@@ -83,6 +93,9 @@ byte-identical output and the same names. Paths inside files are relative to
   "format": 1,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
+  "project": { "title": "Comline Observatory",
+               "baseline": { "source": "runtime-bench", "name": "Rust" } },
+  "matrices": [ { "id": "wire", "description": "Wire features × runtimes." } ],
   "sources": [
     { "id": "runtime-bench", "kind": "bench", "title": "Rust runtime",
       "repo": "runtime", "matrix": null,
@@ -93,6 +106,11 @@ byte-identical output and the same names. Paths inside files are relative to
   ]
 }
 ```
+
+`project` and `matrices` are `[project]` and `[[matrix]]` as configured, with
+the defaults filled in (`baseline` is `null` when not set, as is a missing
+`description`). The site reads them at build time, and falls back to the
+defaults for a manifest that doesn't have them.
 
 A source that fails for any reason (unreachable, no versions, a report that
 doesn't parse) is `"unpublished"` with a `reason`; the run still succeeds. The
