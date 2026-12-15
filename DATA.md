@@ -4,6 +4,7 @@ The collector (`collector/collect.py`) writes this; the site (`site/`) reads
 it. Nothing else is shared between them. Change both sides in one pull
 request, and bump `format` when the shape changes.
 
+
 ## Inputs: `sources.toml`
 
 ```toml
@@ -54,6 +55,7 @@ features = { repo = "specification", path = "features.json" }
 A source's **branch** is walked first-parent, oldest first; each commit that
 changed `path` is one **version**.
 
+
 ## Versions
 
 | Field | Meaning |
@@ -73,6 +75,7 @@ stays as reported and the collector warns on stderr. A cycle's `date` is the
 tag commit's committer date (not the tag object's). Labels are recomputed
 from scratch on every run, so a new tag regroups older versions on its own.
 
+
 ## Output layout
 
 ```
@@ -89,6 +92,7 @@ from scratch on every run, so a new tag regroups older versions on its own.
 JSON is written minified with sorted keys, so an unchanged input gives
 byte-identical output and the same names. Paths inside files are relative to
 `<out>`.
+
 
 ### `manifest.json`
 
@@ -123,6 +127,7 @@ collector exits non-zero only on a bad `sources.toml` or `--strict`.
 `summary` is the path of the summary file (below); the site reads it, and
 only it, for the overview and the `/<kind>/` index pages.
 
+
 ### `summary.<hash>.json`
 
 What each source's card shows, so those pages don't load any source's chunks.
@@ -136,6 +141,7 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
 ```
 
 - `label`, `date`, `release`: the latest version's (the last in `versions`).
+
 - `spark`: the series over the **newest cycle**, one value per version, with
   `null` for a gap; when it has more than 40 points it is reduced to 40 by
   LTTB over its non-null points. Per kind, and `sparkLabel` says which:
@@ -143,9 +149,11 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
   version; fuzz = total `executions`; size = total `bytes`; compile = the
   `total` row; coverage = `total`/`lines`; ci = pass rate over the last 10
   runs (percent); conformance = number of `proven` cells (see "Verdicts").
+
 - `badge`: the status line, `{ "text", "cls" }` (`cls` is a swatch class, or
   `""` for none), computed at the latest version; `null` for bench, or when
   the row it needs is missing.
+
 
 ### `index.<hash>.json`
 
@@ -172,23 +180,30 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
 
 - `cycles` are in release order (tag date), `unreleased` last; only cycles
   with at least one version are listed.
+
 - `metrics` is the union over all versions, sorted by `key` then `metric`. A
   chunk's `values[i]` belongs to `metrics[i]`.
+
 - `group` is `key` up to its last `/` (`null` when there's none); `param` is the
   last segment when it is a plain integer, written as a JSON number
   (`ffi/abi/…/message/4096` → group `ffi/abi/…/message`, param `4096`), so
   payload-size families line up; `null` otherwise.
+
 - `better` is `"higher"`, `"lower"` or `null`: which direction is an improvement
   (see "Which way is better"). `null` for `verdict` and `state` rows.
+
 - `unit` is `null` for `verdict` and `state` rows. Fuzz units: `executions`,
   `inputs` (corpus), `findings`, `s` (seconds), `cases`. A format-2 bench
   metric's unit is its metric name.
+
 - `features` (conformance only): `{ "<feature id>": { "title", "description",
   "requires", "levels" } }` from the source's catalog (see "Catalogs"); `levels`
   is the feature's ladder, weakest first; `requires` and `levels` are `null`
   when it has none. `null` for other kinds.
+
 - `ledger` (bench and conformance): the source's ledger entries, `null` when
   `sources.toml` names none (see "Ledgers").
+
 
 ### Chunks: `cycle-<cycle>.<hash>.json` and `releases.<hash>.json`
 
@@ -212,12 +227,15 @@ the compare table. A cycle chunk holds that cycle's versions; the
 releases chunk holds the one `release` version of each released cycle (empty
 `versions` when there's no tag yet).
 
+
 ### Shards: `v/<version id>.<hash>.json`
 
 The version's report, normalised per kind (below) and nothing else. Loaded
 only when one version is opened or two are compared in detail.
 
+
 ## Kinds
+
 
 ### `bench`
 
@@ -226,6 +244,7 @@ Input (format 1, today's `rust.bench.json`):
 
 - Metric rows: `key` = bench id, `metric` = `"instructions"`, `unit` =
   `"instructions"`, `type` = `"number"`.
+
 - Input format 2 (see the proposal's "several metrics per benchmark"):
   `benches: { "<id>": { "<metric>": { "value", "runner"?, "spread"? } } }`. The
   collector accepts both. A format-2 metric becomes `metric` = `"<metric>"` when
@@ -233,6 +252,7 @@ Input (format 1, today's `rust.bench.json`):
   values from different runners are never in one series. `spread` (the value's
   run-to-run spread, relative: the whole width over the value, e.g. `0.0044`)
   goes into the chunks' `spread` (below).
+
 - Shard: `{ "benches": { "<id>": { "<metric>": value } } }`.
 
 #### Ledgers
@@ -268,6 +288,7 @@ versions, on instruction counts only (a metric without a `@<runner>`: wall time
 is noise). A rise at version `i` of bench `b` is *accepted* when an `accepted`
 entry has `bench` = `b` and `version` = `i`, otherwise *unexplained*.
 
+
 ### `fuzz`
 
 Input: a report written by the `report-fuzz` action, such as core's
@@ -278,12 +299,17 @@ Input: a report written by the `report-fuzz` action, such as core's
 - Metric rows per target: `key` = target, `metric` ∈ `executions`, `corpus`,
   `findings`, `seconds`; `type` = `"number"`. A target with `error` has `null`
   for all four in that version (a gap, never a zero).
+
 - A `proptest` verdict other than `pass` / `fail` is `null`.
+
 - Metric rows per property: `key` = `proptest/<property>`, `metric` =
   `"verdict"`, `type` = `"verdict"`, values `"pass"` / `"fail"` / `null`.
+
 - One row `key` = `proptest`, `metric` = `"cases"`, `type` = `"number"`.
+
 - Shard: the input report unchanged except `commit`, `toolchain`, `date`,
   `run` (already in the version).
+
 
 ### `conformance`
 
@@ -305,9 +331,20 @@ Input, any of three shapes:
   `clox[target=x86_64-unknown-linux-gnu]` (just `clox` without axes). Neither
   may contain `/`. `commit`, `run` and `toolchain` are the version's, as for
   the other kinds; the next two shapes have none.
+
 - a code generator's `features.json` (each generator can publish its own, with the
   same `features` list and only their own entry in `generators`):
-  `{ features: [{id,title,description}], generators: [{ name, support: { "<feature>": { state, proven_by, note, since, tracking, failing? } } }] }`;
+
+  ```json
+  {
+    "features": [ { "id", "title", "description" } ],
+    "generators": [
+      { "name", "support": {
+          "<feature>": { "state", "proven_by", "note", "since", "tracking", "failing"? } } }
+    ]
+  }
+  ```
+
 - a runtime report: `{ runtime, support: { "<feature>": { state, proven_by, note?, tracking?, failing? } } }`.
 
 - Metric rows, `key` = `<subject>/<feature>` (subject = the column, the
@@ -320,9 +357,11 @@ Input, any of three shapes:
     ladder, or `null`. Only when the claim has a `level` field. A level that
     isn't on the feature's ladder is `null`.
   - `metric` = `"verdict"`: computed by the collector, see "Verdicts".
+
 - `index.features`: the source's catalog: `features` in `sources.toml`, else
   its matrix's `catalog`, else the newest version's own `features` list (a
   generator file has one).
+
 - Shard: `{ "subjects": { "<subject>": { "<feature>": { state, level, proven_by, note, tracking, failing } } } }`
   with absent fields as `null` and `proven_by` / `failing` as sorted lists
   (`null` when absent). `level` is as reported. `since` is not carried.
@@ -380,16 +419,26 @@ a point in time: each source at its newest version on or before that date.
 Labels can repeat across sources, so the site's URLs name a version as
 `<source id>:<label>` (`?a=codegen-rust:unreleased-dev.1`).
 
+
 ### `size`
 
 Input (`<name>.size.json`):
-`{ "format": 1, "commit", "toolchain", "run", "artifacts": { "<id>": { "bytes": N, "gzip_bytes": N? } } }`.
+
+```json
+{
+  "format": 1, "commit", "toolchain", "run",
+  "artifacts": { "<id>": { "bytes": N, "gzip_bytes": N? } }
+}
+```
+
 `<id>` names the artifact and how it was built, path-like
 (`ffi/cdylib/x86_64-linux-release`, `ffi/wasm32-release`, `cli/x86_64-linux-release`).
 
 - Metric rows: `key` = artifact id, `metric` ∈ `bytes`, `gzip_bytes`, `unit` =
   `"bytes"`, `type` = `"number"`. Lower is better.
+
 - Shard: `{ "artifacts": { "<id>": { "bytes", "gzip_bytes" } } }`.
+
 
 ### `compile`
 
@@ -403,7 +452,9 @@ last unit, `units` sums a crate's units, build script included).
 - Metric rows: `key` = crate, plus `key` = `total` for `total_seconds`;
   `metric` = `"seconds@<runner>"` (wall time is per runner, like bench format
   2), `unit` = `"s"`, `type` = `"number"`. Lower is better.
+
 - Shard: the input without the envelope fields.
+
 
 ### `coverage`
 
@@ -416,7 +467,9 @@ and a unit is a crate (Rust) or a top-level source directory (TypeScript).
   `lines`, `functions`, `branches` (those present); value = covered ÷ total ×
   100, rounded to 2 decimals (`null` when total is 0); `unit` = `"%"`, `type` =
   `"number"`. **Higher is better.**
+
 - Shard: `{ "totals": C, "units": { … } }` with the raw counts.
+
 
 ### `ci`
 
@@ -430,21 +483,29 @@ GitHub REST API (`GET /repos/{owner}/{repo}/actions/runs`, token from
   `run-<run id>`, `commit` = the run's `head_sha`, `date` = `run_started_at`
   (else `created_at`), `run` = its `html_url`; cycles and labels as for every
   version.
+
 - Metric rows: `key` = workflow name; `metric` ∈ `duration_s` (`updated_at` −
   `run_started_at`; `unit` `"s"`), `attempts` (`run_attempt`; a value above 1
   is a rerun), `conclusion` (`type` `"verdict"`: `success` → `"pass"`,
   `failure` / `timed_out` → `"fail"`, anything else → `null`). A version only
   has values for its own workflow; the rest are `null`.
+
 - `attempts` has `unit` `null` and `better` `"lower"`; `duration_s` has `unit`
   `"s"`, `better` `"lower"`; `conclusion` has `better` `null`.
+
 - A ci version belongs to exactly one workflow: the one whose rows are non-null
   in it (the rest are `null`).
+
 - A "last N days" window over ci versions counts back from the **newest run's**
   `date`, not from the current time, so a quiet repo still shows its history.
+
 - Sizes are decimal: 1 KB = 1000 bytes, 1 MB = 1000 KB (sites format `bytes` that way).
+
 - Shard: `{ "workflow", "event", "conclusion", "run_attempt", "duration_s", "html_url" }`.
+
 - Without a token the API allows 60 requests an hour, which is enough for a
   local run of a few sources; CI passes the job's token.
+
 
 ### Which way is better
 
@@ -453,6 +514,7 @@ The site needs to know whether a rise is good or bad: `coverage`, and fuzz
 lower-is-better. The collector writes the answer into each metric row as
 `better`; `verdict` and `state` rows have `null`. (A ci `attempts` count is
 lower-is-better like the rest.)
+
 
 ## Running
 
@@ -463,24 +525,32 @@ python3 collector/collect.py --sources sources.toml --out site/static/data \
 
 - `--cache` keeps blobless clones between runs (`git clone --filter=blob:none
   --no-checkout`, then `git fetch --tags` and each needed branch).
+
 - `--local name=path` reads an existing checkout instead of cloning. It uses
   that checkout's `origin/<branch>` refs and tags, and never writes to it.
+
 - `--no-network` skips the GitHub API: `ci` sources are unpublished ("ci needs
   the network"). Repositories are still cloned or fetched in the cache.
+
 - A `ci` source's `branch` in the index is the repo's `default_branch` and its
   `path` is `null`; the repo clone (cache or `--local`) is used for tags and
   ancestry only, so a repo without a matching tag has every run `unreleased`.
   An API failure (rate limit, network) unpublishes that source with the reason.
+
 - Exit status: `0` on success, `2` on a bad `sources.toml` (or bad
   arguments), `1` with `--strict` when any source is unpublished. If a
   `--local` or cache repository can't be read the sources using it are
   unpublished.
+
 - `generated` in the manifest is the current time, or `SOURCE_DATE_EPOCH`
   when that is set (the only non-deterministic byte in the output).
+
 - `--out/sources/` is deleted at the start of every run, so stale hashed files
   don't pile up; nothing else outside it is removed.
+
 - `--strict` exits non-zero when any source is unpublished (for local checks;
   CI doesn't pass it).
+
 - Python 3.11+ standard library only (`tomllib`), plus `git`.
 
 `collector/synthetic.py --scale N --out <dir>` writes a dataset in the same
