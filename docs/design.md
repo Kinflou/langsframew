@@ -144,6 +144,111 @@ an `[[acknowledged]]` entry names the claim and the pull request or commit
 that dropped it, with a reason. The verdict is the state from there on, and
 the reason stays on the claim's history.
 
+### Absence
+
+Status: **proposal**
+
+A `supported` claim can be proven; an `unsupported` or `ignored` one is only
+said. Absence is proven the way compilers already test it, with negative
+tests (test262's `negative:`, rustc's UI tests, Lox's
+`// expect runtime error`): the implementation is given the feature and must
+refuse it. The failure to rule out is silent acceptance, a program that runs
+and does the wrong thing.
+
+Refusal is a ladder of its own, and a feature names the level at which a
+negative claim counts as proven:
+
+```toml
+[[ladder]]
+id = "rejection"
+levels = ["fails", "errors", "diagnosed"]        # crashes / exits with an error / names the feature
+
+[[feature]]
+id = "classes/inheritance"
+ladder = "behaviour"
+requires = "passes"
+rejects = "diagnosed"                            # a level of the rejection ladder
+```
+
+A negative claim reports the level its rejection tests reached, in the same
+`level` field, read against the rejection ladder:
+
+```json
+"classes/inheritance": {
+  "state": "unsupported",
+  "level": "diagnosed",
+  "proven_by": ["test/reject/inheritance.lox"]
+}
+```
+
+| Verdict | When |
+|---|---|
+| `excluded` | `state` is `unsupported`, and `level` ≥ `rejects` |
+| `declined` | `state` is `ignored`, and `level` ≥ `rejects` |
+| `unsupported`, `ignored` | the `state`, without that evidence (as now) |
+
+`excluded` and `declined` stay apart for the same reason `unsupported` and
+`ignored` do: not done yet is not the same as not doing it. A feature with no
+`rejects` keeps today's reading, since not every absence can be refused (a
+missing optimisation has nothing to reject). A drop from `excluded` to
+`unsupported` is a regression, as for `proven`.
+
+When a report carries both kinds of evidence, the collector checks one
+against the other:
+
+| Flag | When |
+|---|---|
+| `understated` | `state` is negative, but positive evidence reached `requires` |
+| `overstated` | `state` is `supported`, but a rejection test refused it |
+| `unknown` | a catalog feature the subject doesn't mention (shown, not left empty) |
+
+Positive and negative evidence in one claim need two fields; which ones is
+open (see Open questions).
+
+### Composition
+
+Status: **proposal**
+
+A feature can have parts, so `partial` says which parts are missing instead
+of a `note`. A child names its parent; a part the language allows an
+implementation to leave out is `optional`:
+
+```toml
+[[feature]]
+id = "classes"
+title = "Classes"
+
+[[feature]]
+id = "classes/inheritance"
+parent = "classes"
+
+[[feature]]
+id = "classes/static-methods"
+parent = "classes"
+optional = true                                  # default false
+```
+
+A parent no subject claims directly is rolled up from its children:
+
+| Rolled-up verdict | When |
+|---|---|
+| `proven` | every required child is `proven` |
+| `partial` | some required child is `proven`, but not all; the rest are listed |
+| `excluded` | every required child is `excluded` or `declined` |
+| `unproven` | none of the above |
+
+Optional children are shown under the parent but don't decide it, so an
+unproven part isn't counted against an implementation the language lets
+leave it out. Whether a part is optional belongs to the language, like
+`requires`.
+
+A subject may also claim a parent directly, with evidence of its own (an
+umbrella test, or a claim made before the catalog splits the feature). Its
+verdict is then its own claim's, and if that disagrees with its children's
+roll-up the cell is flagged `contradicted` rather than one silently winning.
+
+Nesting is any depth: a child can be a parent.
+
 ### Matrices
 
 Today a conformance source names one of two hard-coded matrices (`wire`,
@@ -259,3 +364,10 @@ platforms, where the actions build the binary).
 - **Forges other than GitHub:** `ci` reads the GitHub API, and the actions
   are GitHub Actions. The collector itself only needs `git`.
 - **The name.**
+- **Two kinds of evidence in one claim** (see Absence): a second field
+  (`rejection_level`, `rejected_by`), or a claim's `level` read against
+  whichever ladder its `state` points at, with the cross-checks fed by a
+  separate report.
+- **Optional parts per implementation:** whether a subject can declare that
+  it doesn't offer an optional part (a feature set, a `no_std` build), or
+  whether that is an axis.
