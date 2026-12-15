@@ -36,6 +36,9 @@ site, producing reports, versions), the [data contract](DATA.md), and the
 ## Development
 
 - [`collector/`](collector/README.md): running the collector, and its tests.
+- [`crates/langsframew/`](crates/langsframew/README.md): the same collector
+  and the actions' producers as one Rust binary, which replaces the Python
+  ([#15](https://github.com/Kinflou/langsframew/issues/15)).
 - [`site/`](site/README.md): running the site, and its budget tests.
 - The actions are in [`.github/actions/`](.github/actions/), each with its
   inputs in its `action.yml`.

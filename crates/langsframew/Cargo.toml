@@ -1,0 +1,22 @@
+[package]
+name = "langsframew"
+version = "0.2.0"
+edition = "2024"
+description = "What a language and its implementations can prove, version by version"
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4.46", default-features = false, features = ["std", "clock"] }
+clap = { version = "4.6.10", features = ["derive"] }
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib"] }
+glob = "0.3.4"
+indexmap = "2.15.0"
+regex = "1.13.2"
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+toml = "1.2.3"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

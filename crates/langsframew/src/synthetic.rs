@@ -1,0 +1,364 @@
+//! A synthetic dataset in the real format, for the site's performance
+//! budget. `scale` multiplies both versions and metrics. Reports are
+//! generated in the collector's input shapes and pushed through its own
+//! normalisers and writers, so the format can't drift. A fixed seed makes it
+//! the same on every run.
+
+use crate::collect::git::Tag;
+use crate::collect::normalise::{self, normaliser};
+use crate::collect::publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
+use crate::collect::{UNRELEASED, Version};
+use chrono::DateTime;
+use serde_json::{Map, Value, json};
+use std::collections::HashMap;
+use std::path::Path;
+
+const RELEASES: [&str; 3] = ["0.1.0", "0.2.0", "0.3.0"]; // then unreleased
+
+/// SplitMix64: small, fast and good enough for made-up data.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    /// In [0, 1).
+    fn random(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn chance(&mut self, p: f64) -> bool {
+        self.random() < p
+    }
+
+    fn uniform(&mut self, a: f64, b: f64) -> f64 {
+        a + (b - a) * self.random()
+    }
+
+    /// In [a, b].
+    fn int(&mut self, a: i64, b: i64) -> i64 {
+        a + (self.next() % (b - a + 1) as u64) as i64
+    }
+
+    fn pick<'a, T>(&mut self, xs: &'a [T]) -> &'a T {
+        &xs[self.next() as usize % xs.len()]
+    }
+
+    fn hash(&mut self) -> String {
+        format!("{:016x}{:016x}{:08x}", self.next(), self.next(), self.next() as u32)
+    }
+}
+
+/// `(id, commit, date, cycle)` per version, and the release tags.
+type Timeline = (Vec<(String, String, String, String)>, HashMap<String, Tag>);
+
+fn fmt(t: i64) -> String {
+    DateTime::from_timestamp(t, 0).expect("in range").format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// `n` versions about `step_hours` apart: three released cycles then unreleased.
+fn timeline(n: usize, step_hours: f64, rng: &mut Rng) -> Timeline {
+    let mut t = 1_767_258_000; // 2026-01-01T09:00:00Z
+    let dates: Vec<i64> = (0..n)
+        .map(|_| {
+            t += (step_hours * 3600.0 * rng.uniform(0.5, 1.5)) as i64;
+            t
+        })
+        .collect();
+    let bounds = [(n * 3 / 10).max(1), (n * 5 / 10).max(2), (n * 7 / 10).max(3)];
+    let tags = RELEASES
+        .iter()
+        .zip(bounds)
+        .map(|(v, b)| {
+            (v.to_string(), Tag { name: format!("v{v}"), version: v.to_string(), date: fmt(dates[b.min(n) - 1] + 300) })
+        })
+        .collect();
+    let rows = dates
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let cycle = bounds.iter().position(|b| i < *b).map_or(UNRELEASED, |k| RELEASES[k]);
+            (rng.hash(), rng.hash(), fmt(*d), cycle.to_string())
+        })
+        .collect();
+    (rows, tags)
+}
+
+/// A conformance source's features and ledger.
+type Ledger<'a> = (&'a Map<String, Value>, &'a [Map<String, Value>]);
+
+struct Emitter<'a> {
+    out: &'a Path,
+    entries: Vec<Value>,
+}
+
+impl Emitter<'_> {
+    /// One source: `make(i, commit, date)` writes version `i`'s report.
+    fn emit(
+        &mut self,
+        (id, kind, title, matrix): (&str, &str, &str, Option<&str>),
+        (rows, tags): &Timeline,
+        ledger: Option<Ledger>,
+        mut make: impl FnMut(usize, &str, &str) -> Value,
+    ) -> std::io::Result<()> {
+        let mut versions = Vec::new();
+        for (i, (vid, commit, date, cycle)) in rows.iter().enumerate() {
+            let rep = make(i, commit, date);
+            let mut norm = if kind == "ci" {
+                normalise::run(&rep)
+            } else {
+                normaliser(kind)(&rep).expect("a synthetic report normalises")
+            };
+            norm.commit = Some(commit.clone());
+            versions.push(Version::new(vid.clone(), commit.clone(), date.clone(), cycle.clone(), norm));
+        }
+        let meta = Meta {
+            id: id.into(),
+            kind: kind.into(),
+            title: title.into(),
+            repo: "syn".into(),
+            repo_url: "https://example.invalid/syn".into(),
+            branch: "main".into(),
+            path: Some("report.json".into()),
+            matrix: json!(matrix),
+        };
+        let (features, ledger) = ledger.unzip();
+        let index = publish_source(self.out, &meta, &mut versions, tags, features, ledger)?;
+        self.entries.push(manifest_entry(&meta, Ok(index)));
+        Ok(())
+    }
+}
+
+/// Moves `v` by -2% to +2.5% a tenth of the time, as instruction counts move in steps.
+fn drift(rng: &mut Rng, v: i64) -> i64 {
+    if rng.chance(0.1) { 10.max((v as f64 * rng.uniform(0.98, 1.025)) as i64) } else { v }
+}
+
+pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
+    let rng = &mut Rng(7);
+    reset_out(out)?;
+    let mut em = Emitter { out, entries: Vec::new() };
+    let sizes = [16, 256, 4096];
+
+    // bench: ~170 metrics x ~50 versions; every third family is a payload-size one
+    let ids: Vec<String> =
+        (0..170 * scale).map(|m| format!("suite{}/bench{}/{}", m / 18, (m % 18) / 3, sizes[m % 3])).collect();
+    let mut base: Vec<i64> = ids.iter().map(|_| rng.int(300, 90000)).collect();
+    let tl = timeline(50 * scale, 8.0, rng);
+    let born: Vec<usize> =
+        ids.iter().map(|_| if rng.chance(0.85) { 0 } else { rng.int(0, tl.0.len() as i64 - 1) as usize }).collect();
+    em.emit(("syn-bench", "bench", "Synthetic bench", None), &tl, None, |i, commit, _| {
+        let mut benches = Map::new();
+        for (m, bid) in ids.iter().enumerate().filter(|(m, _)| i >= born[*m]) {
+            base[m] = drift(rng, base[m]);
+            benches.insert(bid.clone(), json!({"ir": base[m]}));
+        }
+        json!({"commit": commit, "toolchain": "rustc (synthetic)", "benches": benches})
+    })?;
+
+    // a second bench source (a "TypeScript" runtime): ~60% of the keys at 2-8x, plus its own,
+    // in format 2 with an optimising tier and each one's spread
+    let mut ts: Vec<(String, i64, f64)> = Vec::new();
+    for (id, b) in ids.iter().zip(&base) {
+        if rng.chance(0.6) {
+            ts.push((id.clone(), (*b as f64 * rng.uniform(2.0, 8.0)) as i64, rng.uniform(0.2, 0.5)));
+        }
+    }
+    for m in 0..(40 * scale).max(10) {
+        ts.push((format!("ts{}/own{}/{}", m / 6, m % 6, sizes[m % 3]), rng.int(500, 400000), rng.uniform(0.2, 0.5)));
+    }
+    let tl = timeline((20 * scale).max(3), 16.0, rng);
+    em.emit(("syn-bench-ts", "bench", "Synthetic TS bench", None), &tl, None, |_, commit, _| {
+        let mut benches = Map::new();
+        for (name, v, opt) in ts.iter_mut() {
+            *v = drift(rng, *v);
+            let opt_v = 10.max((*v as f64 * *opt) as i64);
+            benches.insert(
+                name.clone(),
+                json!({"instructions": {"value": *v, "spread": rng.uniform(0.0, 4e-6)},
+                       "instructions-opt": {"value": opt_v, "spread": rng.uniform(0.0, 4e-6)}}),
+            );
+        }
+        json!({"commit": commit, "toolchain": "node (synthetic)", "benches": benches})
+    })?;
+
+    // fuzz: ~7 targets + 8 properties x ~15 versions
+    let tl = timeline(15 * scale, 24.0, rng);
+    em.emit(("syn-fuzz", "fuzz", "Synthetic fuzz", None), &tl, None, |_, commit, date| {
+        let mut targets = Map::new();
+        for t in 0..7 * scale {
+            let v = if rng.chance(0.03) {
+                json!({"error": "build failed"})
+            } else {
+                json!({"seconds": 601, "executions": rng.int(1_000_000, 100_000_000), "corpus": rng.int(40, 40000),
+                       "findings": rng.chance(0.02) as i64})
+            };
+            targets.insert(format!("target_{t}"), v);
+        }
+        let props: Map<String, Value> = (0..8 * scale)
+            .map(|p| (format!("property_{p}"), json!(if rng.chance(0.03) { "fail" } else { "pass" })))
+            .collect();
+        json!({"commit": commit, "toolchain": "nightly (synthetic)", "date": date, "run": null, "targets": targets,
+               "proptest": {"cases": 100000, "properties": props}})
+    })?;
+
+    // conformance: two wire sources (1 subject) and one codegen (2 subjects)
+    let states = [
+        "supported",
+        "supported",
+        "supported",
+        "supported",
+        "supported",
+        "supported",
+        "partial",
+        "ignored",
+        "unsupported",
+    ];
+    let ladder = ["builds", "passes", "fuzzed"];
+    let feats: Vec<String> = (0..20 * scale).map(|f| format!("feature-{f}")).collect();
+    let features: Map<String, Value> = feats
+        .iter()
+        .enumerate()
+        .map(|(k, f)| {
+            let requires = (k % 2 == 1).then_some("passes");
+            (f.clone(), json!({"title": f.replace('-', " "), "description": format!("synthetic {f}"), "requires": requires, "levels": ladder}))
+        })
+        .collect();
+    for (sid, title, subjects, matrix, axes) in [
+        ("syn-wire-a", "Synthetic runtime A", &["a"][..], "wire", None),
+        ("syn-wire-b", "Synthetic runtime B", &["b"][..], "wire", Some(json!({"target": "thumbv6m-none-eabi"}))),
+        ("syn-codegen", "Synthetic generators", &["rust", "typescript"][..], "codegen", None),
+    ] {
+        let tl = timeline(20 * scale, 20.0, rng);
+        let ack = json!({"kind": "acknowledged", "subject": subjects[0], "feature": feats[2], "pr": 42, "commit": null,
+                         "reason": "claimed before it was tested", "version": tl.0.len() / 2});
+        let ack = [ack.as_object().expect("an object").clone()];
+        let mut claims: Vec<Vec<(&str, &str)>> =
+            subjects.iter().map(|_| feats.iter().map(|_| (*rng.pick(&states), *rng.pick(&ladder))).collect()).collect();
+        em.emit((sid, "conformance", title, Some(matrix)), &tl, Some((&features, &ack)), |_, commit, _| {
+            let mut subs = Vec::new();
+            for (s, cs) in subjects.iter().zip(claims.iter_mut()) {
+                let mut claims = Map::new();
+                for (f, (state, level)) in feats.iter().zip(cs.iter_mut()) {
+                    if rng.chance(0.01) {
+                        *state = rng.pick(&states);
+                    }
+                    if rng.chance(0.01) {
+                        *level = rng.pick(&ladder);
+                    }
+                    let claim = match axes {
+                        Some(_) => json!({"state": state, "level": level, "proven_by": [format!("{f}/a")]}),
+                        None => json!({"state": state, "proven_by": [format!("{f}/b"), format!("{f}/a")]}),
+                    };
+                    claims.insert(f.clone(), claim);
+                }
+                subs.push(match &axes {
+                    Some(axes) => json!({"name": s, "axes": axes, "claims": claims}),
+                    None => json!({"name": s, "support": claims}),
+                });
+            }
+            if axes.is_some() {
+                json!({"format": 1, "commit": commit, "subjects": subs})
+            } else {
+                json!({ "generators": subs })
+            }
+        })?;
+    }
+
+    // size: 6 artifacts per scale
+    let mut sz = Vec::new();
+    for k in 0..scale {
+        for p in ["ffi", "cli"] {
+            for t in ["x86_64-linux-release", "aarch64-linux-release", "wasm32-release"] {
+                let name = if scale > 1 { format!("{p}/{t}/v{k}") } else { format!("{p}/{t}") };
+                sz.push((name, rng.int(200_000, 9_000_000)));
+            }
+        }
+    }
+    let tl = timeline(20 * scale, 12.0, rng);
+    em.emit(("syn-size", "size", "Synthetic size", None), &tl, None, |_, commit, _| {
+        let mut artifacts = Map::new();
+        for (a, v) in sz.iter_mut() {
+            if rng.chance(0.2) {
+                *v = 1000.max((*v as f64 * rng.uniform(0.97, 1.04)) as i64);
+            }
+            artifacts.insert(a.clone(), json!({"bytes": *v, "gzip_bytes": (*v as f64 * 0.38) as i64}));
+        }
+        json!({"commit": commit, "toolchain": "rustc (synthetic)", "run": null, "artifacts": artifacts})
+    })?;
+
+    // compile: 8 crates per scale
+    let mut ct: Vec<f64> = (0..8 * scale).map(|_| rng.uniform(1.0, 40.0)).collect();
+    let tl = timeline(20 * scale, 14.0, rng);
+    em.emit(("syn-compile", "compile", "Synthetic compile", None), &tl, None, |_, commit, _| {
+        for c in ct.iter_mut() {
+            *c = 0.2f64.max(*c * rng.uniform(0.85, 1.15));
+        }
+        let units: Map<String, Value> = ct
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (format!("crate-{i}"), json!({"seconds": (v * 100.0).round() / 100.0})))
+            .collect();
+        json!({"commit": commit, "toolchain": "nightly (synthetic)", "run": null, "runner": "github-hosted",
+               "profile": "release", "total_seconds": ct.iter().sum::<f64>() * 0.7, "units": units})
+    })?;
+
+    // coverage: 6 units per scale
+    let mut cov: Vec<(i64, f64)> = (0..6 * scale).map(|_| (rng.int(200, 5000), rng.uniform(0.5, 0.95))).collect();
+    let tl = timeline(20 * scale, 14.0, rng);
+    em.emit(("syn-coverage", "coverage", "Synthetic coverage", None), &tl, None, |_, commit, _| {
+        let kinds = [("lines", 1.0), ("functions", 0.1), ("branches", 0.3)];
+        let mut totals = [(0, 0); 3];
+        let mut units = Map::new();
+        for (u, (tot, c)) in cov.iter_mut().enumerate() {
+            *c = (*c + rng.uniform(-0.02, 0.02)).clamp(0.2, 0.99);
+            let mut unit = Map::new();
+            for (k, (name, f)) in kinds.iter().enumerate() {
+                let (covered, total) = ((*tot as f64 * f * *c) as i64, (*tot as f64 * f) as i64);
+                totals[k] = (totals[k].0 + covered, totals[k].1 + total);
+                unit.insert(name.to_string(), json!({"covered": covered, "total": total}));
+            }
+            units.insert(format!("unit-{u}"), Value::Object(unit));
+        }
+        let totals: Map<String, Value> = kinds
+            .iter()
+            .zip(totals)
+            .map(|((name, _), (c, t))| (name.to_string(), json!({"covered": c, "total": t})))
+            .collect();
+        json!({"commit": commit, "toolchain": "nightly (synthetic)", "run": null, "tool": "cargo-llvm-cov",
+               "totals": totals, "units": units})
+    })?;
+
+    // ci: one version per run, each with a single workflow's values; the collector keeps 1000 runs at most
+    let flows = [
+        ("ci", "push"),
+        ("lint", "push"),
+        ("fuzz", "schedule"),
+        ("bench", "schedule"),
+        ("docs", "push"),
+        ("release", "workflow_dispatch"),
+    ];
+    let tl = timeline((60 * scale).min(1000), 3.0, rng);
+    em.emit(("syn-ci", "ci", "Synthetic CI", None), &tl, None, |i, commit, date| {
+        let (name, event) = flows[i % flows.len()];
+        let start = DateTime::parse_from_rfc3339(date).expect("a date").timestamp();
+        let secs = (rng.uniform(60.0, 900.0) * if name == "fuzz" { 3.0 } else { 1.0 }) as i64;
+        json!({"id": 10_000 + i, "name": name, "head_sha": commit, "event": event,
+               "conclusion": if rng.chance(0.08) { "failure" } else { "success" },
+               "run_attempt": if rng.chance(0.05) { 2 } else { 1 }, "run_started_at": date, "created_at": date,
+               "updated_at": fmt(start + secs), "html_url": format!("https://example.invalid/runs/{}", 10_000 + i)})
+    })?;
+
+    write_manifest(
+        out,
+        &em.entries,
+        &json!({"title": "Synthetic Observatory", "baseline": {"source": "syn-bench", "name": "Rust"}}),
+        &json!([{"id": "wire", "description": "Wire features × runtimes."},
+                {"id": "codegen", "description": "Generator features × target languages."}]),
+    )
+}
