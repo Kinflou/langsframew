@@ -4,7 +4,7 @@ use serde_json::{Map, Value, json};
 
 type Result<T> = std::result::Result<T, String>;
 
-/// `[[key]]`: the array of tables, none when absent.
+/// `key`: the list of tables, none when absent.
 fn tables<'a>(doc: &'a Value, key: &str) -> Result<Vec<&'a Map<String, Value>>> {
     match doc.get(key) {
         None => Ok(Vec::new()),
@@ -78,7 +78,7 @@ pub fn normalise_ledger(doc: &Value) -> Result<Vec<Map<String, Value>>> {
         for e in tables(doc, kind)? {
             let (Some(pr), Some(bench)) = (e.get("pr").and_then(Value::as_i64), e.get("bench").and_then(Value::as_str))
             else {
-                return Err(format!("a [[{kind}]] entry without `pr` or `bench`"));
+                return Err(format!("a `{kind}` entry without `pr` or `bench`"));
             };
             let max = e.get("max_percent").filter(|m| kind == "accepted" && m.is_number());
             let renamed = text(e, "renamed_to").filter(|_| kind == "removed");
@@ -89,7 +89,7 @@ pub fn normalise_ledger(doc: &Value) -> Result<Vec<Map<String, Value>>> {
     Ok(out)
 }
 
-/// A conformance ledger's `[[acknowledged]]` entries, without their version.
+/// A conformance ledger's `acknowledged` entries, without their version.
 pub fn normalise_acknowledged(doc: &Value) -> Result<Vec<Map<String, Value>>> {
     tables(doc, "acknowledged")?
         .into_iter()
@@ -103,7 +103,7 @@ pub fn normalise_acknowledged(doc: &Value) -> Result<Vec<Map<String, Value>>> {
                 && pr.is_none_or(Value::is_i64)
                 && commit.is_none_or(Value::is_string);
             if !ok {
-                return Err("an [[acknowledged]] entry needs `subject`, `feature`, and `pr` or `commit`".to_string());
+                return Err("an `acknowledged` entry needs `subject`, `feature`, and `pr` or `commit`".to_string());
             }
             let entry = json!({"kind": "acknowledged", "subject": subject, "feature": feature,
                                "pr": pr, "commit": commit, "reason": text(e, "reason")});

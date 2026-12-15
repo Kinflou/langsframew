@@ -1,12 +1,14 @@
 name: Build the site
 description: >
-  Collect every source a `sources.toml` names (DATA.md) and build the static
+  Collect every source a sources file names (DATA.md) and build the static
   site from it, ready for `actions/upload-pages-artifact`.
 
 inputs:
   sources:
-    description: The config file, relative to the workspace.
-    default: sources.toml
+    description: >
+      The config file, relative to the workspace: YAML, or TOML when it ends
+      `.toml`. Default: `sources.yaml`, else `sources.toml`.
+    default: ''
   output:
     description: The directory to write the site to, relative to the workspace.
     default: _site
@@ -47,6 +49,10 @@ runs:
         rm -rf "$site"
         cp -r "$ROOT/site" "$site"
         rm -rf "$site/node_modules" "$site/build" "$site/static/data"
+        if [ -z "$SOURCES" ]; then
+          SOURCES=sources.yaml
+          [ -e "$GITHUB_WORKSPACE/$SOURCES" ] || SOURCES=sources.toml
+        fi
         langsframew collect --sources "$GITHUB_WORKSPACE/$SOURCES" \
           --out "$site/static/data" --cache "$GITHUB_WORKSPACE/$CACHE"
     - shell: bash

@@ -8,7 +8,7 @@ pub mod normalise;
 pub mod publish;
 pub mod summary;
 
-use config::{Config, RepoCfg, Source, load_config, parse_toml};
+use config::{Config, RepoCfg, Source, load_config, parse_config};
 use git::{Repo, Tag};
 use indexmap::IndexMap;
 use publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
@@ -28,7 +28,7 @@ const CI_LIMIT: usize = 1000;
 #[derive(Debug)]
 pub struct SourceError(pub String);
 
-/// `sources.toml` is bad.
+/// The sources file is bad.
 #[derive(Debug)]
 pub struct ConfigError(pub String);
 
@@ -235,13 +235,13 @@ impl<'a> Collector<'a> {
             let branch = &self.cfgs[&spec.repo].default_branch;
             return Err(SourceError(format!("features file {} not found on {branch}", spec.path)));
         };
-        let parsed = if spec.path.ends_with(".toml") {
+        let parsed = if spec.path.ends_with(".json") {
+            serde_json::from_slice(&raw).map_err(|e| e.to_string()).and_then(|d| catalog::feature_map(&d))
+        } else {
             String::from_utf8(raw)
                 .map_err(|e| e.to_string())
-                .and_then(|t| parse_toml(&t))
+                .and_then(|t| parse_config(&spec.path, &t))
                 .and_then(|d| catalog::catalog_map(&d))
-        } else {
-            serde_json::from_slice(&raw).map_err(|e| e.to_string()).and_then(|d| catalog::feature_map(&d))
         };
         parsed.map_err(|e| SourceError(format!("features file doesn't parse: {e}")))
     }
@@ -262,7 +262,7 @@ impl<'a> Collector<'a> {
                     if src.kind == "bench" { catalog::normalise_ledger } else { catalog::normalise_acknowledged };
                 String::from_utf8(raw)
                     .map_err(|e| e.to_string())
-                    .and_then(|t| parse_toml(&t))
+                    .and_then(|t| parse_config(path, &t))
                     .and_then(|d| norm(&d))
                     .map_err(|e| format!("ledger doesn't parse: {e}"))
             }

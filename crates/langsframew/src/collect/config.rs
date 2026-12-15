@@ -1,4 +1,4 @@
-//! `sources.toml` (DATA.md "Inputs").
+//! `sources.yaml` or `sources.toml` (DATA.md "Inputs").
 
 use super::{ConfigError, KINDS};
 use indexmap::IndexMap;
@@ -45,7 +45,7 @@ pub struct Config {
 }
 
 /// A TOML value as the JSON value `tomllib` and `json.dumps` made of it.
-pub fn toml_to_json(v: &toml::Value) -> Result<Value, String> {
+fn toml_to_json(v: &toml::Value) -> Result<Value, String> {
     Ok(match v {
         toml::Value::String(s) => Value::String(s.clone()),
         toml::Value::Integer(i) => Value::from(*i),
@@ -60,9 +60,55 @@ pub fn toml_to_json(v: &toml::Value) -> Result<Value, String> {
 }
 
 /// A TOML document, as JSON.
-pub fn parse_toml(text: &str) -> Result<Value, String> {
+fn parse_toml(text: &str) -> Result<Value, String> {
     let t: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string().trim().to_string())?;
     toml_to_json(&toml::Value::Table(t))
+}
+
+/// A YAML value as JSON: string keys, no tags, finite numbers.
+fn yaml_to_json(v: &serde_norway::Value) -> Result<Value, String> {
+    use serde_norway::Value as Y;
+    Ok(match v {
+        Y::Null => Value::Null,
+        Y::Bool(b) => Value::Bool(*b),
+        Y::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
+            (Some(i), _, _) => Value::from(i),
+            (_, Some(u), _) => Value::from(u),
+            (_, _, f) => {
+                f.and_then(serde_json::Number::from_f64).ok_or(format!("{n} where JSON can't hold it"))?.into()
+            }
+        },
+        Y::String(s) => Value::String(s.clone()),
+        Y::Sequence(a) => Value::Array(a.iter().map(yaml_to_json).collect::<Result<_, _>>()?),
+        Y::Mapping(m) => Value::Object(
+            m.iter()
+                .map(|(k, v)| match k {
+                    Y::String(k) => Ok((k.clone(), yaml_to_json(v)?)),
+                    _ => Err(format!(
+                        "a key ({}) that isn't a string",
+                        serde_norway::to_string(k).unwrap_or_default().trim()
+                    )),
+                })
+                .collect::<Result<Map<_, _>, String>>()?,
+        ),
+        Y::Tagged(t) => return Err(format!("a tagged value ({})", t.tag)),
+    })
+}
+
+/// A YAML document, as JSON; an empty one is an empty mapping.
+fn parse_yaml(text: &str) -> Result<Value, String> {
+    let mut y: serde_norway::Value = serde_norway::from_str(text).map_err(|e| e.to_string())?;
+    y.apply_merge().map_err(|e| e.to_string())?;
+    match yaml_to_json(&y)? {
+        Value::Null => Ok(Value::Object(Map::new())),
+        v @ Value::Object(_) => Ok(v),
+        _ => Err("the document is not a mapping".into()),
+    }
+}
+
+/// A config file, as JSON: TOML when `path` ends `.toml`, else YAML.
+pub fn parse_config(path: &str, text: &str) -> Result<Value, String> {
+    if path.ends_with(".toml") { parse_toml(text) } else { parse_yaml(text) }
 }
 
 fn tables<'a>(doc: &'a Value, key: &str) -> Result<Vec<&'a Map<String, Value>>, ConfigError> {
@@ -70,9 +116,9 @@ fn tables<'a>(doc: &'a Value, key: &str) -> Result<Vec<&'a Map<String, Value>>, 
         None => Ok(Vec::new()),
         Some(Value::Array(a)) => a
             .iter()
-            .map(|x| x.as_object().ok_or_else(|| ConfigError(format!("`{key}` is not an array of tables"))))
+            .map(|x| x.as_object().ok_or_else(|| ConfigError(format!("`{key}` is not a list of tables"))))
             .collect(),
-        Some(_) => Err(ConfigError(format!("`{key}` is not an array of tables"))),
+        Some(_) => Err(ConfigError(format!("`{key}` is not a list of tables"))),
     }
 }
 
@@ -100,7 +146,7 @@ fn file_ref(v: Option<&Value>, repos: &IndexMap<String, RepoCfg>) -> Option<Opti
 pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
     let shown = path.display();
     let text = std::fs::read_to_string(path).map_err(|e| ConfigError(format!("{shown}: {e}")))?;
-    let doc = parse_toml(&text).map_err(|e| ConfigError(format!("{shown}: {e}")))?;
+    let doc = parse_config(&path.to_string_lossy(), &text).map_err(|e| ConfigError(format!("{shown}: {e}")))?;
 
     let mut repos: IndexMap<String, RepoCfg> = IndexMap::new();
     for r in tables(&doc, "repo")? {
@@ -180,7 +226,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
         };
         let matrix = s.get("matrix").cloned().unwrap_or(Value::Null);
         if kind == "conformance" && !matrix.as_str().is_some_and(|m| catalogs.contains_key(m)) {
-            return Err(ConfigError(format!("source {id}: `matrix` must name a declared [[matrix]]")));
+            return Err(ConfigError(format!("source {id}: `matrix` must name a declared matrix")));
         }
         let ledger = match s.get("ledger") {
             None => None,
@@ -209,13 +255,13 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
     Ok(Config { project, matrices: matrices.into(), repos, sources })
 }
 
-/// `[project]`: the site's title, and the bench source the ratio page compares against.
+/// `project`: the site's title, and the bench source the ratio page compares against.
 fn project_config(p: Option<&Value>, sources: &[Source]) -> Result<Value, ConfigError> {
     let empty = Map::new();
     let p = match p {
         None => &empty,
         Some(Value::Object(m)) => m,
-        Some(_) => return Err(ConfigError("project: `[project]` is a table".into())),
+        Some(_) => return Err(ConfigError("project: `project` is a table".into())),
     };
     let title = match p.get("title") {
         None => Value::from("Observatory"),

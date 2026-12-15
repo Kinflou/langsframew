@@ -1,6 +1,6 @@
 [package]
 name = "langsframew"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 description = "What a language and its implementations can prove, version by version"
 license = "MPL-2.0"
@@ -14,6 +14,7 @@ glob = "0.3.4"
 indexmap = "2.15.0"
 regex = "1.13.2"
 serde_json = "1.0.157"
+serde_norway = "0.9.42"
 sha2 = "0.11.3"
 toml = "1.2.3"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }

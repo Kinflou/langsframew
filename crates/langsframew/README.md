@@ -6,7 +6,7 @@ it for Linux (x86_64, arm64) and macOS (arm64), with a `.sha256` per file
 ([`release.yml`](../../.github/workflows/release.yml)).
 
 ```sh
-cargo run --release -- collect --sources sources.toml --out site/static/data
+cargo run --release -- collect --sources sources.yaml --out site/static/data
 ```
 
 - `--local name=path` reads a checkout you already have instead of cloning
