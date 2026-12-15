@@ -101,28 +101,39 @@ def build(out, scale, seed=7):
     # conformance: two wire sources (1 subject) and one codegen (2 subjects)
     states = ["supported"] * 8 + ["partial", "ignored", "unsupported"]
     feats = [f"feature-{f}" for f in range(20 * scale)]
-    features = {f: {"title": f.replace("-", " "), "description": f"synthetic {f}"} for f in feats}
+    ladder = ["builds", "passes", "fuzzed"]
+    features = {f: {"title": f.replace("-", " "), "description": f"synthetic {f}",
+                    "requires": "passes" if k % 2 else None, "levels": ladder}
+                for k, f in enumerate(feats)}
 
-    def conformance(subjects):
+    def conformance(subjects, axes=None):
+        """Generator-shaped reports, or claims reports with levels when `axes` is given."""
         cur = {s: {f: rng.choice(states) for f in feats} for s in subjects}
+        lvl = {s: {f: rng.choice(ladder) for f in feats} for s in subjects}
 
         def make(i, commit, date):
             for s in subjects:
                 for f in feats:
                     if rng.random() < 0.01:
                         cur[s][f] = rng.choice(states)
-            return {"generators": [{"name": s, "support": {
-                f: {"state": cur[s][f], "proven_by": [f"{f}/b", f"{f}/a"], "note": None}
+                    if rng.random() < 0.01:
+                        lvl[s][f] = rng.choice(ladder)
+            if axes is None:
+                return {"generators": [{"name": s, "support": {
+                    f: {"state": cur[s][f], "proven_by": [f"{f}/b", f"{f}/a"], "note": None}
+                    for f in feats}} for s in subjects]}
+            return {"format": 1, "commit": commit, "subjects": [{"name": s, "axes": axes, "claims": {
+                f: {"state": cur[s][f], "level": lvl[s][f], "proven_by": [f"{f}/a"]}
                 for f in feats}} for s in subjects]}
         return make
 
-    for sid, title, subjects, matrix in (
-            ("syn-wire-a", "Synthetic runtime A", ["a"], "wire"),
-            ("syn-wire-b", "Synthetic runtime B", ["b"], "wire"),
-            ("syn-codegen", "Synthetic generators", ["rust", "typescript"], "codegen")):
+    for sid, title, subjects, matrix, axes in (
+            ("syn-wire-a", "Synthetic runtime A", ["a"], "wire", None),
+            ("syn-wire-b", "Synthetic runtime B", ["b"], "wire", {"target": "thumbv6m-none-eabi"}),
+            ("syn-codegen", "Synthetic generators", ["rust", "typescript"], "codegen", None)):
         rows, tags = timeline(20 * scale, 20, rng)
         emit({"id": sid, "kind": "conformance", "title": title, "repo": "syn",
-              "branch": "main", "matrix": matrix}, rows, tags, conformance(subjects), features)
+              "branch": "main", "matrix": matrix}, rows, tags, conformance(subjects, axes), features)
 
     # A second bench source (a "TypeScript" runtime): ~60% of syn-bench's keys at 2-8x
     # their values, plus keys of its own, over fewer versions. Drawn last so the

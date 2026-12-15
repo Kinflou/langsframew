@@ -92,21 +92,24 @@ requires = "passes"                              # the level that proves it
 
 ### Claims, evidence and verdicts
 
-An implementation's CI publishes a report per run:
+An implementation's CI publishes a report per run, with one entry per subject
+and set of axes it checked (so one run can cover several targets):
 
 ```json
 {
   "format": 1, "commit": "…", "run": "…", "toolchain": "…",
-  "subject": "clox",
-  "axes": { "target": "x86_64-unknown-linux-gnu" },
-  "claims": {
-    "closures/upvalue-capture": {
-      "state": "supported",
-      "level": "passes",
-      "proven_by": ["test/closures/*.lox"],
-      "failing": []
+  "subjects": [{
+    "name": "clox",
+    "axes": { "target": "x86_64-unknown-linux-gnu" },
+    "claims": {
+      "closures/upvalue-capture": {
+        "state": "supported",
+        "level": "passes",
+        "proven_by": ["test/closures/*.lox"],
+        "failing": []
+      }
     }
-  }
+  }]
 }
 ```
 
@@ -122,14 +125,18 @@ The collector derives a **verdict** per claim per version:
 
 | Verdict | When |
 |---|---|
-| `proven` | `state` is `supported` and `level` ≥ `requires` |
+| `proven` | `state` is `supported`, and `level` ≥ `requires` (or the feature has no `requires`) |
 | `unproven` | `state` is `supported` and `level` < `requires` (claimed, not shown) |
+| `partial`, `ignored`, `unsupported` | the `state` |
 | `regressed` | was `proven` at an earlier version of the same subject and axes, isn't now |
-| `unsupported` | `state` is `unsupported` or `ignored` |
 | `null` | no report mentions it |
 
-`partial` is never `proven`. Verdicts are computed, never reported, so a
-change to `requires` regrades the whole history on the next run.
+A verdict is the state refined by evidence and history, so nothing the state
+says is lost: `ignored` (deliberately not done) stays apart from
+`unsupported`. Without `requires` the state decides, which is how the Comline
+Observatory read every claim before catalogs. Verdicts are computed, never
+reported, so a change to `requires` regrades the whole history on the next
+run.
 
 ### Matrices
 
@@ -155,6 +162,10 @@ columns = "axes.target"
 A cell shows the verdict, with its evidence level and history on hover. A
 source joins a matrix by naming it, as now.
 
+Built so far: a matrix's `catalog`. Rows are always features and columns
+always subjects with their axes (`clox[target=…]`); `rows` and `columns`
+wait until a matrix needs an axis as its columns.
+
 ### Telemetry
 
 The existing kinds stay as they are: `bench`, `fuzz`, `size`, `compile`,
@@ -179,8 +190,7 @@ id = "wire"
 description = "Wire features × runtimes."
 ```
 
-Matrices carry only an id and a description until catalogs land (step 2);
-`catalog`, `rows` and `columns` come with them.
+A matrix also takes a `catalog` (see Matrices).
 
 Nothing in the collector or the site names Comline after this.
 
@@ -221,8 +231,9 @@ The collector stays Python standard library and the site static, so
 1. **Generic in place:** `[project]` config for the title and baseline;
    declared matrices replacing `MATRICES`; Comline's captions moved into its
    config. Comline's site is unchanged after this step.
-2. **Catalogs and claims:** the catalog format, the claims report, verdicts;
-   data contract `format` 2. The old conformance shapes are still read.
+2. **Catalogs and claims:** the catalog format, the claims report, verdicts.
+   The old conformance shapes are still read, and the data contract only
+   gains fields, so it stays `format` 1.
 3. **`build-site`**, and a `v1` tag.
 4. **Comline switches over:** `ComlineProject/observatory` builds with
    `build-site`; its actions become shims.
