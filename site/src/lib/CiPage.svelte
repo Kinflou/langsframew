@@ -2,6 +2,7 @@
 	// CI (DATA.md `ci`): one version per workflow run. Per workflow: pass rate,
 	// a verdict strip with reruns ringed, and duration over time.
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 	import Chart, { type SeriesSpec } from './Chart.svelte';
 	import VerdictStrip from './VerdictStrip.svelte';
 	import { fmtAxis, fmtUnit, loadSource, shortCommit, shortDate, type Source } from './data.svelte';
@@ -132,7 +133,7 @@
 	}
 </script>
 
-<svelte:head><title>CI{src ? `: ${src.index.title}` : ''} · Comline Observatory</title></svelte:head>
+<svelte:head><title>CI{src ? `: ${src.index.title}` : ''} · {page.data.project.title}</title></svelte:head>
 
 <h1>CI{src ? `: ${src.index.title}` : ''}</h1>
 {#if src}

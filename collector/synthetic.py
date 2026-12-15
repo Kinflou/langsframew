@@ -229,7 +229,10 @@ def build(out, scale, seed=7):
     emit({"id": "syn-ci", "kind": "ci", "title": "Synthetic CI", "repo": "syn",
           "branch": "main"}, rows, tags, ci)
 
-    collect.write_manifest(out, entries)
+    collect.write_manifest(out, entries, {"title": "Synthetic Observatory",
+                                          "baseline": {"source": "syn-bench", "name": "Rust"}},
+                           [{"id": "wire", "description": "Wire features × runtimes."},
+                            {"id": "codegen", "description": "Generator features × target languages."}])
 
 
 def main(argv=None):

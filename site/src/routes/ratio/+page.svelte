@@ -4,9 +4,10 @@
 	import VersionPicker from '$lib/VersionPicker.svelte';
 	import VirtualTable from '$lib/VirtualTable.svelte';
 	import { pickItems } from '$lib/pick';
-	import { fmtNum, loadManifest, loadSource, type ManifestSource, type Source } from '$lib/data.svelte';
+	import { page } from '$app/state';
+	import { fmtNum, loadManifest, loadSource, ratioTitle, type ManifestSource, type Source } from '$lib/data.svelte';
 
-	const REFERENCE = 'runtime-bench';
+	const REFERENCE = page.data.project.baseline?.source;
 	const url = new UrlState(['ref', 'other', 'metric']);
 
 	let benches = $state<ManifestSource[] | null>(null);
@@ -34,7 +35,7 @@
 	let ids = $derived(benches?.map((b) => b.id) ?? []);
 	let refId = $derived.by(() => {
 		const p = parse(url.get('ref'));
-		return p && ids.includes(p[0]) ? p[0] : ids.includes(REFERENCE) ? REFERENCE : (ids[0] ?? '');
+		return p && ids.includes(p[0]) ? p[0] : REFERENCE && ids.includes(REFERENCE) ? REFERENCE : (ids[0] ?? '');
 	});
 	let otherId = $derived.by(() => {
 		const p = parse(url.get('other'));
@@ -166,9 +167,9 @@
 	const titleOf = (id: string) => benches?.find((b) => b.id === id)?.title ?? id;
 </script>
 
-<svelte:head><title>Benchmarks: ratio to Rust · Comline Observatory</title></svelte:head>
+<svelte:head><title>{ratioTitle(page.data.project)} · {page.data.project.title}</title></svelte:head>
 
-<h1>Benchmarks: ratio to Rust</h1>
+<h1>{ratioTitle(page.data.project)}</h1>
 {#if err}<p class="error">{err}</p>{/if}
 
 {#if benches === null}

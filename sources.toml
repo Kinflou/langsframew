@@ -1,5 +1,17 @@
 # What the collector reads. Format: DATA.md.
 
+[project]
+title = "Comline Observatory"
+baseline = { source = "runtime-bench", name = "Rust" }
+
+[[matrix]]
+id = "wire"
+description = "Wire features × runtimes."
+
+[[matrix]]
+id = "codegen"
+description = "Generator features × target languages."
+
 [[repo]]
 name = "runtime"
 url = "https://github.com/ComlineProject/runtime"

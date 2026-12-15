@@ -2,9 +2,10 @@
 	// One card per source: status, latest version, a sparkline over the newest cycle.
 	// Everything comes from the one summary file, never from a source's own data.
 	import { base } from '$app/paths';
+	import { page } from '$app/state';
 	import Sparkline from './Sparkline.svelte';
 	import { onMount } from 'svelte';
-	import { loadSummary, shortDate, type CardSummary, type ManifestSource } from './data.svelte';
+	import { loadSummary, ratioTitle, shortDate, type CardSummary, type ManifestSource } from './data.svelte';
 
 	let { sources, ratio = false }: { sources: ManifestSource[]; ratio?: boolean } = $props();
 
@@ -49,8 +50,8 @@
 	{#if ratio}
 		<a class="card" href="{base}/ratio/" data-source="ratio">
 			<div class="kind muted">bench · cross-runtime</div>
-			<div class="title">Benchmarks: ratio to Rust</div>
-			<div class="secondary">Instruction counts of another runtime over the Rust reference, per shared workload.</div>
+			<div class="title">{ratioTitle(page.data.project)}</div>
+			<div class="secondary">Instruction counts of another runtime over the {page.data.project.baseline?.name ?? 'chosen'} reference, per shared workload.</div>
 		</a>
 	{/if}
 </div>

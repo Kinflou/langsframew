@@ -154,6 +154,14 @@ class Fixture(unittest.TestCase):
     def sources(self, extra="", name="s.toml"):
         p = self.root / name
         p.write_text(f'''
+[project]
+title = "Test Observatory"
+baseline = {{ source = "bench" }}
+
+[[matrix]]
+id = "wire"
+description = "Wire features × runtimes."
+
 [[repo]]
 name = "r"
 url = "{self.root / 'work'}"
@@ -319,6 +327,9 @@ class RunTests(Fixture):
         e = m["sources"][0]
         self.assertEqual((e["kind"], e["repo"], e["matrix"], e["status"]), ("bench", "r", None, "ok"))
         self.assertRegex(e["index"], r"^sources/bench/index\.[0-9a-f]{12}\.json$")
+        self.assertEqual(m["project"], {"title": "Test Observatory",
+                                        "baseline": {"source": "bench", "name": "Bench"}})
+        self.assertEqual(m["matrices"], [{"id": "wire", "description": "Wire features × runtimes."}])
 
     def test_summary(self):
         m = json.loads((self.out / "manifest.json").read_text())
@@ -657,6 +668,26 @@ class ConfigTests(unittest.TestCase):
             p = Path(d) / "s.toml"
             p.write_text('[[source]]\nid = "Bad Id"\nkind = "bench"\ntitle = "t"\nrepo = "x"\nbranch = "b"\npath = "p"\n')
             self.assertEqual(collect.main(["--sources", str(p), "--out", str(Path(d) / "o")]), 2)
+
+    def test_project_defaults(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.toml"
+            p.write_text("")
+            self.assertEqual(collect.load_config(p)[:2], ({"title": "Observatory", "baseline": None}, []))
+
+    def test_bad_project_and_matrix(self):
+        repo = f'[[repo]]\nname = "r"\nurl = "u"\ndefault_branch = "main"\ntag = \'{TAG}\'\n'
+        wire = '[[source]]\nid = "w"\nkind = "conformance"\nmatrix = "wire"\ntitle = "t"\nrepo = "r"\nbranch = "b"\npath = "p"\n'
+        for doc in (repo + wire,                                                   # undeclared matrix
+                    '[[matrix]]\nid = "Wire"\n',                                  # bad id
+                    '[[matrix]]\nid = "wire"\n[[matrix]]\nid = "wire"\n',          # duplicate
+                    '[project]\ntitle = ""\n',
+                    '[project]\nbaseline = { source = "w" }\n[[matrix]]\nid = "wire"\n' + repo + wire):  # not bench
+            with self.subTest(doc=doc), tempfile.TemporaryDirectory() as d:
+                p = Path(d) / "s.toml"
+                p.write_text(doc)
+                with self.assertRaises(collect.ConfigError):
+                    collect.load_config(p)
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@
 </script>
 
 <header>
-	<a class="brand" href="{base}/">Comline Observatory</a>
+	<a class="brand" href="{base}/">{page.data.project.title}</a>
 	<nav>
 		{#each nav as n (n.href)}
 			<a href="{base}{n.href}" class:active={active(n.href)}>{n.label}</a>

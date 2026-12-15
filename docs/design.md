@@ -172,11 +172,15 @@ it reached.
 ```toml
 [project]
 title = "Comline Observatory"                   # the site's name
-baseline = "rust"                               # what "ratio to" compares against, or omitted
+baseline = { source = "runtime-bench", name = "Rust" }   # what "ratio to" compares against, or omitted
 
 [[matrix]]
-…                                               # as above
+id = "wire"
+description = "Wire features × runtimes."
 ```
+
+Matrices carry only an id and a description until catalogs land (step 2);
+`catalog`, `rows` and `columns` come with them.
 
 Nothing in the collector or the site names Comline after this.
 

@@ -27,9 +27,23 @@ export interface ManifestSource {
 	index?: string;
 	reason?: string;
 }
+/** `[project]` in sources.toml (DATA.md). */
+export interface Project {
+	title: string;
+	/** The bench source the ratio page compares against. */
+	baseline: { source: string; name: string } | null;
+}
+/** A declared `[[matrix]]`. */
+export interface MatrixInfo {
+	id: string;
+	description: string | null;
+}
+export const ratioTitle = (p: Project) => (p.baseline ? `Benchmarks: ratio to ${p.baseline.name}` : 'Benchmarks: ratio');
 export interface Manifest {
 	format: number;
 	generated: string;
+	project: Project;
+	matrices: MatrixInfo[];
 	sources: ManifestSource[];
 	/** The overview cards' data: one small file (DATA.md "Summary"). */
 	summary: string;

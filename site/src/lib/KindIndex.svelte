@@ -1,6 +1,7 @@
 <script lang="ts">
 	// /<kind>/: every source of one kind as a card.
 	import { onMount } from 'svelte';
+	import { page } from '$app/state';
 	import SourceCards from './SourceCards.svelte';
 	import { kindLabel, loadManifest, type Kind, type ManifestSource } from './data.svelte';
 
@@ -16,7 +17,7 @@
 	let ratio = $derived(kind === 'bench' && (sources ?? []).filter((s) => s.status === 'ok').length >= 2);
 </script>
 
-<svelte:head><title>{kindLabel(kind)} · Comline Observatory</title></svelte:head>
+<svelte:head><title>{kindLabel(kind)} · {page.data.project.title}</title></svelte:head>
 
 <h1>{kindLabel(kind)}</h1>
 {#if err}<p class="error">{err}</p>{/if}
