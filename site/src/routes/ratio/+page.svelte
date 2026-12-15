@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { UrlState } from '$lib/url.svelte';
-	import VersionPicker from '$lib/VersionPicker.svelte';
-	import VirtualTable from '$lib/VirtualTable.svelte';
-	import { pickItems } from '$lib/pick';
+	import { UrlState } from '#lib/url.svelte.ts';
+	import VersionPicker from '#lib/VersionPicker.svelte';
+	import VirtualTable from '#lib/VirtualTable.svelte';
+	import { pickItems } from '#lib/pick.ts';
 	import { page } from '$app/state';
-	import { fmtNum, loadManifest, loadSource, ratioTitle, type ManifestSource, type Source } from '$lib/data.svelte';
+	import { fmtNum, loadManifest, loadSource, ratioTitle, type ManifestSource, type Source } from '#lib/data.svelte.ts';
 
 	const REFERENCE = page.data.project.baseline?.source;
 	const url = new UrlState(['ref', 'other', 'metric']);

@@ -1,17 +1,16 @@
 <script lang="ts">
 	// One card per source: status, latest version, a sparkline over the newest cycle.
 	// Everything comes from the one summary file, never from a source's own data.
-	import { base } from '$app/paths';
 	import { page } from '$app/state';
 	import Sparkline from './Sparkline.svelte';
 	import { onMount } from 'svelte';
-	import { loadSummary, ratioTitle, shortDate, type CardSummary, type ManifestSource } from './data.svelte';
+	import { loadSummary, ratioTitle, under, shortDate, type CardSummary, type ManifestSource } from './data.svelte';
 
 	let { sources, ratio = false }: { sources: ManifestSource[]; ratio?: boolean } = $props();
 
 	function href(m: ManifestSource) {
-		if (m.kind === 'conformance') return `${base}/conformance/${m.matrix}/`;
-		return `${base}/${m.kind}/${m.id}/`;
+		if (m.kind === 'conformance') return under(`/conformance/${m.matrix}/`);
+		return under(`/${m.kind}/${m.id}/`);
 	}
 
 	let summary = $state<Record<string, CardSummary>>({});
@@ -48,7 +47,7 @@
 		</a>
 	{/each}
 	{#if ratio}
-		<a class="card" href="{base}/ratio/" data-source="ratio">
+		<a class="card" href={under('/ratio/')} data-source="ratio">
 			<div class="kind muted">bench · cross-runtime</div>
 			<div class="title">{ratioTitle(page.data.project)}</div>
 			<div class="secondary">Instruction counts of another runtime over the {page.data.project.baseline?.name ?? 'chosen'} reference, per shared workload.</div>

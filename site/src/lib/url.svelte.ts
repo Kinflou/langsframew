@@ -22,12 +22,12 @@ export class UrlState {
 
 	set(upd: Record<string, string | null>) {
 		Object.assign(this.values, upd);
-		const u = new URL(page.url);
+		const u = new URL(page.url.href);
 		for (const [k, v] of Object.entries(upd)) {
 			if (v === null || v === '') u.searchParams.delete(k);
 			else u.searchParams.set(k, v);
 		}
 		const q = u.searchParams.toString().replaceAll('%2C', ',').replaceAll('%3A', ':').replaceAll('%2F', '/').replaceAll('%7E', '~').replaceAll('%40', '@');
-		goto(u.pathname + (q ? '?' + q : ''), { keepFocus: true, noScroll: true });
+		goto(u.pathname + (q ? '?' + q : ''), { reset: false });
 	}
 }

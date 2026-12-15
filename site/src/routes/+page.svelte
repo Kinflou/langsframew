@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { base } from '$app/paths';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import SourceCards from '$lib/SourceCards.svelte';
-	import { KINDS, loadManifest, type ManifestSource } from '$lib/data.svelte';
+	import SourceCards from '#lib/SourceCards.svelte';
+	import { KINDS, loadManifest, type ManifestSource, under } from '#lib/data.svelte.ts';
 
 	let sources = $state<ManifestSource[]>([]);
 	let err = $state('');
@@ -24,7 +23,7 @@
 {#if err}<p class="error">{err}</p>{/if}
 
 {#each groups as g (g.kind)}
-	<h2 class="kind-h"><a href="{base}/{g.kind}/">{g.label}</a></h2>
+	<h2 class="kind-h"><a href={under(`/${g.kind}/`)}>{g.label}</a></h2>
 	<SourceCards sources={g.list} ratio={g.kind === 'bench' && twoBenches} />
 {/each}
 
