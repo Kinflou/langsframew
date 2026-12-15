@@ -93,7 +93,7 @@ for (const [kind, src] of compares) {
 		const times: number[] = [];
 		for (const [side, label] of picks) {
 			await page.locator(`[data-picker="${side}"]`).click();
-			const opt = page.locator('[role="listbox"] [role="option"]', { hasText: new RegExp(`^${label.replace(/[.+]/g, '\\$&')}\\b`) }).first();
+			const opt = page.locator('[role="listbox"] [role="option"]', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`) }).first();
 			if (!(await opt.count())) {
 				await page.locator('[role="listbox"] input[type="checkbox"]').check();
 			}
