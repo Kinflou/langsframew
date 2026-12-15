@@ -1,0 +1,13 @@
+name: Set up langsframew
+description: >
+  Put `langsframew` on PATH for the job's later steps: the binary of the
+  release matching this action's version, checked against its `.sha256`, or a
+  build from source where there is none (which needs cargo).
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/../install.sh"
