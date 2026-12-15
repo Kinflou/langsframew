@@ -4,7 +4,7 @@
 	import { UrlState } from './url.svelte';
 	import { VERDICTS, loadManifest, loadSource, mark, shortCommit, shortDate, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
-	import type { Feature } from './data.svelte';
+	import type { AckEntry, Feature } from './data.svelte';
 	import VirtualTable from './VirtualTable.svelte';
 
 	interface CellInfo {
@@ -323,6 +323,7 @@
 		{@const s = srcs[cell.col.k]}
 		{@const vi = atVs[cell.col.k]}
 		{@const key = `${s.index.id}/${vi}/${cell.col.subject}/${cell.feat}`}
+		{@const acks = (s.index.ledger ?? []).filter((e) => e.kind === 'acknowledged' && e.subject === cell!.col.subject && e.feature === cell!.feat) as AckEntry[]}
 		<section class="panel" data-testid="cell-detail">
 			<div class="row" style="justify-content: space-between">
 				<h2 style="margin: 0">{cell.feat} · {cell.col.title}{vi !== null ? ` at ${s.index.versions[vi].label}` : ''}</h2>
@@ -344,6 +345,17 @@
 					<dt>tracking</dt><dd>{#if cellShard.tracking}{#if isUrl(cellShard.tracking)}<a href={cellShard.tracking}>{cellShard.tracking}</a>{:else}{cellShard.tracking}{/if}{:else}–{/if}</dd>
 					<dt>failing</dt><dd>{#if cellShard.failing?.length}{#each cellShard.failing as p (p)}<code>{p}</code> {/each}{:else}–{/if}</dd>
 				</dl>
+			{/if}
+			{#if acks.length}
+				<h2>Acknowledged</h2>
+				<ul class="timeline" data-testid="acknowledged">
+					{#each acks as a, j (j)}
+						<li>
+							{#if a.version !== null}<button class="link" onclick={() => url.set({ at: `${s.index.id}:${s.index.versions[a.version!].label}` })}>{s.index.versions[a.version].label}</button>{:else}<span class="muted">not measured yet</span>{/if}
+							<span>{a.reason ?? 'no reason given'} (<a href={a.pr !== null ? `${s.index.repo_url}/pull/${a.pr}` : `${s.index.repo_url}/commit/${a.commit}`}>{a.pr !== null ? `#${a.pr}` : shortCommit(a.commit!)}</a>)</span>
+						</li>
+					{/each}
+				</ul>
 			{/if}
 			<h2>Verdict changes</h2>
 			<ol class="timeline">

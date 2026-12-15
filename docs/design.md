@@ -128,7 +128,7 @@ The collector derives a **verdict** per claim per version:
 | `proven` | `state` is `supported`, and `level` ≥ `requires` (or the feature has no `requires`) |
 | `unproven` | `state` is `supported` and `level` < `requires` (claimed, not shown) |
 | `partial`, `ignored`, `unsupported` | the `state` |
-| `regressed` | was `proven` at an earlier version of the same subject and axes, isn't now |
+| `regressed` | was `proven` at an earlier version of the same subject and axes, isn't now, and no one acknowledged the drop |
 | `null` | no report mentions it |
 
 A verdict is the state refined by evidence and history, so nothing the state
@@ -137,6 +137,12 @@ says is lost: `ignored` (deliberately not done) stays apart from
 Observatory read every claim before catalogs. Verdicts are computed, never
 reported, so a change to `requires` regrades the whole history on the next
 run.
+
+A drop that isn't a regression (a claim made too early, then corrected) is
+acknowledged in the source's ledger, as the bench ledger accepts a slowdown:
+an `[[acknowledged]]` entry names the claim and the pull request or commit
+that dropped it, with a reason. The verdict is the state from there on, and
+the reason stays on the claim's history.
 
 ### Matrices
 

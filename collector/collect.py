@@ -309,13 +309,20 @@ def normalise_conformance(rep):
     return Norm(rows, {"subjects": shard}, *envelope)
 
 
-def add_verdicts(versions, features):
+def add_verdicts(versions, features, ledger=None):
     """A `verdict` row beside every `state` row (DATA.md "Verdicts"). `versions`
-    are in order, since a verdict depends on the ones before it."""
+    are in order, since a verdict depends on the ones before it. An
+    acknowledged entry in `ledger` forgets that its claim was proven."""
+    acks = {}
+    for e in ledger or []:
+        if e["version"] is not None:
+            acks.setdefault(f"{e['subject']}/{e['feature']}", set()).add(e["version"])
     proven = set()
-    for v in versions:
+    for vi, v in enumerate(versions):
         rows = v.norm.rows
         for key in [k for k, m in rows if m == "state"]:
+            if vi in acks.get(key, ()):
+                proven.discard(key)
             state = rows[(key, "state")][0]
             f = features.get(key.split("/", 1)[1]) or {}
             levels, req = f.get("levels"), f.get("requires")
@@ -567,6 +574,26 @@ def normalise_ledger(doc):
     return out
 
 
+def normalise_acknowledged(doc):
+    """A conformance ledger's `[[acknowledged]]` entries, without their version."""
+    if not isinstance(doc, dict):
+        raise ValueError("not a table")
+    entries = doc.get("acknowledged", [])
+    if not isinstance(entries, list):
+        raise ValueError("`acknowledged` is not an array of tables")
+    out = []
+    for e in entries:
+        ok = isinstance(e, dict) and isinstance(e.get("subject"), str) and isinstance(e.get("feature"), str)
+        pr, commit = (e.get("pr"), e.get("commit")) if ok else (None, None)
+        if not ok or (pr is None) == (commit is None) \
+                or (pr is not None and (not isinstance(pr, int) or isinstance(pr, bool))) \
+                or (commit is not None and not isinstance(commit, str)):
+            raise ValueError("an [[acknowledged]] entry needs `subject`, `feature`, and `pr` or `commit`")
+        out.append({"kind": "acknowledged", "subject": e["subject"], "feature": e["feature"],
+                    "pr": pr, "commit": commit, "reason": _str_or_none(e.get("reason"))})
+    return out
+
+
 def publish_source(out, src, versions, tags, features, ledger=None):
     """Label `versions` (already in order, `.cycle` set), write the source's
     files under `<out>/sources/<id>/`, return the index's relative path.
@@ -576,7 +603,7 @@ def publish_source(out, src, versions, tags, features, ledger=None):
     sid = src["id"]
     base = f"sources/{sid}"
     if src["kind"] == "conformance":
-        add_verdicts(versions, features or {})
+        add_verdicts(versions, features or {}, ledger)
     counts, last = {}, {}
     for i, v in enumerate(versions):
         counts[v.cycle] = counts.get(v.cycle, 0) + 1
@@ -887,8 +914,8 @@ def load_config(path):
             raise ConfigError(f"source {s['id']}: unknown repo {s['repo']!r}")
         if s["kind"] == "conformance" and s.get("matrix") not in {m["id"] for m in matrices}:
             raise ConfigError(f"source {s['id']}: `matrix` must name a declared [[matrix]]")
-        if "ledger" in s and (s["kind"] != "bench" or not isinstance(s["ledger"], str)):
-            raise ConfigError(f"source {s['id']}: `ledger` is a path, on bench sources only")
+        if "ledger" in s and (s["kind"] not in ("bench", "conformance") or not isinstance(s["ledger"], str)):
+            raise ConfigError(f"source {s['id']}: `ledger` is a path, on bench and conformance sources only")
         f = s.get("features")
         if f is not None and (f.get("repo") not in repos or "path" not in f):
             raise ConfigError(f"source {s['id']}: bad `features`")
@@ -960,8 +987,8 @@ class Collector:
 
     def ledger_for(self, src, versions):
         """The source's ledger (DATA.md), each entry with the index of the first
-        version whose measured commit contains the pull request; None when the
-        source has no `ledger`."""
+        version whose measured commit contains the pull request (or the
+        commit); None when the source has no `ledger`."""
         if "ledger" not in src:
             return None
         repo = self.repo(src["repo"])
@@ -972,14 +999,15 @@ class Collector:
             warn(f"{src['id']}: ledger {src['ledger']} not found on {branch}")
             return []
         try:
-            entries = normalise_ledger(tomllib.loads(raw.decode("utf-8")))
+            norm = normalise_ledger if src["kind"] == "bench" else normalise_acknowledged
+            entries = norm(tomllib.loads(raw.decode("utf-8")))
         except (ValueError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
             warn(f"{src['id']}: ledger doesn't parse: {e}")
             return []
         prs = repo.pr_commits(ref)
         for e in entries:
             e["version"] = None
-            merged = prs.get(e["pr"])
+            merged = prs.get(e["pr"]) if e["pr"] is not None else repo.resolve_commit(e["commit"])
             if merged is None:
                 continue
             for i, v in enumerate(versions):
@@ -1056,7 +1084,7 @@ class Collector:
         versions = [versions[i] for i in order]
         reports = [reports[i] for i in order]
         features = self.features_for(src, reports) if src["kind"] == "conformance" else None
-        ledger = self.ledger_for(src, versions) if src["kind"] == "bench" else None
+        ledger = self.ledger_for(src, versions) if src["kind"] in ("bench", "conformance") else None
         tags = {t.version: t for t in repo.tags()}
         meta = dict(src, repo_url=self.cfgs[src["repo"]]["url"])
         return publish_source(out, meta, versions, tags, features, ledger)

@@ -34,8 +34,9 @@ title = "Rust runtime"
 repo = "runtime"
 branch = "reports"
 path = "rust.bench.json"
-# bench only, optional: the accepted-regressions ledger, read from the
-# repo's default branch (its tip)
+# bench and conformance, optional: the ledger, read from the repo's default
+# branch (its tip): accepted regressions (bench) or acknowledged ones
+# (conformance); see "Ledgers"
 ledger = "runtime/core/benches/accepted-regressions.toml"
 
 [[source]]
@@ -186,7 +187,7 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
   "requires", "levels" } }` from the source's catalog (see "Catalogs"); `levels`
   is the feature's ladder, weakest first; `requires` and `levels` are `null`
   when it has none. `null` for other kinds.
-- `ledger` (bench only): the source's accepted-regressions ledger, `null` when
+- `ledger` (bench and conformance): the source's ledger entries, `null` when
   `sources.toml` names none (see "Ledgers").
 
 ### Chunks: `cycle-<cycle>.<hash>.json` and `releases.<hash>.json`
@@ -252,6 +253,15 @@ measured yet, or the pull request isn't found). The merge is the first-parent
 commit on the default branch whose subject starts `Merge pull request #<pr> `
 or ends `(#<pr>)`. A ledger file that is missing or doesn't parse gives `[]`
 and a warning; the source is still published.
+
+A conformance source's ledger acknowledges regressions instead:
+`[[acknowledged]]` entries (`subject`, the column as in "conformance";
+`feature`; one of `pr` or `commit`; `reason`?), written as
+`{ "kind": "acknowledged", "subject", "feature", "pr", "commit", "reason", "version" }`
+(the anchor not given is `null`). `version` is found as above, from the pull
+request's merge or from `commit` itself; it decides where the entry applies
+(see "Verdicts"). Acknowledge with the change that dropped the claim, so the
+entry applies from the version that measured it.
 
 The site marks a **step**, a move of more than 1% between two consecutive
 versions, on instruction counts only (a metric without a `@<runner>`: wall time
@@ -354,6 +364,11 @@ Per claim (a column and a feature) per version, in version order:
 | `"partial"` / `"ignored"` / `"unsupported"` | the `state` |
 | `"regressed"` | any of the above but `proven`, when an earlier version of the same source had it `proven` |
 | `null` | `state` is `null` |
+
+An `[[acknowledged]]` entry in the source's ledger (see "Ledgers") forgets,
+from its version on, that its claim was ever proven: a drop at that version is
+its state, not `regressed`. A later drop, after the claim is proven again, is
+a regression again.
 
 Without `requires` the state decides, which is how every claim was read
 before catalogs. The catalog is read at the default branch's tip, so a

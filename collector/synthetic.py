@@ -43,7 +43,7 @@ def build(out, scale, seed=7):
     collect.reset_out(out)
     entries = []
 
-    def emit(src, rows, tags, make_report, features=None):
+    def emit(src, rows, tags, make_report, features=None, ledger=None):
         versions = []
         for i, (vid, commit, date, cycle) in enumerate(rows):
             rep = make_report(i, commit, date)
@@ -53,7 +53,7 @@ def build(out, scale, seed=7):
             versions.append(collect.Version(vid, commit, date, cycle, norm))
         src = dict(src, repo_url=f"https://example.invalid/{src['repo']}", path="report.json")
         entries.append(collect.manifest_entry(
-            src, index=collect.publish_source(out, src, versions, tags, features)))
+            src, index=collect.publish_source(out, src, versions, tags, features, ledger)))
 
     # bench: ~170 metrics x ~50 versions; every third family is a payload-size one
     rows, tags = timeline(50 * scale, 8, rng)
@@ -132,8 +132,10 @@ def build(out, scale, seed=7):
             ("syn-wire-b", "Synthetic runtime B", ["b"], "wire", {"target": "thumbv6m-none-eabi"}),
             ("syn-codegen", "Synthetic generators", ["rust", "typescript"], "codegen", None)):
         rows, tags = timeline(20 * scale, 20, rng)
+        ack = [{"kind": "acknowledged", "subject": subjects[0], "feature": feats[2], "pr": 42,
+                "commit": None, "reason": "claimed before it was tested", "version": len(rows) // 2}]
         emit({"id": sid, "kind": "conformance", "title": title, "repo": "syn",
-              "branch": "main", "matrix": matrix}, rows, tags, conformance(subjects, axes), features)
+              "branch": "main", "matrix": matrix}, rows, tags, conformance(subjects, axes), features, ack)
 
     # A second bench source (a "TypeScript" runtime): ~60% of syn-bench's keys at 2-8x
     # their values, plus keys of its own, over fewer versions. Drawn last so the

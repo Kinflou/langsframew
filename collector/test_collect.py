@@ -141,8 +141,11 @@ class Fixture(unittest.TestCase):
         commit(w, {"wire.json": wire({"envelope": {"state": "partial", "proven_by": ["a"], "note": "n"},
                                       "handshake": {"state": "ignored", "failing": ["z", "y"]}})},
                "wire2", "2026-01-06T12:00:00+00:00")
-        commit(w, {"ledger.toml": LEDGER, "catalog.toml": CATALOG}, "Merge pull request #6 from x/ledger",
-               "2026-01-06T13:00:00+00:00")
+        claims_ledger = ('[[acknowledged]]\nsubject = "clox[target=x86]"\nfeature = "closures"\npr = 5\n'
+                         'reason = "claimed too early"\n\n'
+                         '[[acknowledged]]\nsubject = "clox[target=x86]"\nfeature = "strings"\ncommit = "' + "f" * 40 + '"\n')
+        commit(w, {"ledger.toml": LEDGER, "catalog.toml": CATALOG, "claims-ledger.toml": claims_ledger},
+               "Merge pull request #6 from x/ledger", "2026-01-06T13:00:00+00:00")
         git(w, "checkout", "-q", "--orphan", "reports")
         git(w, "rm", "-rqf", ".")
         r1 = commit(w, {"rust.bench.json": bench(c1, a__b__16=10, a__b__256=20, solo=5)}, "r1", "2026-01-02T08:00:00+00:00")
@@ -246,6 +249,7 @@ title = "Claims"
 repo = "r"
 branch = "reports"
 path = "claims.json"
+ledger = "claims-ledger.toml"
 
 [[source]]
 id = "gone"
@@ -398,7 +402,7 @@ class RunTests(Fixture):
         self.assertEqual(cards["fuzz"]["sparkLabel"], "total executions")
         self.assertIn(cards["fuzz"]["badge"]["cls"], ("s-pass", "s-fail"))
         self.assertRegex(cards["wire"]["badge"]["text"], r"\d+ \w+")
-        self.assertEqual(cards["claims"]["badge"], {"text": "1 proven, 1 regressed", "cls": "s-regressed"})
+        self.assertEqual(cards["claims"]["badge"], {"text": "1 proven, 1 unsupported", "cls": "s-partial"})
 
     def test_lttb(self):
         self.assertEqual(collect.lttb([1, None, 3]), [1, None, 3])
@@ -496,7 +500,13 @@ class RunTests(Fixture):
                 vals.setdefault((m["key"], m["metric"]), []).extend(ch["values"][i])
         col = "clox[target=x86]"
         self.assertEqual(vals[(f"{col}/closures", "level")], ["passes", "builds", None])
-        self.assertEqual(vals[(f"{col}/closures", "verdict")], ["proven", "regressed", "regressed"])
+        # Acknowledged at PR #5 (c3, the second version): the drop there isn't a regression.
+        self.assertEqual(vals[(f"{col}/closures", "verdict")], ["proven", "unproven", "unsupported"])
+        self.assertEqual(idx["ledger"], [
+            {"kind": "acknowledged", "subject": col, "feature": "closures", "pr": 5, "commit": None,
+             "reason": "claimed too early", "version": 1},
+            {"kind": "acknowledged", "subject": col, "feature": "strings", "pr": None, "commit": "f" * 40,
+             "reason": None, "version": None}])
         self.assertEqual(vals[(f"{col}/classes", "verdict")], ["unproven", "proven", None])
         # A level off the ladder counts as none; no `requires` lets the state decide.
         self.assertEqual(vals[(f"{col}/strings", "level")], [None, None, None])
@@ -727,6 +737,25 @@ class NormaliseTests(unittest.TestCase):
                     {**lad, "feature": [{"id": "f"}, {"id": "f"}]}):
             with self.subTest(doc=doc), self.assertRaises(ValueError):
                 collect.catalog_map(doc)
+
+    def test_acknowledged(self):
+        def run(ledger):
+            vs = [collect.Version(str(i), str(i), "d", "c", collect.Norm({("s/f", "state"): (st, None, "state")}, {}))
+                  for i, st in enumerate(["supported", "partial", "supported", "partial"])]
+            collect.add_verdicts(vs, {}, ledger)
+            return [v.norm.rows[("s/f", "verdict")][0] for v in vs]
+        ack = lambda vi: {"subject": "s", "feature": "f", "version": vi}  # noqa: E731
+        self.assertEqual(run(None), ["proven", "regressed", "proven", "regressed"])
+        # Forgotten from its version on; a later drop regresses again.
+        self.assertEqual(run([ack(1)]), ["proven", "partial", "proven", "regressed"])
+        self.assertEqual(run([ack(None)]), ["proven", "regressed", "proven", "regressed"])
+        for doc in ({"acknowledged": [{"subject": "s", "feature": "f"}]},
+                    {"acknowledged": [{"subject": "s", "feature": "f", "pr": 1, "commit": "a"}]},
+                    {"acknowledged": [{"subject": "s", "feature": "f", "pr": True}]},
+                    {"acknowledged": [{"feature": "f", "pr": 1}]},
+                    {"acknowledged": {}}):
+            with self.subTest(doc=doc), self.assertRaises(ValueError):
+                collect.normalise_acknowledged(doc)
 
     def test_conformance_rejects_other_shapes(self):
         with self.assertRaises(ValueError):
