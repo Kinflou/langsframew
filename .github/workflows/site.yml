@@ -5,13 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  schedule:
-    - cron: '30 4 * * *'   # daily
-    - cron: '0 */4 * * *'  # new benchmark runs
 
-# A newer push to the same pull request supersedes this run; everything else
-# (pushes, the schedules, manual runs) queues, so a deploy that is already
-# running is never cancelled.
+# Nothing is deployed from here yet: Comline's site deploys from
+# ComlineProject/observatory, and a demo of this repository's own comes later.
+# A newer push to the same pull request supersedes this run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -33,36 +30,25 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: 3.13.18
+      - name: Test the collector and the actions
+        run: |
+          python3 -m unittest discover -s collector
+          for d in .github/actions/*/; do
+            if compgen -G "$d/test_*.py" >/dev/null; then python3 -m unittest discover -s "$d"; fi
+          done
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/repos
           key: repos-${{ github.run_id }}
           restore-keys: repos-
-      - name: Test the collector and the actions
-        run: |
-          python3 -m unittest discover -s collector
-          for d in .github/actions/*/; do python3 -m unittest discover -s "$d"; done
-      - name: Collect
-        env:
-          GITHUB_TOKEN: ${{ github.token }}  # the ci sources read workflow runs
-        run: python3 collector/collect.py --sources sources.toml --out site/static/data --cache .cache/repos
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      # The build-site action as a consumer runs it, on the one real config
+      # here (Comline's).
+      - uses: ./.github/actions/build-site
         with:
-          node-version: 22.23.5
-          cache: npm
-          cache-dependency-path: site/package-lock.json
-      - run: npm ci
-        working-directory: site
-      - run: npm run check
-        working-directory: site
-      - run: npm run build
-        working-directory: site
-        env:
-          BASE_PATH: /observatory
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        with:
-          path: site/build
+          cache: .cache/repos
+          base-path: /langsframew
+      - name: The site was written
+        run: test -f _site/index.html && test -f _site/data/manifest.json
 
   budget:
     runs-on: ubuntu-24.04
@@ -86,6 +72,8 @@ jobs:
           cache-dependency-path: site/package-lock.json
       - run: npm ci
         working-directory: site
+      - run: npm run check
+        working-directory: site
       - run: npm run build
         working-directory: site
       # The browser is Playwright's own Chromium at the version the lockfile
@@ -95,21 +83,3 @@ jobs:
         working-directory: site
       - run: npm run test:budget
         working-directory: site
-
-  deploy:
-    needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
-        with:
-          egress-policy: audit
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

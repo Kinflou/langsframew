@@ -210,7 +210,7 @@ Through GitHub Actions, as today:
   (`report-size`, `report-fuzz`, `report-rust-compile`,
   `report-rust-coverage`). Adapters for other ecosystems are added the same
   way.
-- **`build-site`** (new) takes a config file and writes the static site, so a
+- **`build-site`** takes a config file and writes the static site, so a
   consumer needs only a config repository and a Pages workflow.
 
 The collector stays Python standard library and the site static, so

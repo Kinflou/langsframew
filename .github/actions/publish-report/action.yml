@@ -1,7 +1,7 @@
 name: Publish a report
 description: >
   Commit one or more JSON reports to the repository's `reports` branch, where
-  the Observatory reads their history. Each report must carry the `commit` it
+  langsframew reads their history. Each report must carry the `commit` it
   measured; one older than the report already published is skipped.
 
 # The calling job needs `permissions: contents: write` and a checkout with
