@@ -1,30 +1,10 @@
 //! Catalogs (DATA.md "Catalogs") and ledgers (DATA.md "Ledgers").
 
-use crate::py::{obj, str_or_none};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 type Result<T> = std::result::Result<T, String>;
 
-fn feature(title: Value, description: Value, requires: Value, levels: Value) -> Value {
-    obj([("title", title), ("description", description), ("requires", requires), ("levels", levels)])
-}
-
-/// `{id: {title, description, requires, levels}}` from a features list or a
-/// features file, which have no ladders.
-pub fn feature_map(doc: &Value) -> Result<Map<String, Value>> {
-    let Some(items) = doc.get("features").and_then(Value::as_array) else {
-        return Err("no `features` list".into());
-    };
-    let mut out = Map::new();
-    for f in items {
-        let Some(f) = f.as_object() else { return Err("a feature is not an object".into()) };
-        let Some(Value::String(id)) = f.get("id") else { return Err("a feature needs a string `id`".into()) };
-        let get = |k: &str| f.get(k).cloned().unwrap_or(Value::Null);
-        out.insert(id.clone(), feature(get("title"), get("description"), Value::Null, Value::Null));
-    }
-    Ok(out)
-}
-
+/// `[[key]]`: the array of tables, none when absent.
 fn tables<'a>(doc: &'a Value, key: &str) -> Result<Vec<&'a Map<String, Value>>> {
     match doc.get(key) {
         None => Ok(Vec::new()),
@@ -35,94 +15,75 @@ fn tables<'a>(doc: &'a Value, key: &str) -> Result<Vec<&'a Map<String, Value>>> 
     }
 }
 
+/// A non-empty string field, or None.
+fn text(t: &Map<String, Value>, k: &str) -> Option<String> {
+    t.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+/// `{id: {title, description, requires, levels}}` from a features list or a
+/// features file, which have no ladders.
+pub fn feature_map(doc: &Value) -> Result<Map<String, Value>> {
+    let items = doc.get("features").and_then(Value::as_array).ok_or("no `features` list")?;
+    items
+        .iter()
+        .map(|f| {
+            let id = f.get("id").and_then(Value::as_str).ok_or("a feature needs a string `id`")?;
+            Ok((
+                id.to_string(),
+                json!({"title": f["title"], "description": f["description"], "requires": null, "levels": null}),
+            ))
+        })
+        .collect()
+}
+
 /// `{id: {title, description, requires, levels}}` from a catalog.
 pub fn catalog_map(doc: &Value) -> Result<Map<String, Value>> {
     let mut ladders: Map<String, Value> = Map::new();
     for lad in tables(doc, "ladder")? {
-        let id = lad.get("id").and_then(Value::as_str);
-        let levels = lad.get("levels").and_then(Value::as_array);
-        let ok = match (id, levels) {
-            (Some(_), Some(ls)) => {
-                let strs: Vec<&str> = ls.iter().filter_map(Value::as_str).collect();
-                !ls.is_empty() && strs.len() == ls.len() && strs.iter().enumerate().all(|(i, s)| !strs[..i].contains(s))
-            }
-            _ => false,
+        let levels: Vec<&str> =
+            lad.get("levels").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+        let distinct = levels.iter().enumerate().all(|(i, l)| !levels[..i].contains(l));
+        let n = lad.get("levels").and_then(Value::as_array).map_or(0, Vec::len);
+        match lad.get("id").and_then(Value::as_str) {
+            Some(id) if n > 0 && levels.len() == n && distinct => ladders.insert(id.into(), json!(levels)),
+            _ => return Err(format!("ladder {:?}: needs an `id` and distinct `levels`", lad.get("id"))),
         };
-        if !ok {
-            let shown = lad.get("id").map_or("None".to_string(), crate::py::py_repr);
-            return Err(format!("ladder {shown}: needs an `id` and distinct `levels`"));
-        }
-        ladders.insert(id.expect("checked").to_string(), lad["levels"].clone());
     }
     let mut out = Map::new();
     for f in tables(doc, "feature")? {
-        let fid = match f.get("id") {
-            Some(Value::String(s)) if !s.is_empty() && !out.contains_key(s) => s.clone(),
-            other => {
-                let shown = other.map_or("None".to_string(), crate::py::py_repr);
-                return Err(format!("feature {shown}: needs a unique `id`"));
-            }
+        let fid = text(f, "id")
+            .filter(|id| !out.contains_key(id))
+            .ok_or(format!("feature {:?}: needs a unique `id`", f.get("id")))?;
+        let levels = match f.get("ladder") {
+            None => &Value::Null,
+            Some(l) => l.as_str().and_then(|l| ladders.get(l)).ok_or(format!("feature {fid}: unknown ladder {l}"))?,
         };
-        let ladder = f.get("ladder");
-        let ladder_levels = match ladder {
-            None => None,
-            Some(l) => match l.as_str().and_then(|l| ladders.get(l)) {
-                Some(ls) => Some(ls),
-                None => return Err(format!("feature {fid}: unknown ladder {}", crate::py::py_repr(l))),
-            },
-        };
-        let req = f.get("requires");
-        if let Some(req) = req {
-            let on_ladder = ladder_levels.and_then(Value::as_array).is_some_and(|ls| ls.contains(req));
-            if !on_ladder {
-                return Err(format!("feature {fid}: `requires` must be a level of its ladder"));
-            }
+        let requires = f.get("requires").cloned().unwrap_or(Value::Null);
+        if !requires.is_null() && !levels.as_array().is_some_and(|ls| ls.contains(&requires)) {
+            return Err(format!("feature {fid}: `requires` must be a level of its ladder"));
         }
-        let title = f.get("title").cloned().unwrap_or_else(|| Value::String(fid.clone()));
-        let description = f.get("description").cloned().unwrap_or(Value::Null);
-        let levels = ladder_levels.cloned().unwrap_or(Value::Null);
-        out.insert(fid, feature(title, description, req.cloned().unwrap_or(Value::Null), levels));
+        let title = f.get("title").cloned().unwrap_or_else(|| json!(fid));
+        out.insert(
+            fid,
+            json!({"title": title, "description": f.get("description"), "requires": requires, "levels": levels}),
+        );
     }
     Ok(out)
 }
 
-fn pr_of(e: &Map<String, Value>) -> Option<i64> {
-    e.get("pr").and_then(Value::as_i64)
-}
-
 /// The accepted-regressions ledger's entries, without their version.
 pub fn normalise_ledger(doc: &Value) -> Result<Vec<Map<String, Value>>> {
-    if !doc.is_object() {
-        return Err("not a table".into());
-    }
     let mut out = Vec::new();
     for kind in ["accepted", "removed"] {
-        let entries = match doc.get(kind) {
-            None => &Vec::new(),
-            Some(Value::Array(a)) => a,
-            Some(_) => return Err(format!("`{kind}` is not an array of tables")),
-        };
-        for e in entries {
-            let e = e.as_object().filter(|e| e.get("bench").is_some_and(Value::is_string) && pr_of(e).is_some());
-            let Some(e) = e else { return Err(format!("a [[{kind}]] entry without `pr` or `bench`")) };
-            let max = match e.get("max_percent") {
-                Some(x @ Value::Number(_)) if kind == "accepted" => x.clone(),
-                _ => Value::Null,
+        for e in tables(doc, kind)? {
+            let (Some(pr), Some(bench)) = (e.get("pr").and_then(Value::as_i64), e.get("bench").and_then(Value::as_str))
+            else {
+                return Err(format!("a [[{kind}]] entry without `pr` or `bench`"));
             };
-            let renamed = if kind == "removed" { str_or_none(e.get("renamed_to")) } else { None };
-            out.push(
-                obj([
-                    ("kind", kind.into()),
-                    ("pr", e["pr"].clone()),
-                    ("bench", e["bench"].clone()),
-                    ("max_percent", max),
-                    ("renamed_to", crate::py::opt(&renamed)),
-                    ("reason", crate::py::opt(&str_or_none(e.get("reason")))),
-                ])
-                .as_object()
-                .expect("an object")
-                .clone(),
-            );
+            let max = e.get("max_percent").filter(|m| kind == "accepted" && m.is_number());
+            let renamed = text(e, "renamed_to").filter(|_| kind == "removed");
+            let entry = json!({"kind": kind, "pr": pr, "bench": bench, "max_percent": max, "renamed_to": renamed, "reason": text(e, "reason")});
+            out.push(entry.as_object().expect("an object").clone());
         }
     }
     Ok(out)
@@ -130,49 +91,30 @@ pub fn normalise_ledger(doc: &Value) -> Result<Vec<Map<String, Value>>> {
 
 /// A conformance ledger's `[[acknowledged]]` entries, without their version.
 pub fn normalise_acknowledged(doc: &Value) -> Result<Vec<Map<String, Value>>> {
-    if !doc.is_object() {
-        return Err("not a table".into());
-    }
-    let entries = match doc.get("acknowledged") {
-        None => &Vec::new(),
-        Some(Value::Array(a)) => a,
-        Some(_) => return Err("`acknowledged` is not an array of tables".into()),
-    };
-    let bad = || "an [[acknowledged]] entry needs `subject`, `feature`, and `pr` or `commit`".to_string();
-    let mut out = Vec::new();
-    for e in entries {
-        let Some(e) = e.as_object() else { return Err(bad()) };
-        if !e.get("subject").is_some_and(Value::is_string) || !e.get("feature").is_some_and(Value::is_string) {
-            return Err(bad());
-        }
-        let (pr, commit) = (e.get("pr").filter(|x| !x.is_null()), e.get("commit").filter(|x| !x.is_null()));
-        if pr.is_some() == commit.is_some()
-            || pr.is_some_and(|p| p.as_i64().is_none())
-            || commit.is_some_and(|c| !c.is_string())
-        {
-            return Err(bad());
-        }
-        out.push(
-            obj([
-                ("kind", "acknowledged".into()),
-                ("subject", e["subject"].clone()),
-                ("feature", e["feature"].clone()),
-                ("pr", pr.cloned().unwrap_or(Value::Null)),
-                ("commit", commit.cloned().unwrap_or(Value::Null)),
-                ("reason", crate::py::opt(&str_or_none(e.get("reason")))),
-            ])
-            .as_object()
-            .expect("an object")
-            .clone(),
-        );
-    }
-    Ok(out)
+    tables(doc, "acknowledged")?
+        .into_iter()
+        .map(|e| {
+            let (subject, feature) =
+                (e.get("subject").and_then(Value::as_str), e.get("feature").and_then(Value::as_str));
+            let (pr, commit) = (e.get("pr"), e.get("commit"));
+            let ok = subject.is_some()
+                && feature.is_some()
+                && pr.is_some() != commit.is_some()
+                && pr.is_none_or(Value::is_i64)
+                && commit.is_none_or(Value::is_string);
+            if !ok {
+                return Err("an [[acknowledged]] entry needs `subject`, `feature`, and `pr` or `commit`".to_string());
+            }
+            let entry = json!({"kind": "acknowledged", "subject": subject, "feature": feature,
+                               "pr": pr, "commit": commit, "reason": text(e, "reason")});
+            Ok(entry.as_object().expect("an object").clone())
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn catalog_errors() {

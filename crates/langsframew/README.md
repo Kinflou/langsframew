@@ -2,8 +2,6 @@
 
 The collector and the report producers as one binary, replacing the Python
 in `collector/` and `.github/actions/*/` ([#15](https://github.com/Kinflou/langsframew/issues/15)).
-Until that Python is removed, both exist and CI checks they write the same
-bytes.
 
 ```sh
 cargo run --release -- collect --sources sources.toml --out site/static/data
@@ -23,40 +21,26 @@ cargo run --release -- synthetic --scale 10 --out site/static/data
 `langsframew <subcommand> --help` lists each one's flags.
 
 
-## The same bytes
+## Reading git
 
-The dataset's file names are hashes of its bytes, so matching Python's output
-means matching it exactly. `src/py.rs` reproduces what Python did
-implicitly:
+`collect` runs `git`, a few times per source rather than per version:
 
-- `json.dumps` with sorted keys, compact or indented, with or without
-  `ensure_ascii`;
-- float `repr` (shortest digits, exponent below -4 or above 15) and `round`
-  (half to even on the exact value);
-- `sum` over floats with Neumaier's compensation (Python 3.12 and later);
-- ints that stay ints through `+`, `sum` and `round`;
-- `str()` of a JSON value in an f-string, and truthiness.
+- **Cache clones** are fetched in parallel before collecting, one fetch per
+  repository for its tags and every branch the sources read.
+- **A source's history** is one `git log --raw`, which also names each
+  version's report blob. In a blobless clone the blobs not fetched yet come
+  in one request, and all of them are read through one `git cat-file --batch`.
+- **Release cycles** come from one `git rev-list --topo-order` over the
+  release tags: each commit's cycle is the oldest tag that reaches it.
+- **Ledgers** find the first version containing each pull request with one
+  `git rev-list` over the versions' commits.
 
-`src/pyrandom.rs` is Python's `random.Random`, so the synthetic dataset is
-the one `synthetic.py` wrote.
-
-`report size` bundles zlib, so its `gzip_bytes` matches Python's wherever
-Python's zlib is the classic one (Ubuntu, Debian, GitHub's runners), and is
-the same on every machine.
-
-Where a report or config is malformed in a way Python crashed on or reported
-with its own exception text, the binary unpublishes the source or exits with
-its own message. Valid input gives the same output.
+On the Comline Observatory's config (31 sources, 11 repositories) a run takes
+about 20 s from an empty cache and under 2 s from a warm one.
 
 
 ## Tests
 
 ```sh
 cargo test
-python3 collector/parity.py target/release/langsframew   # after cargo build --release
 ```
-
-`parity.py` runs both sides on the tests' fixture repository (from a `--local`
-checkout and from a cache clone), on the report producers' inputs and on the
-synthetic dataset at two scales, and fails on any differing file. With
-`--sources FILE` it also collects that config both ways.

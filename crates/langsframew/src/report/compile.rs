@@ -5,9 +5,8 @@
 //! last unit.
 
 use super::{Result, github_sha, or_none, run_url};
-use crate::py::{Num, obj};
 use regex::Regex;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -20,7 +19,7 @@ pub fn unit_data(html: &str) -> Result<Vec<Value>> {
 }
 
 pub struct Meta<'a> {
-    pub commit: Value,
+    pub commit: Option<String>,
     pub toolchain: &'a str,
     pub run: Option<String>,
     pub runner: &'a str,
@@ -28,51 +27,35 @@ pub struct Meta<'a> {
 }
 
 pub fn convert(units: &[Value], members: &HashSet<String>, meta: Meta) -> Result<Value> {
-    let num = |u: &Value, k: &str| Num::of(&u[k]).ok_or(format!("error: a unit without a numeric `{k}`"));
-    let mut secs: BTreeMap<String, Num> = BTreeMap::new();
+    let num = |u: &Value, k: &str| u[k].as_f64().ok_or(format!("error: a unit without a numeric `{k}`"));
+    let round = |x: f64| (x * 100.0).round() / 100.0;
+    let mut secs: BTreeMap<&str, f64> = BTreeMap::new();
+    let mut total = None::<f64>;
     for u in units {
         if let Some(name) = u["name"].as_str().filter(|n| members.contains(*n)) {
-            let d = num(u, "duration")?;
-            let s = secs.entry(name.to_string()).or_insert(Num::Int(0));
-            *s = *s + d;
+            *secs.entry(name).or_default() += num(u, "duration")?;
         }
+        total = Some(total.unwrap_or(0.0).max(num(u, "start")? + num(u, "duration")?));
     }
-    if units.is_empty() {
-        return Err("error: the timing report has no units (nothing was rebuilt?)".into());
-    }
-    let mut total: Option<Num> = None;
-    for u in units {
-        let end = num(u, "start")? + num(u, "duration")?;
-        if total.is_none_or(|t| end.f() > t.f()) {
-            total = Some(end);
-        }
-    }
+    let total = total.ok_or("error: the timing report has no units (nothing was rebuilt?)")?;
     let units: Map<String, Value> =
-        secs.into_iter().map(|(k, v)| (k, obj([("seconds", v.round(2).value())]))).collect();
-    Ok(obj([
-        ("format", 1.into()),
-        ("commit", meta.commit),
-        ("toolchain", or_none(meta.toolchain)),
-        ("run", meta.run.map_or(Value::Null, Value::from)),
-        ("runner", meta.runner.into()),
-        ("profile", meta.profile.into()),
-        ("total_seconds", total.expect("a unit").round(2).value()),
-        ("units", Value::Object(units)),
-    ]))
+        secs.into_iter().map(|(k, v)| (k.to_string(), json!({"seconds": round(v)}))).collect();
+    Ok(json!({"format": 1, "commit": meta.commit, "toolchain": or_none(meta.toolchain), "run": meta.run,
+              "runner": meta.runner, "profile": meta.profile, "total_seconds": round(total), "units": units}))
 }
 
 /// The cargo profile that `cargo build` arguments select.
 pub fn profile_of(args: &str) -> String {
     let toks: Vec<&str> = args.split_whitespace().collect();
     for (i, t) in toks.iter().enumerate() {
-        if *t == "--release" {
-            return "release".into();
-        }
-        if *t == "--profile" && i + 1 < toks.len() {
-            return toks[i + 1].into();
-        }
-        if let Some(p) = t.strip_prefix("--profile=") {
-            return p.into();
+        match *t {
+            "--release" => return "release".into(),
+            "--profile" if i + 1 < toks.len() => return toks[i + 1].into(),
+            _ => {
+                if let Some(p) = t.strip_prefix("--profile=") {
+                    return p.into();
+                }
+            }
         }
     }
     "dev".into()
@@ -80,35 +63,24 @@ pub fn profile_of(args: &str) -> String {
 
 pub fn main(output: &Path, runner: &str, cargo_args: &str, toolchain: &str, timings: Option<&Path>) -> Result<()> {
     let meta = super::cargo_metadata()?;
-    let members: HashSet<String> = meta["packages"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|p| p["name"].as_str().map(str::to_string))
-        .collect();
-    let html_path = match timings {
-        Some(t) => t.to_path_buf(),
-        None => {
-            PathBuf::from(meta["target_directory"].as_str().unwrap_or("target")).join("cargo-timings/cargo-timing.html")
-        }
-    };
+    let members: HashSet<String> =
+        meta["packages"].as_array().into_iter().flatten().filter_map(|p| Some(p["name"].as_str()?.into())).collect();
+    let html_path = timings.map_or_else(
+        || PathBuf::from(meta["target_directory"].as_str().unwrap_or("target")).join("cargo-timings/cargo-timing.html"),
+        Path::to_path_buf,
+    );
     let html = std::fs::read_to_string(&html_path).map_err(|e| format!("error: {}: {e}", html_path.display()))?;
-    let report = convert(
-        &unit_data(&html)?,
-        &members,
-        Meta { commit: github_sha(), toolchain, run: run_url(), runner, profile: profile_of(cargo_args) },
-    )?;
-    super::write(output, &report, true)?;
+    let meta = Meta { commit: github_sha(), toolchain, run: run_url(), runner, profile: profile_of(cargo_args) };
+    let report = convert(&unit_data(&html)?, &members, meta)?;
+    super::write(output, &report)?;
     let n = report["units"].as_object().map_or(0, Map::len);
-    let total = crate::py::py_str(&report["total_seconds"]);
-    println!("wrote {}: {n} crates, {total}s total", output.display());
+    println!("wrote {}: {n} crates, {}s total", output.display(), report["total_seconds"]);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     const HTML: &str = r#"<script>
 const UNIT_DATA = [
@@ -126,7 +98,7 @@ const CONCURRENCY_DATA = [
     fn converts() {
         let members: HashSet<String> = ["a", "b"].map(String::from).into();
         let meta = Meta {
-            commit: "sha".into(),
+            commit: Some("sha".into()),
             toolchain: "rustc 1",
             run: None,
             runner: "github-hosted",

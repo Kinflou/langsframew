@@ -8,7 +8,6 @@ pub mod normalise;
 pub mod publish;
 pub mod summary;
 
-use crate::py::{self, prefix};
 use config::{Config, RepoCfg, Source, load_config, parse_toml};
 use git::{Repo, Tag};
 use indexmap::IndexMap;
@@ -43,10 +42,15 @@ pub fn warn(msg: &str) {
     eprintln!("warning: {msg}");
 }
 
-/// Any ISO 8601 timestamp with an offset as `YYYY-MM-DDTHH:MM:SSZ`.
+/// An ISO 8601 timestamp with an offset as `YYYY-MM-DDTHH:MM:SSZ`.
 pub fn utc(iso: &str) -> Option<String> {
     let d = chrono::DateTime::parse_from_rfc3339(iso).ok()?;
     Some(d.with_timezone(&chrono::Utc).format("%Y-%m-%dT%H:%M:%SZ").to_string())
+}
+
+/// `s`'s first `n` characters.
+pub fn prefix(s: &str, n: usize) -> &str {
+    s.char_indices().nth(n).map_or(s, |(i, _)| &s[..i])
 }
 
 /// `(key, metric)`.
@@ -62,27 +66,14 @@ pub struct Row {
 /// A version's report, normalised: `rows` maps `(key, metric)` to its value;
 /// `shard` is the per-version file's content; `spread` maps `(key, metric)`
 /// to the value's run-to-run spread, where reported.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Norm {
     pub rows: IndexMap<Key, Row>,
     pub shard: Value,
     pub commit: Option<String>,
     pub toolchain: Option<String>,
-    pub run: Value,
+    pub run: Option<String>,
     pub spread: HashMap<Key, Value>,
-}
-
-impl Default for Norm {
-    fn default() -> Self {
-        Norm {
-            rows: IndexMap::new(),
-            shard: Value::Object(Map::new()),
-            commit: None,
-            toolchain: None,
-            run: Value::Null,
-            spread: HashMap::new(),
-        }
-    }
 }
 
 pub struct Version {
@@ -104,12 +95,7 @@ impl Version {
 static GITHUB_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"github\.com[/:]([^/]+/[^/]+?)(?:\.git)?/?$").unwrap());
 
-fn github_slug(url: &str) -> Result<String, SourceError> {
-    GITHUB_RE.captures(url).map(|m| m[1].to_string()).ok_or_else(|| SourceError(format!("not a GitHub url: {url}")))
-}
-
-/// An HTTP GET for the GitHub API: the response's status and body, or why
-/// there was none.
+/// An HTTP GET: the response's status and body, or why there was none.
 pub type Get = dyn Fn(&str, Option<&str>) -> Result<(u16, String), String>;
 
 fn http_get(url: &str, token: Option<&str>) -> Result<(u16, String), String> {
@@ -127,49 +113,41 @@ fn http_get(url: &str, token: Option<&str>) -> Result<(u16, String), String> {
         req = req.header("Authorization", &format!("Bearer {t}"));
     }
     let mut resp = req.call().map_err(|e| e.to_string())?;
-    let status = resp.status().as_u16();
-    let body = resp.body_mut().read_to_string().map_err(|e| e.to_string())?;
-    Ok((status, body))
+    Ok((resp.status().as_u16(), resp.body_mut().read_to_string().map_err(|e| e.to_string())?))
 }
 
 /// The newest completed runs on `branch` for CI_EVENTS, at most CI_LIMIT, as
 /// the API's objects.
 pub fn fetch_runs(get: &Get, slug: &str, branch: &str, token: Option<&str>) -> Result<Vec<Value>, SourceError> {
-    let mut runs: IndexMap<i64, Value> = IndexMap::new();
+    let unreachable = |e: String| SourceError(format!("GitHub API unreachable for {slug}: {e}"));
+    let mut runs: HashMap<i64, Value> = HashMap::new();
     for event in CI_EVENTS {
         for page in 1..=CI_LIMIT / 100 {
             let url = format!(
                 "https://api.github.com/repos/{slug}/actions/runs?status=completed\
                  &branch={branch}&event={event}&per_page=100&page={page}"
             );
-            let (status, body) =
-                get(&url, token).map_err(|e| SourceError(format!("GitHub API unreachable for {slug}: {e}")))?;
+            let (status, body) = get(&url, token).map_err(unreachable)?;
             if !(200..300).contains(&status) {
                 let hint = if status == 403 || status == 429 { " (rate limited; set GITHUB_TOKEN)" } else { "" };
                 return Err(SourceError(format!("GitHub API {status} for {slug}{hint}")));
             }
-            let doc: Value = serde_json::from_str(&body)
-                .map_err(|e| SourceError(format!("GitHub API unreachable for {slug}: {e}")))?;
-            let batch = doc.get("workflow_runs").and_then(Value::as_array).cloned().unwrap_or_default();
-            for r in &batch {
-                let Some(id) = r.get("id").and_then(Value::as_i64) else {
-                    return Err(SourceError(format!("GitHub API gave a run without an `id` for {slug}")));
-                };
-                runs.insert(id, r.clone());
-            }
-            if batch.len() < 100 {
+            let doc: Value = serde_json::from_str(&body).map_err(|e| unreachable(e.to_string()))?;
+            let batch = doc["workflow_runs"].as_array().cloned().unwrap_or_default();
+            let n = batch.len();
+            runs.extend(batch.into_iter().filter_map(|r| Some((r["id"].as_i64()?, r))));
+            if n < 100 {
                 break;
             }
         }
     }
     let mut newest: Vec<(i64, Value)> = runs.into_iter().collect();
-    let created = |r: &Value| r.get("created_at").and_then(Value::as_str).unwrap_or("").to_string();
-    newest.sort_by_key(|(id, r)| std::cmp::Reverse((created(r), *id)));
+    newest.sort_by_key(|(id, r)| std::cmp::Reverse((r["created_at"].as_str().unwrap_or("").to_string(), *id)));
     newest.truncate(CI_LIMIT);
     Ok(newest.into_iter().map(|(_, r)| r).collect())
 }
 
-/// The runs a `ci` source reads, from its repository's URL.
+/// The runs a `ci` source reads, from its repository's URL and branch.
 pub type Runs = dyn Fn(&str, &str, Option<&str>) -> Result<Vec<Value>, SourceError>;
 
 pub struct Collector<'a> {
@@ -178,8 +156,7 @@ pub struct Collector<'a> {
     locals: HashMap<String, PathBuf>,
     network: bool,
     runs: Box<Runs>,
-    repos: HashMap<String, Repo>,
-    failed: HashMap<String, String>,
+    repos: HashMap<String, Result<Repo, String>>,
 }
 
 impl<'a> Collector<'a> {
@@ -189,8 +166,39 @@ impl<'a> Collector<'a> {
         locals: HashMap<String, PathBuf>,
         network: bool,
     ) -> Self {
-        let runs: Box<Runs> = Box::new(|url, branch, token| fetch_runs(&http_get, &github_slug(url)?, branch, token));
-        Collector { cfgs, cache, locals, network, runs, repos: HashMap::new(), failed: HashMap::new() }
+        let runs: Box<Runs> = Box::new(|url, branch, token| {
+            let slug = GITHUB_RE.captures(url).ok_or_else(|| SourceError(format!("not a GitHub url: {url}")))?;
+            fetch_runs(&http_get, &slug[1], branch, token)
+        });
+        Collector { cfgs, cache, locals, network, runs, repos: HashMap::new() }
+    }
+
+    /// Clone or fetch, in parallel, every cached repository the sources
+    /// read, with the branches they read.
+    pub fn sync(&mut self, sources: &[Source]) {
+        let mut branches: IndexMap<&str, Vec<&str>> = IndexMap::new();
+        for s in sources {
+            let repos = [Some(s.repo.as_str()), s.features.as_ref().map(|f| f.repo.as_str())];
+            for r in repos.into_iter().flatten().filter(|r| !self.locals.contains_key(*r)) {
+                let bs = branches.entry(r).or_insert_with(|| vec![self.cfgs[r].default_branch.as_str()]);
+                if r == s.repo && !bs.contains(&s.branch.as_str()) {
+                    bs.push(&s.branch);
+                }
+            }
+        }
+        let synced: Vec<(String, Result<Repo, String>)> = std::thread::scope(|scope| {
+            let jobs: Vec<_> = branches
+                .iter()
+                .map(|(name, bs)| {
+                    let (cfg, path) = (&self.cfgs[*name], self.cache.join(name));
+                    scope.spawn(move || {
+                        (name.to_string(), git::sync(&path, &cfg.url, bs).map(|()| Repo::new(cfg, &path)))
+                    })
+                })
+                .collect();
+            jobs.into_iter().map(|j| j.join().expect("a sync thread")).collect()
+        });
+        self.repos.extend(synced);
     }
 
     /// Read `ci` sources' runs with `runs` instead of the GitHub API.
@@ -200,45 +208,42 @@ impl<'a> Collector<'a> {
     }
 
     fn repo(&mut self, name: &str) -> Result<&Repo, SourceError> {
-        if let Some(reason) = self.failed.get(name) {
-            return Err(SourceError(reason.clone()));
-        }
-        if !self.repos.contains_key(name) {
-            let cfg = &self.cfgs[name];
-            let repo = if let Some(path) = self.locals.get(name) {
-                if !path.exists() {
-                    let reason = format!("local checkout {} not found", path.display());
-                    self.failed.insert(name.to_string(), reason.clone());
-                    return Err(SourceError(reason));
-                }
-                Repo::new(cfg, path, false)
-            } else {
-                Repo::new(cfg, &self.cache.join(name), true)
-            };
-            self.repos.insert(name.to_string(), repo);
-        }
-        Ok(&self.repos[name])
+        let (cfgs, cache, locals) = (self.cfgs, &self.cache, &self.locals);
+        let repo = self.repos.entry(name.to_string()).or_insert_with(|| match locals.get(name) {
+            Some(path) if !path.exists() => Err(format!("local checkout {} not found", path.display())),
+            Some(path) => Ok(Repo::new(&cfgs[name], path)),
+            None => {
+                let path = cache.join(name);
+                git::sync(&path, &cfgs[name].url, &[&cfgs[name].default_branch]).map(|()| Repo::new(&cfgs[name], &path))
+            }
+        });
+        repo.as_ref().map_err(|e| SourceError(e.clone()))
     }
 
-    fn features_for(&mut self, src: &Source, reports: &[Value]) -> Result<Map<String, Value>, SourceError> {
-        if let Some(spec) = &src.features {
-            let branch = self.cfgs[&spec.repo].default_branch.clone();
-            let repo = self.repo(&spec.repo)?;
-            let r = repo.ref_(&branch)?;
-            let Some(raw) = repo.show(&r, &spec.path)? else {
-                return Err(SourceError(format!("features file {} not found on {branch}", spec.path)));
-            };
-            let parsed = if spec.path.ends_with(".toml") {
-                std::str::from_utf8(&raw)
-                    .map_err(|e| e.to_string())
-                    .and_then(parse_toml)
-                    .and_then(|d| catalog::catalog_map(&d))
-            } else {
-                parse_json(&raw).and_then(|d| catalog::feature_map(&d))
-            };
-            return parsed.map_err(|e| SourceError(format!("features file doesn't parse: {e}")));
-        }
-        Ok(reports.last().and_then(|r| catalog::feature_map(r).ok()).unwrap_or_default())
+    /// A file at the tip of a repository's default branch, or None.
+    fn read_default(&mut self, repo: &str, path: &str) -> Result<Option<Vec<u8>>, SourceError> {
+        let branch = self.cfgs[repo].default_branch.clone();
+        let repo = self.repo(repo)?;
+        repo.file(&repo.branch(&branch)?, path)
+    }
+
+    fn features_for(&mut self, src: &Source, newest: &Value) -> Result<Map<String, Value>, SourceError> {
+        let Some(spec) = &src.features else {
+            return Ok(catalog::feature_map(newest).unwrap_or_default());
+        };
+        let Some(raw) = self.read_default(&spec.repo, &spec.path)? else {
+            let branch = &self.cfgs[&spec.repo].default_branch;
+            return Err(SourceError(format!("features file {} not found on {branch}", spec.path)));
+        };
+        let parsed = if spec.path.ends_with(".toml") {
+            String::from_utf8(raw)
+                .map_err(|e| e.to_string())
+                .and_then(|t| parse_toml(&t))
+                .and_then(|d| catalog::catalog_map(&d))
+        } else {
+            serde_json::from_slice(&raw).map_err(|e| e.to_string()).and_then(|d| catalog::feature_map(&d))
+        };
+        parsed.map_err(|e| SourceError(format!("features file doesn't parse: {e}")))
     }
 
     /// The source's ledger (DATA.md), each entry with the index of the first
@@ -250,37 +255,50 @@ impl<'a> Collector<'a> {
         versions: &[Version],
     ) -> Result<Option<Vec<Map<String, Value>>>, SourceError> {
         let Some(path) = &src.ledger else { return Ok(None) };
-        let branch = self.cfgs[&src.repo].default_branch.clone();
-        let repo = self.repo(&src.repo)?;
-        let r = repo.ref_(&branch)?;
-        let Some(raw) = repo.show(&r, path)? else {
-            warn(&format!("{}: ledger {path} not found on {branch}", src.id));
-            return Ok(Some(Vec::new()));
+        let parsed = match self.read_default(&src.repo, path)? {
+            None => Err(format!("ledger {path} not found on {}", self.cfgs[&src.repo].default_branch)),
+            Some(raw) => {
+                let norm =
+                    if src.kind == "bench" { catalog::normalise_ledger } else { catalog::normalise_acknowledged };
+                String::from_utf8(raw)
+                    .map_err(|e| e.to_string())
+                    .and_then(|t| parse_toml(&t))
+                    .and_then(|d| norm(&d))
+                    .map_err(|e| format!("ledger doesn't parse: {e}"))
+            }
         };
-        let norm = if src.kind == "bench" { catalog::normalise_ledger } else { catalog::normalise_acknowledged };
-        let entries = std::str::from_utf8(&raw).map_err(|e| e.to_string()).and_then(parse_toml).and_then(|d| norm(&d));
-        let mut entries = match entries {
+        let mut entries = match parsed {
             Ok(e) => e,
             Err(e) => {
-                warn(&format!("{}: ledger doesn't parse: {e}", src.id));
+                warn(&format!("{}: {e}", src.id));
                 return Ok(Some(Vec::new()));
             }
         };
-        let prs = repo.pr_commits(&r)?;
-        for e in &mut entries {
-            e.insert("version".into(), Value::Null);
-            let merged = match (e["pr"].as_i64(), e.get("commit").and_then(Value::as_str)) {
-                (Some(pr), _) => prs.get(&pr).cloned(),
-                (None, Some(c)) => repo.resolve_commit(c)?,
-                _ => None,
-            };
-            let Some(merged) = merged else { continue };
-            for (i, v) in versions.iter().enumerate() {
-                if repo.resolve_commit(&v.commit)?.is_some() && repo.contains(&merged, &v.commit)? {
-                    e["version"] = Value::from(i);
-                    break;
-                }
-            }
+        let branch = self.cfgs[&src.repo].default_branch.clone();
+        let repo = self.repo(&src.repo)?;
+        let prs = repo.pr_commits(&repo.branch(&branch)?)?;
+        let commits: Vec<&str> = entries.iter().filter_map(|e| e.get("commit")?.as_str()).collect();
+        let mut resolved = repo.resolve(&commits)?.into_iter();
+        let merged: Vec<String> = entries
+            .iter()
+            .map(|e| match e.get("pr").and_then(Value::as_i64) {
+                Some(pr) => prs.get(&pr).cloned(),
+                None => resolved.next().flatten(),
+            })
+            .map(Option::unwrap_or_default)
+            .collect();
+        // Versions whose measured commit isn't in the repository contain nothing.
+        let known: Vec<String> = repo
+            .resolve(&versions.iter().map(|v| v.commit.as_str()).collect::<Vec<_>>())?
+            .into_iter()
+            .flatten()
+            .collect();
+        let known: Vec<&str> = known.iter().map(String::as_str).collect();
+        let contains = repo.containing(&known, &merged.iter().map(String::as_str).collect::<Vec<_>>())?;
+        for (e, contains) in entries.iter_mut().zip(contains) {
+            let first = known.iter().zip(contains).find_map(|(c, yes)| yes.then_some(*c));
+            let version = first.and_then(|c| versions.iter().position(|v| v.commit == c));
+            e.insert("version".into(), version.into());
         }
         Ok(Some(entries))
     }
@@ -291,9 +309,9 @@ impl<'a> Collector<'a> {
             kind: src.kind.clone(),
             title: src.title.clone(),
             repo: src.repo.clone(),
-            repo_url: self.cfgs[&src.repo].url.as_str().into(),
-            branch: src.branch.as_str().into(),
-            path: py::opt(&src.path),
+            repo_url: self.cfgs[&src.repo].url.clone(),
+            branch: src.branch.clone(),
+            path: src.path.clone(),
             matrix: src.matrix.clone(),
         }
     }
@@ -303,34 +321,31 @@ impl<'a> Collector<'a> {
             return Err(SourceError("ci needs the network (--no-network)".into()));
         }
         let cfg = &self.cfgs[&src.repo];
-        let (url, default_branch) = (cfg.url.clone(), cfg.default_branch.clone());
-        let token = std::env::var("GITHUB_TOKEN").ok().filter(|t| !t.is_empty());
-        let token = token.or_else(|| std::env::var("GH_TOKEN").ok().filter(|t| !t.is_empty()));
-        let runs = (self.runs)(&url, &default_branch, token.as_deref())?;
+        let token = ["GITHUB_TOKEN", "GH_TOKEN"].iter().find_map(|k| std::env::var(k).ok().filter(|t| !t.is_empty()));
+        let runs = (self.runs)(&cfg.url, &cfg.default_branch, token.as_deref())?;
         if runs.is_empty() {
             return Err(SourceError("no completed runs on the default branch".into()));
         }
         let repo = self.repo(&src.repo)?;
-        repo.ref_(&default_branch)?; // fetches tags and the branch in a cache clone
-        let has_tags = !repo.tags()?.is_empty();
+        repo.branch(&src.branch)?; // fetches tags and the branch in a cache clone
+        let shas: Vec<&str> = runs.iter().map(|r| r["head_sha"].as_str().unwrap_or("")).collect();
+        let resolved = repo.resolve(&shas)?;
         let (mut versions, mut missing) = (Vec::new(), 0);
-        for r in runs.iter().rev() {
-            // the API is newest first; walk oldest first
+        // the API is newest first; walk oldest first
+        for (r, full) in runs.iter().zip(resolved).rev() {
             let mut norm = normalise::run(r);
-            let mut tag = None;
-            match repo.resolve_commit(norm.commit.as_deref().unwrap_or(""))? {
+            let mut cycle = UNRELEASED.to_string();
+            match full {
                 Some(full) => {
-                    tag = if has_tags { repo.cycle_tag(&full)? } else { None };
+                    cycle = repo.cycle_tag(&full)?.map_or(cycle, |t| t.version);
                     norm.commit = Some(full);
                 }
                 None => missing += 1,
             }
-            let started = Some(&r["run_started_at"]).filter(|x| py::truthy(x)).unwrap_or(&r["created_at"]);
-            let date =
-                started.as_str().and_then(utc).ok_or_else(|| SourceError("a run without a start time".into()))?;
+            let started = r["run_started_at"].as_str().filter(|s| !s.is_empty()).or(r["created_at"].as_str());
+            let date = started.and_then(utc).ok_or_else(|| SourceError("a run without a start time".into()))?;
             let commit = norm.commit.clone().unwrap_or_default();
-            let cycle = tag.map_or(UNRELEASED.to_string(), |t| t.version);
-            versions.push(Version::new(format!("run-{}", py::py_str(&r["id"])), commit, date, cycle, norm));
+            versions.push(Version::new(format!("run-{}", r["id"]), commit, date, cycle, norm));
         }
         if missing > 0 {
             warn(&format!("{}: {missing} runs measured commits not in {}; counted as unreleased", src.id, src.repo));
@@ -347,60 +362,51 @@ impl<'a> Collector<'a> {
         }
         let path = src.path.as_deref().expect("a path on every source but ci");
         let repo = self.repo(&src.repo)?;
-        let r = repo.ref_(&src.branch)?;
-        let commits = repo.history(&r, path)?;
-        if commits.is_empty() {
+        let commits = repo.history(&repo.branch(&src.branch)?, path)?;
+        let blobs: Vec<String> = commits.iter().filter_map(|c| c.2.clone()).collect();
+        let mut contents = repo.blobs(&blobs)?.into_iter();
+        let read = |raw: &[u8]| -> Result<(Value, Norm), String> {
+            let report: Value = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
+            let norm = normalise::normaliser(&src.kind)(&report)?;
+            Ok((report, norm))
+        };
+        let mut parsed = Vec::new();
+        for (h, date, blob) in commits {
+            let Some(raw) = blob.and_then(|_| contents.next().flatten()) else { continue }; // the commit deleted the file
+            let (report, norm) =
+                read(&raw).map_err(|e| SourceError(format!("report at {} doesn't parse: {e}", prefix(&h, 10))))?;
+            parsed.push((h, date, report, norm));
+        }
+        if parsed.is_empty() {
             return Err(SourceError(format!("path not found on branch {}", src.branch)));
         }
-        let (mut versions, mut reports) = (Vec::new(), Vec::new());
-        for (h, date) in commits {
-            let Some(raw) = repo.show(&h, path)? else { continue }; // the commit deleted the file
-            let parse = |raw: &[u8]| -> Result<(Value, Norm), String> {
-                let rep = parse_json(raw)?;
-                let norm = normalise::normaliser(&src.kind)(&rep)?;
-                Ok((rep, norm))
-            };
-            let (rep, norm) =
-                parse(&raw).map_err(|e| SourceError(format!("report at {} doesn't parse: {e}", prefix(&h, 10))))?;
-            let mut measured = norm.commit.clone().unwrap_or_else(|| h.clone());
-            let mut tag = None;
-            match repo.resolve_commit(&measured)? {
-                Some(full) => {
-                    tag = repo.cycle_tag(&full)?;
-                    measured = full;
+        parsed.sort_by(|a, b| a.1.cmp(&b.1)); // by date, stable
+        let measured: Vec<&str> = parsed.iter().map(|(h, _, _, n)| n.commit.as_deref().unwrap_or(h)).collect();
+        let resolved = repo.resolve(&measured)?;
+        let mut versions = Vec::new();
+        let mut newest = Value::Null;
+        for ((h, date, report, norm), full) in parsed.into_iter().zip(resolved) {
+            let measured = norm.commit.clone().unwrap_or_else(|| h.clone());
+            let (commit, cycle) = match full {
+                Some(full) => (full.clone(), repo.cycle_tag(&full)?.map_or(UNRELEASED.to_string(), |t| t.version)),
+                None => {
+                    let (m, v) = (prefix(&measured, 12), prefix(&h, 10));
+                    warn(&format!(
+                        "{}: measured commit {m} (version {v}) is not in {}; counted as unreleased",
+                        src.id, src.repo
+                    ));
+                    (measured, UNRELEASED.to_string())
                 }
-                None => warn(&format!(
-                    "{}: measured commit {} (version {}) is not in {}; counted as unreleased",
-                    src.id,
-                    prefix(&measured, 12),
-                    prefix(&h, 10),
-                    src.repo
-                )),
-            }
-            let cycle = tag.map_or(UNRELEASED.to_string(), |t| t.version);
-            versions.push(Version::new(h, measured, date, cycle, norm));
-            reports.push(rep);
+            };
+            versions.push(Version::new(h, commit, date, cycle, norm));
+            newest = report;
         }
-        if versions.is_empty() {
-            return Err(SourceError(format!("path not found on branch {}", src.branch)));
-        }
-        let mut order: Vec<usize> = (0..versions.len()).collect();
-        order.sort_by(|&a, &b| versions[a].date.cmp(&versions[b].date));
-        let mut slots: Vec<Option<Version>> = versions.into_iter().map(Some).collect();
-        let mut versions: Vec<Version> = order.iter().map(|&i| slots[i].take().expect("each once")).collect();
-        let reports: Vec<Value> = order.iter().map(|&i| reports[i].clone()).collect();
-        let features = if src.kind == "conformance" { Some(self.features_for(src, &reports)?) } else { None };
+        let tags = tag_map(repo.tags()?);
+        let features = if src.kind == "conformance" { Some(self.features_for(src, &newest)?) } else { None };
         let ledger =
-            if src.kind == "bench" || src.kind == "conformance" { self.ledger_for(src, &versions)? } else { None };
-        let tags = tag_map(self.repo(&src.repo)?.tags()?);
+            if matches!(src.kind.as_str(), "bench" | "conformance") { self.ledger_for(src, &versions)? } else { None };
         Ok(publish_source(out, &self.meta(src), &mut versions, &tags, features.as_ref(), ledger.as_deref())?)
     }
-}
-
-/// A report's bytes as JSON (a UTF-8 byte order mark is allowed).
-fn parse_json(raw: &[u8]) -> Result<Value, String> {
-    let raw = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw);
-    serde_json::from_slice(raw).map_err(|e| e.to_string())
 }
 
 /// `{version: tag}`; of two tags with one version, the newer wins.
@@ -419,13 +425,10 @@ pub struct Options {
 
 /// The exit status: 0, 1 with `strict` when a source is unpublished, 2 on a bad config.
 pub fn run(opts: &Options, runs: Option<Box<Runs>>) -> i32 {
-    match run_inner(opts, runs) {
-        Ok(code) => code,
-        Err(e) => {
-            eprintln!("error: {}", e.0);
-            2
-        }
-    }
+    run_inner(opts, runs).unwrap_or_else(|e| {
+        eprintln!("error: {}", e.0);
+        2
+    })
 }
 
 fn run_inner(opts: &Options, runs: Option<Box<Runs>>) -> Result<i32, ConfigError> {
@@ -436,20 +439,19 @@ fn run_inner(opts: &Options, runs: Option<Box<Runs>>) -> Result<i32, ConfigError
     if let Some(runs) = runs {
         col = col.with_runs(runs);
     }
-    let (mut entries, mut bad) = (Vec::new(), 0);
+    col.sync(&sources);
+    let mut entries = Vec::new();
+    let mut bad = false;
     for src in &sources {
-        let meta = col.meta(src);
-        match col.collect(src, &opts.out) {
-            Ok(index) => entries.push(manifest_entry(&meta, Ok(index))),
-            Err(e) => {
-                bad += 1;
-                warn(&format!("{}: unpublished: {}", src.id, e.0));
-                entries.push(manifest_entry(&meta, Err(e.0)));
-            }
-        }
+        let index = col.collect(src, &opts.out).map_err(|e| {
+            bad = true;
+            warn(&format!("{}: unpublished: {}", src.id, e.0));
+            e.0
+        });
+        entries.push(manifest_entry(&col.meta(src), index));
     }
     write_manifest(&opts.out, &entries, &project, &matrices).map_err(io)?;
-    Ok(if opts.strict && bad > 0 { 1 } else { 0 })
+    Ok(if opts.strict && bad { 1 } else { 0 })
 }
 
 #[cfg(test)]
@@ -480,7 +482,7 @@ mod tests {
             let batch: Vec<Value> = (0..n)
                 .map(|i| serde_json::json!({"id": base + i + 1000 * page, "created_at": format!("2026-01-01T00:{:02}:00Z", i % 60)}))
                 .collect();
-            Ok((200, serde_json::json!({"workflow_runs": batch}).to_string()))
+            Ok((200, serde_json::json!({ "workflow_runs": batch }).to_string()))
         };
         let runs = fetch_runs(&get, "o/r", "main", Some("tok")).unwrap();
         assert_eq!(runs.len(), 105);

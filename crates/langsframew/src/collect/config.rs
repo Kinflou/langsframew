@@ -1,10 +1,9 @@
 //! `sources.toml` (DATA.md "Inputs").
 
 use super::{ConfigError, KINDS};
-use crate::py::{obj, py_repr};
 use indexmap::IndexMap;
 use regex::Regex;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -50,7 +49,7 @@ pub fn toml_to_json(v: &toml::Value) -> Result<Value, String> {
     Ok(match v {
         toml::Value::String(s) => Value::String(s.clone()),
         toml::Value::Integer(i) => Value::from(*i),
-        toml::Value::Float(f) => crate::py::float_value(*f),
+        toml::Value::Float(f) => json!(f),
         toml::Value::Boolean(b) => Value::Bool(*b),
         toml::Value::Datetime(d) => return Err(format!("a date ({d}) where JSON can't hold one")),
         toml::Value::Array(a) => Value::Array(a.iter().map(toml_to_json).collect::<Result<_, _>>()?),
@@ -105,7 +104,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
 
     let mut repos: IndexMap<String, RepoCfg> = IndexMap::new();
     for r in tables(&doc, "repo")? {
-        let name_of = || r.get("name").map_or("?".to_string(), crate::py::py_str);
+        let name_of = || r.get("name").map_or("?".to_string(), Value::to_string);
         for k in ["name", "url", "default_branch", "tag"] {
             if !r.contains_key(k) {
                 return Err(ConfigError(format!("repo {}: missing `{k}`", name_of())));
@@ -136,8 +135,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
         let id = match m.get("id") {
             Some(Value::String(s)) if ID_RE.is_match(s) => s.clone(),
             other => {
-                let shown = other.map_or("None".to_string(), py_repr);
-                return Err(ConfigError(format!("matrix id {shown} must match [a-z0-9-]+")));
+                return Err(ConfigError(format!("matrix id {other:?} must match [a-z0-9-]+")));
             }
         };
         if catalogs.contains_key(&id) {
@@ -151,7 +149,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
             return Err(ConfigError(format!("matrix {id}: bad `catalog`")));
         };
         catalogs.insert(id.clone(), catalog);
-        matrices.push(obj([("id", id.into()), ("description", description)]));
+        matrices.push(json!({"id": id, "description": description}));
     }
 
     let mut sources: Vec<Source> = Vec::new();
@@ -159,7 +157,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
         let ci = s.get("kind").and_then(Value::as_str) == Some("ci");
         let need: &[&str] =
             if ci { &["id", "kind", "title", "repo"] } else { &["id", "kind", "title", "repo", "branch", "path"] };
-        let id_of = || s.get("id").map_or("?".to_string(), crate::py::py_str);
+        let id_of = || s.get("id").map_or("?".to_string(), Value::to_string);
         for k in need {
             if !s.contains_key(*k) {
                 return Err(ConfigError(format!("source {}: missing `{k}`", id_of())));
@@ -167,18 +165,18 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
         }
         let id = match &s["id"] {
             Value::String(x) if ID_RE.is_match(x) => x.clone(),
-            other => return Err(ConfigError(format!("source id {} must match [a-z0-9-]+", py_repr(other)))),
+            other => return Err(ConfigError(format!("source id {other} must match [a-z0-9-]+"))),
         };
         if sources.iter().any(|x| x.id == id) {
             return Err(ConfigError(format!("duplicate source id {id}")));
         }
         let kind = match s["kind"].as_str() {
             Some(k) if KINDS.contains(&k) => k.to_string(),
-            _ => return Err(ConfigError(format!("source {id}: unknown kind {}", py_repr(&s["kind"])))),
+            _ => return Err(ConfigError(format!("source {id}: unknown kind {}", s["kind"]))),
         };
         let repo = match s["repo"].as_str() {
             Some(r) if repos.contains_key(r) => r.to_string(),
-            _ => return Err(ConfigError(format!("source {id}: unknown repo {}", py_repr(&s["repo"])))),
+            _ => return Err(ConfigError(format!("source {id}: unknown repo {}", s["repo"]))),
         };
         let matrix = s.get("matrix").cloned().unwrap_or(Value::Null);
         if kind == "conformance" && !matrix.as_str().is_some_and(|m| catalogs.contains_key(m)) {
@@ -232,8 +230,8 @@ fn project_config(p: Option<&Value>, sources: &[Source]) -> Result<Value, Config
                 return Err(ConfigError("project: `baseline.source` must name a bench source".into()));
             };
             let name = b.get("name").cloned().unwrap_or_else(|| src.title.clone());
-            obj([("source", src.id.as_str().into()), ("name", name)])
+            json!({"source": src.id, "name": name})
         }
     };
-    Ok(obj([("title", title), ("baseline", baseline)]))
+    Ok(json!({"title": title, "baseline": baseline}))
 }

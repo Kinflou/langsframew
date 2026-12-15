@@ -50,9 +50,7 @@ jobs:
       - name: The site was written
         run: test -f _site/index.html && test -f _site/data/manifest.json
 
-  # The Rust binary (#15): its tests, and the same bytes as the Python
-  # collector and actions on the fixture, the synthetic dataset and the
-  # reports, until the Python is removed.
+  # The Rust binary (#15).
   rust:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -63,18 +61,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: 3.13.18
       # The version and components rust-toolchain.toml names.
       - run: rustup toolchain install
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
-      - name: Same output as the Python
-        run: |
-          cargo build --release --locked
-          python3 collector/parity.py target/release/langsframew
 
   budget:
     runs-on: ubuntu-24.04

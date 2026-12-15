@@ -166,8 +166,8 @@ impl Git {
             {
                 println!(
                     "{name}: skipped, it measured {}, older than the published {}",
-                    crate::py::prefix(&ours, 12),
-                    crate::py::prefix(&theirs, 12)
+                    crate::collect::prefix(&ours, 12),
+                    crate::collect::prefix(&theirs, 12)
                 );
                 continue;
             }
@@ -204,7 +204,7 @@ impl Git {
             "Publish {} for {}@{}\n\nMeasured at {}, by {url}.\n",
             published.join(", "),
             self.source_branch()?,
-            crate::py::prefix(&commits[0], 12),
+            crate::collect::prefix(&commits[0], 12),
             measured.join(", ")
         );
         let mut args = vec!["commit-tree", tree.as_str(), "-F", "-"];

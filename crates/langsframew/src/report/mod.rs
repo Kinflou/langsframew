@@ -20,16 +20,17 @@ pub fn run_url() -> Option<String> {
 }
 
 /// `$GITHUB_SHA`, the commit a report measured.
-pub fn github_sha() -> Value {
-    std::env::var("GITHUB_SHA").map_or(Value::Null, Value::from)
+pub fn github_sha() -> Option<String> {
+    std::env::var("GITHUB_SHA").ok()
 }
 
-/// Write `v` with two-space indents (keys sorted or as built), and a final newline.
-pub fn write(path: &Path, v: &Value, sort_keys: bool) -> Result<()> {
+/// Write `v` with two-space indents and a final newline.
+pub fn write(path: &Path, v: &Value) -> Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
-    std::fs::write(path, crate::py::dumps_pretty(v, sort_keys) + "\n").map_err(|e| format!("{}: {e}", path.display()))
+    let text = serde_json::to_string_pretty(v).expect("JSON") + "\n";
+    std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// `cargo metadata --no-deps`.
@@ -44,7 +45,7 @@ pub fn cargo_metadata() -> Result<Value> {
     serde_json::from_slice(&p.stdout).map_err(|e| format!("cargo metadata: {e}"))
 }
 
-/// A string as an optional JSON value: `x or None`.
-pub fn or_none(s: &str) -> Value {
-    if s.is_empty() { Value::Null } else { s.into() }
+/// None for an empty string.
+pub fn or_none(s: &str) -> Option<&str> {
+    (!s.is_empty()).then_some(s)
 }

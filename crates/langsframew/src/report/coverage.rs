@@ -3,113 +3,90 @@
 //! metadata`.
 
 use super::{Result, github_sha, or_none, run_url};
-use crate::py::{Num, obj, py_str, truthy};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-const KEYS: [&str; 3] = ["lines", "functions", "branches"];
+/// `{key: (covered, total)}`; branches only `with_branches`.
+type Counts = BTreeMap<&'static str, (u64, u64)>;
 
-fn counts(summary: &Value, with_branches: bool) -> Map<String, Value> {
-    let mut out = Map::new();
-    for k in KEYS {
-        if let Some(v) = summary.get(k).and_then(Value::as_object)
-            && v.contains_key("covered")
-            && v.contains_key("count")
-            && (k != "branches" || with_branches)
-        {
-            out.insert(k.into(), obj([("covered", v["covered"].clone()), ("total", v["count"].clone())]));
-        }
-    }
-    out
+fn counts(summary: &Value, with_branches: bool) -> Counts {
+    ["lines", "functions", "branches"]
+        .into_iter()
+        .filter(|k| *k != "branches" || with_branches)
+        .filter_map(|k| Some((k, (summary[k]["covered"].as_u64()?, summary[k]["count"].as_u64()?))))
+        .collect()
+}
+
+fn as_json(c: &Counts) -> Value {
+    c.iter()
+        .map(|(k, (covered, total))| (k.to_string(), json!({"covered": covered, "total": total})))
+        .collect::<Map<_, _>>()
+        .into()
 }
 
 /// The package whose directory contains `filename` (the deepest wins).
 fn crate_of<'a>(filename: &str, packages: &'a [(String, String)]) -> Option<&'a str> {
-    let mut best: Option<&(String, String)> = None;
-    for p in packages {
-        if filename.starts_with(&format!("{}/", p.1.trim_end_matches('/')))
-            && best.is_none_or(|b| p.1.len() > b.1.len())
-        {
-            best = Some(p);
-        }
-    }
-    best.map(|b| b.0.as_str())
+    packages
+        .iter()
+        .filter(|(_, dir)| filename.starts_with(&format!("{}/", dir.trim_end_matches('/'))))
+        .max_by_key(|(_, dir)| dir.len())
+        .map(|(name, _)| name.as_str())
 }
 
 pub fn convert(
     llvm: &Value,
     packages: &[(String, String)],
-    commit: Value,
+    commit: Option<String>,
     toolchain: &str,
     run: Option<String>,
     tool: &str,
 ) -> Result<Value> {
-    let data = llvm.get("data").and_then(|d| d.get(0)).ok_or("error: no `data` in the llvm-cov export")?;
-    let totals = data.get("totals").ok_or("error: no `totals` in the llvm-cov export")?;
-    let with_branches = totals.get("branches").and_then(|b| b.get("count")).is_some_and(truthy);
-    let mut units: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
-    for f in data.get("files").and_then(Value::as_array).into_iter().flatten() {
+    let data = &llvm["data"][0];
+    if !data["totals"].is_object() {
+        return Err("error: no `data[0].totals` in the llvm-cov export".into());
+    }
+    let with_branches = data["totals"]["branches"]["count"].as_u64().is_some_and(|n| n > 0);
+    let mut units: BTreeMap<&str, Counts> = BTreeMap::new();
+    for f in data["files"].as_array().into_iter().flatten() {
         let Some(krate) = crate_of(f["filename"].as_str().unwrap_or(""), packages) else { continue };
-        let u = units.entry(krate.to_string()).or_insert_with(|| {
-            KEYS.iter().map(|k| (k.to_string(), obj([("covered", 0.into()), ("total", 0.into())]))).collect()
-        });
-        for (k, v) in counts(&f["summary"], with_branches) {
-            for field in ["covered", "total"] {
-                let a = Num::of(&u[&k][field]).unwrap_or(Num::Int(0));
-                let b = Num::of(&v[field]).ok_or(format!("error: a file's `{k}` count is not a number"))?;
-                u[&k][field] = (a + b).value();
-            }
+        let u = units.entry(krate).or_default();
+        for (k, (c, t)) in counts(&f["summary"], with_branches) {
+            let e = u.entry(k).or_default();
+            *e = (e.0 + c, e.1 + t);
         }
     }
-    if !with_branches {
-        for u in units.values_mut() {
-            u.shift_remove("branches");
-        }
-    }
-    let tool = if tool.is_empty() { "cargo-llvm-cov" } else { tool };
-    Ok(obj([
-        ("format", 1.into()),
-        ("commit", commit),
-        ("toolchain", or_none(toolchain)),
-        ("run", run.map_or(Value::Null, Value::from)),
-        ("tool", tool.into()),
-        ("totals", Value::Object(counts(totals, with_branches))),
-        ("units", Value::Object(units.into_iter().map(|(k, v)| (k, Value::Object(v))).collect())),
-    ]))
+    let units: Map<String, Value> = units.iter().map(|(k, c)| (k.to_string(), as_json(c))).collect();
+    let tool = or_none(tool).unwrap_or("cargo-llvm-cov");
+    Ok(json!({"format": 1, "commit": commit, "toolchain": or_none(toolchain), "run": run, "tool": tool,
+              "totals": as_json(&counts(&data["totals"], with_branches)), "units": units}))
 }
 
 fn workspace_packages() -> Result<Vec<(String, String)>> {
     let meta = super::cargo_metadata()?;
-    Ok(meta["packages"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|p| {
-            let dir = Path::new(p["manifest_path"].as_str()?).parent()?.to_string_lossy().into_owned();
-            Some((p["name"].as_str()?.to_string(), dir))
-        })
-        .collect())
+    let package = |p: &Value| {
+        let dir = Path::new(p["manifest_path"].as_str()?).parent()?.to_string_lossy().into_owned();
+        Some((p["name"].as_str()?.to_string(), dir))
+    };
+    Ok(meta["packages"].as_array().into_iter().flatten().filter_map(package).collect())
 }
 
 pub fn main(input: &Path, output: &Path, tool: &str, toolchain: &str) -> Result<()> {
     let text = std::fs::read_to_string(input).map_err(|e| format!("error: {}: {e}", input.display()))?;
     let llvm: Value = serde_json::from_str(&text).map_err(|e| format!("error: {}: {e}", input.display()))?;
     let report = convert(&llvm, &workspace_packages()?, github_sha(), toolchain, run_url(), tool)?;
-    super::write(output, &report, true)?;
-    let t = report["totals"].get("lines").cloned().unwrap_or(Value::Object(Map::new()));
-    let get = |k: &str| t.get(k).map_or("None".to_string(), py_str);
+    super::write(output, &report)?;
+    let lines = &report["totals"]["lines"];
     let n = report["units"].as_object().map_or(0, Map::len);
-    println!("wrote {}: {n} crates, lines {}/{}", output.display(), get("covered"), get("total"));
+    println!("wrote {}: {n} crates, lines {}/{}", output.display(), lines["covered"], lines["total"]);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
-    fn summ(lc: i64, lt: i64, fc: i64, ft: i64, bc: i64, bt: i64) -> Value {
+    fn summ(lc: u64, lt: u64, fc: u64, ft: u64, bc: u64, bt: u64) -> Value {
         json!({"lines": {"count": lt, "covered": lc, "percent": 0},
                "functions": {"count": ft, "covered": fc, "percent": 0},
                "regions": {"count": 9, "covered": 9, "percent": 100},
@@ -130,16 +107,18 @@ mod tests {
                 {"filename": "/w/crates/a/tests/t.rs", "summary": summ(2, 2, 1, 1, 0, 0)},
                 {"filename": "/w/other/z.rs", "summary": summ(9, 9, 9, 9, 0, 0)}],
             "totals": summ(23, 29, 12, 14, 0, 0)}]});
-        let r =
-            convert(&llvm, &pkgs(), "sha".into(), "rustc 1", Some("http://run".into()), "cargo-llvm-cov 0.6").unwrap();
+        let r = convert(&llvm, &pkgs(), Some("sha".into()), "rustc 1", Some("http://run".into()), "cargo-llvm-cov 0.6")
+            .unwrap();
         assert_eq!(
             r["totals"],
             json!({"lines": {"covered": 23, "total": 29}, "functions": {"covered": 12, "total": 14}})
         );
-        assert_eq!(r["units"].as_object().unwrap().keys().collect::<Vec<_>>(), ["a", "a-extra"]);
-        assert_eq!(r["units"]["a"]["lines"], json!({"covered": 11, "total": 17}));
-        assert_eq!(r["units"]["a"]["functions"], json!({"covered": 2, "total": 4}));
-        assert!(r["units"]["a"].get("branches").is_none());
+        assert_eq!(
+            r["units"]["a"],
+            json!({"lines": {"covered": 11, "total": 17}, "functions": {"covered": 2, "total": 4}})
+        );
+        assert_eq!(r["units"]["a-extra"]["lines"], json!({"covered": 3, "total": 3}));
+        assert_eq!(r["units"].as_object().unwrap().len(), 2);
         assert_eq!((&r["format"], &r["commit"], &r["tool"]), (&json!(1), &json!("sha"), &json!("cargo-llvm-cov 0.6")));
     }
 
@@ -147,7 +126,7 @@ mod tests {
     fn branches_when_present() {
         let l = json!({"data": [{"files": [{"filename": "/w/crates/a/src/lib.rs", "summary": summ(1, 1, 1, 1, 2, 4)}],
                                  "totals": summ(1, 1, 1, 1, 2, 4)}]});
-        let r = convert(&l, &pkgs(), Value::Null, "", None, "").unwrap();
+        let r = convert(&l, &pkgs(), None, "", None, "").unwrap();
         assert_eq!(r["totals"]["branches"], json!({"covered": 2, "total": 4}));
         assert_eq!(r["units"]["a"]["branches"], json!({"covered": 2, "total": 4}));
     }

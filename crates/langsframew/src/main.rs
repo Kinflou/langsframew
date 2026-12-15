@@ -115,7 +115,7 @@ enum Fuzz {
         #[arg(long)]
         artifacts: PathBuf,
         #[arg(long, allow_negative_numbers = true)]
-        wall_seconds: i64,
+        wall_seconds: u64,
         #[arg(long)]
         toolchain: String,
         #[arg(long)]
@@ -126,7 +126,7 @@ enum Fuzz {
         #[arg(long)]
         log: PathBuf,
         #[arg(long, allow_negative_numbers = true)]
-        cases: i64,
+        cases: u64,
         #[arg(long)]
         out: PathBuf,
     },

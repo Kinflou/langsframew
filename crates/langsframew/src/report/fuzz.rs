@@ -13,34 +13,35 @@
 //! harness's `test NAME ... ok` lines.
 
 use super::Result;
-use crate::py::{Num, group_int, obj};
 use regex::Regex;
-use serde_json::{Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-static STAT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^stat::(\w+):\s+(\d+)\s*$").unwrap());
-static DONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^Done (\d+) runs in (\d+) second\(s\)\s*$").unwrap());
+static STAT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^stat::number_of_executed_units:\s+(\d+)\s*$").unwrap());
+static DONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^Done \d+ runs in (\d+) second\(s\)\s*$").unwrap());
 static FORK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^#(\d+): cov: \d+ ft: \d+ corp: \d+ exec/s:? \d+").unwrap());
 static FORK_EXIT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^INFO: exiting: -?\d+ time: (\d+)s\s*$").unwrap());
-static TEST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^test (\S+) \.\.\. (ok|FAILED|ignored)\s*$").unwrap());
+static TEST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^test (\S+) \.\.\. (ok|FAILED)\s*$").unwrap());
 /// What libFuzzer names the inputs it saves on a finding.
 const FINDING: [&str; 5] = ["crash-", "leak-", "timeout-", "oom-", "slow-unit-"];
 
+/// The files directly in `dir` (none if it doesn't exist).
 fn files(dir: &Path) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
-    rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_file()).collect()
+    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect()
 }
 
 fn read_log(log: &Path) -> String {
     std::fs::read(log).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
 }
 
-fn int(s: &str) -> Value {
-    s.parse::<u64>().map_or(Value::Null, Value::from)
+/// The last match's first group, as a number.
+fn last(re: &Regex, log: &str) -> Option<u64> {
+    re.captures_iter(log).last()?[1].parse().ok()
 }
 
 pub struct Target<'a> {
@@ -48,86 +49,60 @@ pub struct Target<'a> {
     pub log: &'a Path,
     pub corpus: &'a Path,
     pub artifacts: &'a Path,
-    pub wall_seconds: i64,
+    pub wall_seconds: u64,
     pub toolchain: &'a str,
     pub out: &'a Path,
 }
 
 pub fn target(a: &Target) -> Result<()> {
     let log = read_log(a.log);
-    let mut stats: Map<String, Value> = Map::new();
-    for m in STAT.captures_iter(&log) {
-        stats.insert(m[1].to_string(), int(&m[2]));
-    }
-    let done: Vec<_> = DONE.captures_iter(&log).collect();
-    let fork: Vec<_> = FORK.captures_iter(&log).collect();
-    let fork_exit: Vec<_> = FORK_EXIT.captures_iter(&log).collect();
-    let seconds = if let Some(last) = fork.last() {
-        stats.insert("number_of_executed_units".into(), int(&last[1]));
-        fork_exit.last().map_or(Value::from(a.wall_seconds), |m| int(&m[1]))
-    } else if let Some(d) = done.last() {
-        int(&d[2])
-    } else if !stats.is_empty() {
-        Value::from(a.wall_seconds)
-    } else {
-        Value::Null
+    let (executions, seconds) = match last(&FORK, &log) {
+        Some(n) => (Some(n), Some(last(&FORK_EXIT, &log).unwrap_or(a.wall_seconds))),
+        None => {
+            let n = last(&STAT, &log);
+            (n, last(&DONE, &log).or(n.map(|_| a.wall_seconds)))
+        }
     };
     let findings = files(a.artifacts)
         .iter()
-        .filter(|p| {
-            p.file_name().map(|n| n.to_string_lossy()).is_some_and(|n| FINDING.iter().any(|f| n.starts_with(f)))
-        })
+        .filter(|p| p.file_name().is_some_and(|n| FINDING.iter().any(|f| n.to_string_lossy().starts_with(f))))
         .count();
-    let mut fragment = obj([
-        ("target", a.name.into()),
-        ("toolchain", a.toolchain.into()),
-        ("seconds", seconds),
-        ("executions", stats.get("number_of_executed_units").cloned().unwrap_or(Value::Null)),
-        ("corpus", files(a.corpus).len().into()),
-        ("findings", findings.into()),
-    ]);
-    if !stats.contains_key("number_of_executed_units") {
+    let mut fragment = json!({"target": a.name, "toolchain": a.toolchain, "seconds": seconds, "executions": executions,
+                              "corpus": files(a.corpus).len(), "findings": findings});
+    if executions.is_none() {
         fragment["error"] = "libFuzzer printed no final stats: the target didn't run".into();
     }
-    super::write(a.out, &fragment, false)
+    super::write(a.out, &fragment)
 }
 
-pub fn proptest(log: &Path, cases: i64, out: &Path) -> Result<()> {
+pub fn proptest(log: &Path, cases: u64, out: &Path) -> Result<()> {
     let log = read_log(log);
-    let mut properties: BTreeMap<String, &str> = BTreeMap::new();
-    for m in TEST.captures_iter(&log) {
-        let v = match &m[2] {
-            "ok" => "pass",
-            "FAILED" => "fail",
-            _ => continue,
-        };
-        properties.insert(m[1].to_string(), v);
-    }
+    let properties: Map<String, Value> = TEST
+        .captures_iter(&log)
+        .map(|m| (m[1].to_string(), json!(if &m[2] == "ok" { "pass" } else { "fail" })))
+        .collect();
     let empty = properties.is_empty();
-    let props: Map<String, Value> = properties.into_iter().map(|(k, v)| (k, v.into())).collect();
-    let mut fragment = obj([("cases", cases.into()), ("properties", Value::Object(props))]);
+    let mut fragment = json!({"cases": cases, "properties": properties});
     if empty {
         fragment["error"] = "the test harness reported no properties: the tests didn't run".into();
     }
-    super::write(out, &fragment, false)
+    super::write(out, &fragment)
 }
 
-/// Every `*.json` under `dir`, in pathlib's order (by path components).
+/// Every `*.json` under `dir`, sorted.
 fn json_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
-        for e in rd.filter_map(|e| e.ok()) {
-            let p = e.path();
+        for p in std::fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path()) {
             if p.is_dir() {
                 stack.push(p);
-            } else if p.extension().is_some_and(|x| x == "json") && p.is_file() {
+            } else if p.extension().is_some_and(|x| x == "json") {
                 out.push(p);
             }
         }
     }
-    out.sort_by(|a, b| a.components().cmp(b.components()));
+    out.sort();
     out
 }
 
@@ -145,20 +120,19 @@ pub struct Combine<'a> {
 pub fn combine(a: &Combine) -> Result<()> {
     let mut targets: BTreeMap<String, Value> = BTreeMap::new();
     let mut prop = Value::Null;
-    let mut toolchains: BTreeSet<String> = BTreeSet::new();
+    let mut toolchains: Vec<String> = Vec::new();
     for path in json_files(a.fragments) {
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut data: Map<String, Value> = match serde_json::from_str(&text) {
-            Ok(Value::Object(m)) => m,
-            _ => return Err(format!("{}: not a fragment", path.display())),
+        let Ok(Value::Object(mut data)) = serde_json::from_str(&text) else {
+            return Err(format!("{}: not a fragment", path.display()));
         };
-        if let Some(name) = data.shift_remove("target") {
-            if let Some(t) = data.shift_remove("toolchain") {
-                toolchains.insert(crate::py::py_str(&t));
+        match data.remove("target") {
+            Some(Value::String(name)) => {
+                toolchains.extend(data.remove("toolchain").and_then(|t| t.as_str().map(str::to_string)));
+                targets.insert(name, Value::Object(data));
             }
-            targets.insert(crate::py::py_str(&name), Value::Object(data));
-        } else if data.contains_key("properties") {
-            prop = Value::Object(data);
+            _ if data.contains_key("properties") => prop = Value::Object(data),
+            _ => {}
         }
     }
     if targets.is_empty() {
@@ -166,68 +140,54 @@ pub fn combine(a: &Combine) -> Result<()> {
     }
     for name in a.expect {
         targets.entry(name.clone()).or_insert_with(|| {
-            obj([
-                ("seconds", Value::Null),
-                ("executions", Value::Null),
-                ("corpus", Value::Null),
-                ("findings", Value::Null),
-                ("error", "the job left no fragment".into()),
-            ])
+            json!({"seconds": null, "executions": null, "corpus": null, "findings": null, "error": "the job left no fragment"})
         });
     }
+    toolchains.sort();
+    toolchains.dedup();
     let date = a.date.map_or_else(|| chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(), str::to_string);
-    let mut report = Map::new();
+    let mut report = json!({"commit": a.commit, "toolchain": toolchains.join(" / "), "date": date, "run": a.run,
+                            "targets": targets, "proptest": prop});
     if let Some(s) = a.subject.filter(|s| !s.is_empty()) {
-        report.insert("runtime".into(), s.into());
+        report["runtime"] = s.into();
     }
-    report.insert("commit".into(), a.commit.into());
-    report.insert("toolchain".into(), toolchains.into_iter().collect::<Vec<_>>().join(" / ").into());
-    report.insert("date".into(), date.into());
-    report.insert("run".into(), a.run.into());
-    report.insert("targets".into(), Value::Object(targets.into_iter().collect()));
-    report.insert("proptest".into(), prop);
-    let report = Value::Object(report);
-    super::write(a.report, &report, false)?;
+    super::write(a.report, &report)?;
     if let Some(md) = a.markdown {
         std::fs::write(md, markdown(&report)).map_err(|e| format!("{}: {e}", md.display()))?;
     }
     Ok(())
 }
 
+/// An integer with thousands separators, or a dash for none.
 fn number(n: &Value) -> String {
-    match Num::of(n) {
-        None if n.is_null() => "—".into(),
-        Some(Num::Int(i)) => group_int(i),
-        _ => crate::py::py_str(n),
-    }
+    let Some(n) = n.as_u64() else { return if n.is_null() { "—".into() } else { n.to_string() } };
+    let s = n.to_string();
+    s.chars()
+        .enumerate()
+        .flat_map(|(i, c)| [(i > 0 && (s.len() - i).is_multiple_of(3)).then_some(','), Some(c)])
+        .flatten()
+        .collect()
 }
 
 pub fn markdown(report: &Value) -> String {
-    let commit = report["commit"].as_str().unwrap_or("");
+    let s = |v: &Value| v.as_str().unwrap_or("").to_string();
     let mut lines = vec![
         "## Fuzzing".to_string(),
         String::new(),
         format!(
             "Commit `{}`, `{}`, {}.",
-            crate::py::prefix(commit, 12),
-            report["toolchain"].as_str().unwrap_or(""),
-            report["date"].as_str().unwrap_or("")
+            crate::collect::prefix(&s(&report["commit"]), 12),
+            s(&report["toolchain"]),
+            s(&report["date"])
         ),
         String::new(),
         "| Target | Seconds | Executions | Corpus | Findings |".into(),
         "|---|---:|---:|---:|---:|".into(),
     ];
     for (name, t) in report["targets"].as_object().into_iter().flatten() {
-        let mut findings = number(&t["findings"]);
-        if let Some(e) = t.get("error").filter(|e| crate::py::truthy(e)) {
-            findings = format!("{findings} ({})", crate::py::py_str(e));
-        }
-        lines.push(format!(
-            "| `{name}` | {} | {} | {} | {findings} |",
-            number(&t["seconds"]),
-            number(&t["executions"]),
-            number(&t["corpus"])
-        ));
+        let error = t["error"].as_str().map_or(String::new(), |e| format!(" ({e})"));
+        let row = [&t["seconds"], &t["executions"], &t["corpus"]].map(number).join(" | ");
+        lines.push(format!("| `{name}` | {row} | {}{error} |", number(&t["findings"])));
     }
     lines.push(String::new());
     let prop = &report["proptest"];
@@ -236,12 +196,8 @@ pub fn markdown(report: &Value) -> String {
     } else {
         lines.push(format!("Property tests at {} cases each:", number(&prop["cases"])));
         lines.push(String::new());
-        for (name, verdict) in prop["properties"].as_object().into_iter().flatten() {
-            lines.push(format!("- `{name}`: {}", crate::py::py_str(verdict)));
-        }
-        if let Some(e) = prop.get("error").filter(|e| crate::py::truthy(e)) {
-            lines.push(format!("- {}", crate::py::py_str(e)));
-        }
+        lines.extend(prop["properties"].as_object().into_iter().flatten().map(|(n, v)| format!("- `{n}`: {}", s(v))));
+        lines.extend(prop["error"].as_str().map(|e| format!("- {e}")));
     }
     lines.join("\n") + "\n"
 }
@@ -249,7 +205,6 @@ pub fn markdown(report: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     const SINGLE: &str = "INFO: Seed: 1
 #1000 DONE cov: 10 ft: 20 corp: 5/100b exec/s: 100 rss: 30Mb
@@ -272,71 +227,74 @@ INFO: exiting: 0 time: 21s
         let corpus = d.join("corpus").join(name);
         std::fs::create_dir_all(&corpus).unwrap();
         std::fs::write(corpus.join("a"), "x").unwrap();
-        target(&Target {
+        let (log, out) = (d.join(format!("{name}.log")), d.join("stats").join(format!("{name}.json")));
+        let t = Target {
             name,
-            log: &d.join(format!("{name}.log")),
+            log: &log,
             corpus: &corpus,
             artifacts: &d.join("none"),
             wall_seconds: 99,
             toolchain: "rustc 1.0",
-            out: &d.join("stats").join(format!("{name}.json")),
-        })
-        .unwrap();
+            out: &out,
+        };
+        target(&t).unwrap();
     }
 
     fn read(p: &Path) -> Value {
         serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
     }
 
+    fn combined(d: &Path, expect: &[String], subject: Option<&str>) -> Value {
+        let (fragments, report, md) = (d.join("stats"), d.join("r.json"), d.join("r.md"));
+        let c = Combine {
+            commit: "abc",
+            run: "r",
+            date: None,
+            fragments: &fragments,
+            expect,
+            report: &report,
+            markdown: Some(&md),
+            subject,
+        };
+        combine(&c).unwrap();
+        read(&report)
+    }
+
     #[test]
     fn single_fork_and_combine() {
         let d = tempfile::tempdir().unwrap();
-        let d = d.path();
-        run_target(d, "one", SINGLE);
-        run_target(d, "two", FORK_LOG);
-        let expect = ["one", "two", "gone"].map(String::from);
-        combine(&Combine {
-            commit: "abc",
-            run: "http://run",
-            date: None,
-            fragments: &d.join("stats"),
-            expect: &expect,
-            report: &d.join("r.json"),
-            markdown: Some(&d.join("r.md")),
-            subject: None,
-        })
-        .unwrap();
-        let rep = read(&d.join("r.json"));
+        run_target(d.path(), "one", SINGLE);
+        run_target(d.path(), "two", FORK_LOG);
+        let rep = combined(d.path(), &["one", "two", "gone"].map(String::from), None);
         assert!(rep.get("runtime").is_none());
         assert_eq!(rep["proptest"], Value::Null);
         assert_eq!(rep["targets"]["one"], json!({"seconds": 10, "executions": 1000, "corpus": 1, "findings": 0}));
         assert_eq!(rep["targets"]["two"], json!({"seconds": 21, "executions": 9000, "corpus": 1, "findings": 0}));
         assert!(rep["targets"]["gone"].get("error").is_some());
-        let md = std::fs::read_to_string(d.join("r.md")).unwrap();
+        let md = std::fs::read_to_string(d.path().join("r.md")).unwrap();
         assert!(md.contains("| `one` | 10 | 1,000 | 1 | 0 |"), "{md}");
+        assert!(md.contains("| `gone` | — | — | — | — (the job left no fragment) |"), "{md}");
     }
 
     #[test]
     fn proptests() {
         let d = tempfile::tempdir().unwrap();
-        let d = d.path();
-        run_target(d, "one", SINGLE);
-        std::fs::write(d.join("p.log"), "test a_prop ... ok\ntest b_prop ... FAILED\ntest c ... ignored\n").unwrap();
-        proptest(&d.join("p.log"), 100000, &d.join("stats/proptest.json")).unwrap();
-        combine(&Combine {
-            commit: "abc",
-            run: "r",
-            date: None,
-            fragments: &d.join("stats"),
-            expect: &[],
-            report: &d.join("r.json"),
-            markdown: None,
-            subject: Some("rust"),
-        })
-        .unwrap();
-        let rep = read(&d.join("r.json"));
+        run_target(d.path(), "one", SINGLE);
+        std::fs::write(d.path().join("p.log"), "test a_prop ... ok\ntest b_prop ... FAILED\ntest c ... ignored\n")
+            .unwrap();
+        proptest(&d.path().join("p.log"), 100000, &d.path().join("stats/proptest.json")).unwrap();
+        let rep = combined(d.path(), &[], Some("rust"));
         assert_eq!(rep["proptest"], json!({"cases": 100000, "properties": {"a_prop": "pass", "b_prop": "fail"}}));
         assert_eq!(rep["targets"].as_object().unwrap().keys().collect::<Vec<_>>(), ["one"]);
         assert_eq!(rep["runtime"], "rust");
+    }
+
+    #[test]
+    fn no_stats_is_an_error() {
+        let d = tempfile::tempdir().unwrap();
+        run_target(d.path(), "one", "INFO: Seed: 1\n");
+        let f = read(&d.path().join("stats/one.json"));
+        assert_eq!((&f["executions"], &f["seconds"]), (&Value::Null, &Value::Null));
+        assert!(f["error"].is_string());
     }
 }
