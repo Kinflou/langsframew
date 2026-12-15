@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Commits reports to the `reports` branch, where the Observatory reads them.
+"""Commits reports to the `reports` branch, where langsframew reads them.
 
     publish-report.py [--branch reports] [--readme FILE] [--dry-run] REPORT...
 

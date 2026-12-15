@@ -1,0 +1,61 @@
+name: Build the site
+description: >
+  Collect every source a `sources.toml` names (DATA.md) and build the static
+  site from it, ready for `actions/upload-pages-artifact`.
+
+inputs:
+  sources:
+    description: The config file, relative to the workspace.
+    default: sources.toml
+  output:
+    description: The directory to write the site to, relative to the workspace.
+    default: _site
+  base-path:
+    description: >
+      The path the site is served under: `/<repository>` for a GitHub Pages
+      project site, empty for a site at the root of its domain.
+    default: ''
+  cache:
+    description: >
+      Where to keep blobless clones of the source repositories between runs,
+      relative to the workspace; pair it with `actions/cache`.
+    default: .cache/langsframew-repos
+  token:
+    description: Read workflow runs for `ci` sources (the job's token is enough for public repositories).
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: 3.13.18
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 22.23.5
+    # The site is copied out of the action's checkout, so the build never
+    # writes into it.
+    - shell: bash
+      env:
+        ROOT: ${{ github.action_path }}/../../..
+        SOURCES: ${{ inputs.sources }}
+        CACHE: ${{ inputs.cache }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        site="$RUNNER_TEMP/langsframew-site"
+        rm -rf "$site"
+        cp -r "$ROOT/site" "$site"
+        rm -rf "$site/node_modules" "$site/build" "$site/static/data"
+        python3 "$ROOT/collector/collect.py" --sources "$GITHUB_WORKSPACE/$SOURCES" \
+          --out "$site/static/data" --cache "$GITHUB_WORKSPACE/$CACHE"
+    - shell: bash
+      working-directory: ${{ runner.temp }}/langsframew-site
+      env:
+        BASE_PATH: ${{ inputs.base-path }}
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        npm ci --no-audit --no-fund
+        npm run build
+        rm -rf "${GITHUB_WORKSPACE:?}/$OUTPUT"
+        mkdir -p "$(dirname "$GITHUB_WORKSPACE/$OUTPUT")"
+        cp -r build "$GITHUB_WORKSPACE/$OUTPUT"

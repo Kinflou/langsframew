@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Observatory collector: reads report histories from git and writes the
+"""langsframew collector: reads report histories from git and writes the
 dataset described in DATA.md.  Python 3.11+, standard library plus `git`."""
 
 import argparse
