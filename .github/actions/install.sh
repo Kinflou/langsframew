@@ -3,7 +3,8 @@
 # for the action's crate version, checked against its .sha256, or a build
 # from the action's own checkout when there is none for this platform (an
 # unreleased commit, another OS). A langsframew of the same version already
-# on PATH is kept.
+# on PATH is kept. It downloads with curl, or with gh and $GH_TOKEN where
+# there is no curl (slim CI images).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,8 +24,12 @@ download() {
     *) return 1 ;;
   esac
   local name="langsframew-$version-$target.tar.gz"
-  local url="https://github.com/Kinflou/langsframew/releases/download/v$version/$name"
-  curl -fsSL --retry 3 -o "$tmp/$name" "$url" && curl -fsSL --retry 3 -o "$tmp/$name.sha256" "$url.sha256" || return 1
+  if command -v curl >/dev/null; then
+    local url="https://github.com/Kinflou/langsframew/releases/download/v$version/$name"
+    curl -fsSL --retry 3 -o "$tmp/$name" "$url" && curl -fsSL --retry 3 -o "$tmp/$name.sha256" "$url.sha256" || return 1
+  else
+    gh release download "v$version" -R Kinflou/langsframew -D "$tmp" -p "$name" -p "$name.sha256" || return 1
+  fi
   # A checksum mismatch fails the step rather than falling back.
   (cd "$tmp" && if command -v sha256sum >/dev/null; then sha256sum -c "$name.sha256"; else shasum -a 256 -c "$name.sha256"; fi) || exit 1
   mkdir -p "$dir" && tar -xzf "$tmp/$name" -C "$dir"
