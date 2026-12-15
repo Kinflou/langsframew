@@ -1,6 +1,6 @@
 # Data contract
 
-The collector (`collector/collect.py`) writes this; the site (`site/`) reads
+The collector (`langsframew collect`) writes this; the site (`site/`) reads
 it. Nothing else is shared between them. Change both sides in one pull
 request, and bump `format` when the shape changes.
 
@@ -519,7 +519,7 @@ lower-is-better like the rest.)
 ## Running
 
 ```
-python3 collector/collect.py --sources sources.toml --out site/static/data \
+langsframew collect --sources sources.toml --out site/static/data \
     [--cache .cache/repos] [--local runtime=/path/to/runtime ...] [--strict] [--no-network]
 ```
 
@@ -551,8 +551,8 @@ python3 collector/collect.py --sources sources.toml --out site/static/data \
 - `--strict` exits non-zero when any source is unpublished (for local checks;
   CI doesn't pass it).
 
-- Python 3.11+ standard library only (`tomllib`), plus `git`.
+- It needs `git` on PATH.
 
-`collector/synthetic.py --scale N --out <dir>` writes a dataset in the same
+`langsframew synthetic --scale N --out <dir>` writes a dataset in the same
 format, N times today's size (versions and metrics), for the site's
 performance budget test.

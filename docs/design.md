@@ -213,8 +213,10 @@ Through GitHub Actions, as today:
 - **`build-site`** takes a config file and writes the static site, so a
   consumer needs only a config repository and a Pages workflow.
 
-The collector stays Python standard library and the site static, so
-`build-site` needs nothing but Python, Node and `git`.
+The collector and the producers are one Rust binary, attached to each
+release for Linux (x86_64, arm64) and macOS (arm64), and the site is static,
+so `build-site` needs nothing but Node and `git` (and cargo on other
+platforms, where the actions build the binary).
 
 
 ## Consumers

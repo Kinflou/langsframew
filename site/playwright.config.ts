@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 // The performance budget (DATA.md's synthetic dataset ×10, production build):
-//   python3 ../collector/synthetic.py --scale 10 --out static/data
+//   cargo run --release -- synthetic --scale 10 --out static/data
 //   npm run build && npm run test:budget
 export default defineConfig({
 	testDir: 'tests',

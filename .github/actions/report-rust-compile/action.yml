@@ -25,6 +25,8 @@ runs:
   using: composite
   steps:
     - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../install.sh"
+    - shell: bash
       env:
         OUTPUT: ${{ inputs.output }}
         ARGS: ${{ inputs.args }}
@@ -33,5 +35,5 @@ runs:
         cargo clean
         # shellcheck disable=SC2086 # args are space-separated on purpose
         cargo build $ARGS --timings
-        python3 "$GITHUB_ACTION_PATH/report-compile.py" --output "$OUTPUT" --runner "$RUNNER_LABEL" \
+        langsframew report rust-compile --output "$OUTPUT" --runner "$RUNNER_LABEL" \
           --profile="$ARGS" --toolchain "$(rustc --version)"

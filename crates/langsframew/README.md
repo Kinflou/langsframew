@@ -1,22 +1,36 @@
 # langsframew (the binary)
 
-The collector and the report producers as one binary, replacing the Python
-in `collector/` and `.github/actions/*/` ([#15](https://github.com/Kinflou/langsframew/issues/15)).
+The collector and the actions' report producers, as one binary. The actions
+in [`.github/actions/`](../../.github/actions/) run it; each release attaches
+it for Linux (x86_64, arm64) and macOS (arm64), with a `.sha256` per file
+([`release.yml`](../../.github/workflows/release.yml)).
 
 ```sh
 cargo run --release -- collect --sources sources.toml --out site/static/data
+```
+
+- `--local name=path` reads a checkout you already have instead of cloning
+  the repository `name` (`--local runtime=../runtime`).
+- `--cache DIR` keeps blobless clones between runs.
+- `--no-network` skips the GitHub API, so `ci` sources are left unpublished.
+  With the network, set `GITHUB_TOKEN` to avoid the 60-requests-an-hour limit.
+- `--strict` exits non-zero when any source is unpublished.
+
+DATA.md's "Running" section has the details. A synthetic dataset, for the
+site's budget tests or to work on the site without collecting:
+
+```sh
 cargo run --release -- synthetic --scale 10 --out site/static/data
 ```
 
-| Subcommand | Replaces |
+| Subcommand | Action |
 |---|---|
-| `collect` | `collector/collect.py`, same flags (`--local`, `--cache`, `--no-network`, `--strict`) and exit codes |
-| `synthetic` | `collector/synthetic.py` |
-| `report size` | `report-size/report-size.py` |
-| `report rust-compile` | `report-rust-compile/report-compile.py` |
-| `report rust-coverage` | `report-rust-coverage/report-coverage.py` |
-| `report fuzz {target,proptest,combine}` | `report-fuzz/fuzz-report.py` |
-| `publish` | `publish-report/publish-report.py` |
+| `collect` | `build-site` |
+| `report size` | `report-size` |
+| `report rust-compile` | `report-rust-compile` |
+| `report rust-coverage` | `report-rust-coverage` |
+| `report fuzz {target,proptest,combine}` | `report-fuzz` |
+| `publish` | `publish-report` |
 
 `langsframew <subcommand> --help` lists each one's flags.
 

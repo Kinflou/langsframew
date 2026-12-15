@@ -58,6 +58,8 @@ runs:
   using: composite
   steps:
     - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../install.sh"
+    - shell: bash
       env:
         MODE: ${{ inputs.mode }}
         NAME: ${{ inputs.name }}
@@ -76,20 +78,19 @@ runs:
         COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
-        script="$GITHUB_ACTION_PATH/fuzz-report.py"
         case "$MODE" in
           target)
-            python3 "$script" target --name "$NAME" --toolchain "$TOOLCHAIN" --log "$LOG" \
+            langsframew report fuzz target --name "$NAME" --toolchain "$TOOLCHAIN" --log "$LOG" \
               --corpus "$CORPUS" --artifacts "$ARTIFACTS" --wall-seconds "${WALL_SECONDS:-0}" --out "$FRAGMENT" ;;
           proptest)
-            python3 "$script" proptest --log "$LOG" --cases "$CASES" --out "$FRAGMENT" ;;
+            langsframew report fuzz proptest --log "$LOG" --cases "$CASES" --out "$FRAGMENT" ;;
           combine)
             args=(--commit "$COMMIT" --run "$RUN" --fragments "$FRAGMENTS" --report "$OUTPUT")
             [ -n "$SUBJECT" ] && args+=(--subject "$SUBJECT")
             [ -n "$MARKDOWN" ] && args+=(--markdown "$MARKDOWN")
             # shellcheck disable=SC2206 # target names are space-separated on purpose
             [ -n "$EXPECT" ] && args+=(--expect $EXPECT)
-            python3 "$script" combine "${args[@]}" ;;
+            langsframew report fuzz combine "${args[@]}" ;;
           *)
             echo "::error::report-fuzz: mode must be 'target', 'proptest' or 'combine', not '$MODE'"; exit 1 ;;
         esac

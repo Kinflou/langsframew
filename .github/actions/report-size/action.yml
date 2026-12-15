@@ -21,8 +21,10 @@ runs:
   using: composite
   steps:
     - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../install.sh"
+    - shell: bash
       env:
         OUTPUT: ${{ inputs.output }}
         ARTIFACTS: ${{ inputs.artifacts }}
         TOOLCHAIN: ${{ inputs.toolchain }}
-      run: python3 "$GITHUB_ACTION_PATH/report-size.py" --output "$OUTPUT" --toolchain "$TOOLCHAIN" --artifacts "$ARTIFACTS"
+      run: langsframew report size --output "$OUTPUT" --toolchain "$TOOLCHAIN" --artifacts "$ARTIFACTS"

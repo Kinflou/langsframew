@@ -118,7 +118,10 @@ with its inputs in its `action.yml`:
 ```
 
 The coverage and compile actions expect the Rust toolchain to be set up
-already. `ci` sources need no producer: the collector reads the GitHub API.
+already. Every action runs the `langsframew` binary: the one attached to the
+release its tag names, checked against its `.sha256`, on Linux (x86_64, arm64)
+and macOS (arm64); elsewhere, or at an unreleased commit, it builds the binary
+from source, which needs cargo. `ci` sources need no producer: the collector reads the GitHub API.
 
 
 ### Versions
