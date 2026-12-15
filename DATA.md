@@ -16,6 +16,9 @@ baseline = { source = "runtime-bench", name = "Rust" }
 [[matrix]]
 id = "wire"                                     # [a-z0-9-]+, unique; conformance sources name it
 description = "Wire features × runtimes."       # shown under the matrix's heading; optional
+# The matrix's catalog (see "Catalogs"), read at the default branch's tip, for
+# every source on it that names no `features` of its own. Optional.
+catalog = { repo = "specification", path = "features.json" }
 
 [[repo]]
 name = "runtime"                                # used in source ids and links
@@ -31,8 +34,9 @@ title = "Rust runtime"
 repo = "runtime"
 branch = "reports"
 path = "rust.bench.json"
-# bench only, optional: the accepted-regressions ledger, read from the
-# repo's default branch (its tip)
+# bench and conformance, optional: the ledger, read from the repo's default
+# branch (its tip): accepted regressions (bench) or acknowledged ones
+# (conformance); see "Ledgers"
 ledger = "runtime/core/benches/accepted-regressions.toml"
 
 [[source]]
@@ -43,7 +47,7 @@ title = "Rust runtime"
 repo = "runtime"
 branch = "main"
 path = "runtime/conformance/reports/rust.json"
-# conformance only: where the feature titles come from (the default branch's tip)
+# conformance only: this source's catalog (the default branch's tip), over the matrix's
 features = { repo = "specification", path = "features.json" }
 ```
 
@@ -138,7 +142,7 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
   bench = geometric mean of each metric relative to its value at the newest
   version; fuzz = total `executions`; size = total `bytes`; compile = the
   `total` row; coverage = `total`/`lines`; ci = pass rate over the last 10
-  runs (percent); conformance = number of `supported` cells.
+  runs (percent); conformance = number of `proven` cells (see "Verdicts").
 - `badge`: the status line, `{ "text", "cls" }` (`cls` is a swatch class, or
   `""` for none), computed at the latest version; `null` for bench, or when
   the row it needs is missing.
@@ -179,9 +183,11 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
 - `unit` is `null` for `verdict` and `state` rows. Fuzz units: `executions`,
   `inputs` (corpus), `findings`, `s` (seconds), `cases`. A format-2 bench
   metric's unit is its metric name.
-- `features` (conformance only): `{ "<feature id>": { "title", "description" } }`
-  from the source's `features` file; `null` otherwise.
-- `ledger` (bench only): the source's accepted-regressions ledger, `null` when
+- `features` (conformance only): `{ "<feature id>": { "title", "description",
+  "requires", "levels" } }` from the source's catalog (see "Catalogs"); `levels`
+  is the feature's ladder, weakest first; `requires` and `levels` are `null`
+  when it has none. `null` for other kinds.
+- `ledger` (bench and conformance): the source's ledger entries, `null` when
   `sources.toml` names none (see "Ledgers").
 
 ### Chunks: `cycle-<cycle>.<hash>.json` and `releases.<hash>.json`
@@ -248,6 +254,15 @@ commit on the default branch whose subject starts `Merge pull request #<pr> `
 or ends `(#<pr>)`. A ledger file that is missing or doesn't parse gives `[]`
 and a warning; the source is still published.
 
+A conformance source's ledger acknowledges regressions instead:
+`[[acknowledged]]` entries (`subject`, the column as in "conformance";
+`feature`; one of `pr` or `commit`; `reason`?), written as
+`{ "kind": "acknowledged", "subject", "feature", "pr", "commit", "reason", "version" }`
+(the anchor not given is `null`). `version` is found as above, from the pull
+request's merge or from `commit` itself; it decides where the entry applies
+(see "Verdicts"). Acknowledge with the change that dropped the claim, so the
+entry applies from the version that measured it.
+
 The site marks a **step**, a move of more than 1% between two consecutive
 versions, on instruction counts only (a metric without a `@<runner>`: wall time
 is noise). A rise at version `i` of bench `b` is *accepted* when an `accepted`
@@ -272,22 +287,92 @@ Input: a report written by the `report-fuzz` action, such as core's
 
 ### `conformance`
 
-Input, either shape:
+Input, any of three shapes:
 
+- a claims report (`<name>.claims.json`), the general one:
+
+  ```json
+  {
+    "format": 1, "commit": "…", "run": "…", "toolchain": "…",
+    "subjects": [
+      { "name": "clox", "axes": { "target": "x86_64-unknown-linux-gnu" },
+        "claims": { "<feature>": { "state", "level"?, "proven_by"?, "failing"?, "note"?, "tracking"? } } }
+    ]
+  }
+  ```
+
+  A subject's column is its `name`, then its `axes` in key order:
+  `clox[target=x86_64-unknown-linux-gnu]` (just `clox` without axes). Neither
+  may contain `/`. `commit`, `run` and `toolchain` are the version's, as for
+  the other kinds; the next two shapes have none.
 - a code generator's `features.json` (comline-rust and comline-typescript each publish their own, with the
   same `features` list and only their own entry in `generators`):
   `{ features: [{id,title,description}], generators: [{ name, support: { "<feature>": { state, proven_by, note, since, tracking, failing? } } }] }`;
 - a runtime report: `{ runtime, support: { "<feature>": { state, proven_by, note?, tracking?, failing? } } }`.
 
-- Metric rows: `key` = `<subject>/<feature>` (subject = the generator's `name`,
-  or the value of the report's `runtime` field, e.g. `rust`), `metric` = `"state"`, `type` = `"state"`, values `"supported"` /
-  `"partial"` / `"ignored"` / `"unsupported"` / `null` (also for any other
-  value).
-- the generator file's own `features` list (from the latest version) fills `index.features` there; a runtime
-  report takes them from `features` in `sources.toml`.
-- Shard: `{ "subjects": { "<subject>": { "<feature>": { state, proven_by, note, tracking, failing } } } }`
+- Metric rows, `key` = `<subject>/<feature>` (subject = the column, the
+  generator's `name`, or the value of the report's `runtime` field, e.g.
+  `rust`), all `type` = `"state"`:
+  - `metric` = `"state"`: what the implementation **says**, `"supported"` /
+    `"partial"` / `"ignored"` / `"unsupported"` / `null` (also for any other
+    value).
+  - `metric` = `"level"`: what its evidence **reached** on the feature's
+    ladder, or `null`. Only when the claim has a `level` field. A level that
+    isn't on the feature's ladder is `null`.
+  - `metric` = `"verdict"`: computed by the collector, see "Verdicts".
+- `index.features`: the source's catalog: `features` in `sources.toml`, else
+  its matrix's `catalog`, else the newest version's own `features` list (a
+  generator file has one).
+- Shard: `{ "subjects": { "<subject>": { "<feature>": { state, level, proven_by, note, tracking, failing } } } }`
   with absent fields as `null` and `proven_by` / `failing` as sorted lists
-  (`null` when absent). `since` is not carried.
+  (`null` when absent). `level` is as reported. `since` is not carried.
+
+#### Catalogs
+
+A catalog lists a language's features and how strong the evidence for each
+must be. It lives in the language's repository; `sources.toml` points at it.
+Two formats, by extension:
+
+- `.toml`, the general one:
+
+  ```toml
+  [[ladder]]
+  id = "behaviour"
+  levels = ["builds", "passes", "fuzzed"]        # weakest first, distinct
+
+  [[feature]]
+  id = "closures/upvalue-capture"                # unique
+  title = "Closures capture upvalues"            # default: the id
+  description = "…"                              # optional
+  ladder = "behaviour"                           # optional
+  requires = "passes"                            # optional: a level of its ladder
+  ```
+
+- `.json`: `{ "features": [{ id, title, description }] }`, with no ladders
+  (as generation's `features.json` and the specification's).
+
+A catalog that doesn't parse, or breaks a rule above, unpublishes the source.
+
+#### Verdicts
+
+Per claim (a column and a feature) per version, in version order:
+
+| `verdict` | When |
+|---|---|
+| `"proven"` | `state` is `supported`, and the feature has no `requires` or `level` is at or above it |
+| `"unproven"` | `state` is `supported`, and `level` is below `requires` or `null` |
+| `"partial"` / `"ignored"` / `"unsupported"` | the `state` |
+| `"regressed"` | any of the above but `proven`, when an earlier version of the same source had it `proven` |
+| `null` | `state` is `null` |
+
+An `[[acknowledged]]` entry in the source's ledger (see "Ledgers") forgets,
+from its version on, that its claim was ever proven: a drop at that version is
+its state, not `regressed`. A later drop, after the claim is proven again, is
+a regression again.
+
+Without `requires` the state decides, which is how every claim was read
+before catalogs. The catalog is read at the default branch's tip, so a
+change to `requires` regrades the whole history on the next run.
 
 **A matrix combines sources.** The site shows every source with the same
 `matrix` as one table. Their histories are separate, so a matrix "version" is

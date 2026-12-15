@@ -2,12 +2,14 @@
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { UrlState } from './url.svelte';
-	import { loadManifest, loadSource, mark, shortCommit, shortDate, type ManifestSource, type Source, type Value } from './data.svelte';
+	import { VERDICTS, loadManifest, loadSource, mark, shortCommit, shortDate, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
+	import type { AckEntry, Feature } from './data.svelte';
 	import VirtualTable from './VirtualTable.svelte';
 
 	interface CellInfo {
 		state: string | null;
+		level: string | null;
 		proven_by: string[] | null;
 		note: string | null;
 		tracking: string | null;
@@ -18,7 +20,8 @@
 		k: number;
 		subject: string;
 		title: string;
-		rows: Map<string, number>;
+		/** feature → the metric index of each of its rows (`state`, `verdict`, `level`) */
+		rows: Map<string, Partial<Record<string, number>>>;
 	}
 
 	let { matrix }: { matrix: string } = $props();
@@ -54,24 +57,30 @@
 	let columns = $derived.by(() => {
 		const out: Column[] = [];
 		srcs.forEach((s, k) => {
-			const by = new Map<string, Map<string, number>>();
+			const by = new Map<string, Map<string, Partial<Record<string, number>>>>();
 			s.index.metrics.forEach((m, i) => {
 				const cut = m.key.indexOf('/');
 				const subj = m.key.slice(0, cut),
 					feat = m.key.slice(cut + 1);
 				if (!by.has(subj)) by.set(subj, new Map());
-				by.get(subj)!.set(feat, i);
+				const rows = by.get(subj)!;
+				rows.set(feat, { ...rows.get(feat), [m.metric]: i });
 			});
 			for (const [subject, rows] of by) out.push({ k, subject, title: srcs.length > 1 && by.size > 1 ? `${subject} (${s.index.title})` : subject, rows });
 		});
 		return out;
 	});
 	let features = $derived.by(() => {
-		const seen = new Map<string, { title: string; description: string }>();
+		const seen = new Map<string, Feature>();
 		for (const s of srcs) for (const [id, f] of Object.entries(s.index.features ?? {})) if (!seen.has(id)) seen.set(id, f);
-		for (const c of columns) for (const f of c.rows.keys()) if (!seen.has(f)) seen.set(f, { title: f, description: '' });
+		for (const c of columns) for (const f of c.rows.keys()) if (!seen.has(f)) seen.set(f, { title: f, description: null, requires: null, levels: null });
 		// Titles may carry Markdown code spans; show them as plain text.
-		return [...seen.entries()].map(([id, f]) => ({ id, title: f.title.replaceAll('`', ''), description: f.description }));
+		return [...seen.entries()].map(([id, f]) => ({
+			id,
+			title: (f.title ?? id).replaceAll('`', ''),
+			description: [f.description, f.requires && `proven at "${f.requires}" or above (${f.levels!.join(' < ')})`].filter(Boolean).join('\n'),
+			requires: f.requires
+		}));
 	});
 
 	// Versions of every source, merged by date. A matrix version is a point in time:
@@ -126,9 +135,11 @@
 		for (const [s, v] of want) if (v !== null) s.loadVersion(v);
 	});
 
-	function stateOf(c: Column, feat: string, vi: number | null): Value | undefined {
+	/** A cell's verdict, or its state for a dataset without verdicts; `metric` picks another row. */
+	function stateOf(c: Column, feat: string, vi: number | null, metric?: string): Value | undefined {
 		if (vi === null) return null;
-		const i = c.rows.get(feat);
+		const r = c.rows.get(feat);
+		const i = metric ? r?.[metric] : (r?.verdict ?? r?.state);
 		if (i === undefined) return null;
 		void srcs[c.k].rev;
 		return srcs[c.k].columns[i][vi];
@@ -165,7 +176,8 @@
 		if (!cell) return [];
 		const s = srcs[cell.col.k];
 		void s.rev;
-		const i = cell.col.rows.get(cell.feat);
+		const r = cell.col.rows.get(cell.feat);
+		const i = r?.verdict ?? r?.state;
 		if (i === undefined) return [];
 		const out: { vi: number; from: Value | undefined; to: Value | undefined }[] = [];
 		let prev: Value | undefined = undefined;
@@ -247,7 +259,7 @@
 <h1>Conformance: {matrix}</h1>
 <p class="secondary">
 	{page.data.matrices.find((m) => m.id === matrix)?.description ?? ''}
-	Each cell is what the producer's own conformance run proved.
+	Each cell is a verdict: what the implementation claims, checked against the evidence its own run reached.
 </p>
 {#if err}<p class="error">{err}</p>{/if}
 {#each unpublished as u (u.id)}
@@ -261,7 +273,7 @@
 </div>
 
 <p class="legend muted">
-	{#each ['supported', 'partial', 'ignored', 'unsupported'] as st (st)}<span class="state"><span class="swatch s-{st}"></span>{st}</span>{/each}
+	{#each VERDICTS as st (st)}<span class="state"><span class="swatch s-{st}"></span>{st}</span>{/each}
 	<span class="state"><span class="swatch s-none"></span>not listed</span>
 </p>
 
@@ -293,10 +305,11 @@
 						<th title={f.description}>{f.title}</th>
 						{#each columns as c (c.k + c.subject)}
 							{@const st = stateOf(c, f.id, atVs[c.k])}
+							{@const lv = stateOf(c, f.id, atVs[c.k], 'level')}
 							{@const open = cell?.col === c && cell?.feat === f.id}
 							<td>
-								<button class="cellbtn" class:open onclick={() => openCell(c, f.id)} aria-label="{f.title}, {c.title}: {st ?? 'not listed'}">
-									<span class="swatch s-{st ?? 'none'}"></span>{st ?? '–'}
+								<button class="cellbtn" class:open onclick={() => openCell(c, f.id)} aria-label="{f.title}, {c.title}: {st ?? 'not listed'}{lv ? `, ${lv}` : ''}">
+									<span class="swatch s-{st ?? 'none'}"></span>{st ?? '–'}{#if lv}<span class="muted level"> · {lv}</span>{/if}
 								</button>
 							</td>
 						{/each}
@@ -310,6 +323,7 @@
 		{@const s = srcs[cell.col.k]}
 		{@const vi = atVs[cell.col.k]}
 		{@const key = `${s.index.id}/${vi}/${cell.col.subject}/${cell.feat}`}
+		{@const acks = (s.index.ledger ?? []).filter((e) => e.kind === 'acknowledged' && e.subject === cell!.col.subject && e.feature === cell!.feat) as AckEntry[]}
 		<section class="panel" data-testid="cell-detail">
 			<div class="row" style="justify-content: space-between">
 				<h2 style="margin: 0">{cell.feat} · {cell.col.title}{vi !== null ? ` at ${s.index.versions[vi].label}` : ''}</h2>
@@ -320,15 +334,30 @@
 			{:else if !cellShard}
 				<p class="muted">Not listed at this version.</p>
 			{:else}
+				{@const vd = stateOf(cell.col, cell.feat, vi, 'verdict')}
+				{@const req = features.find((f) => f.id === cell!.feat)?.requires}
 				<dl>
-					<dt>state</dt><dd class="state"><span class="swatch s-{cellShard.state ?? 'none'}"></span>{cellShard.state ?? '–'}</dd>
+					<dt>verdict</dt><dd class="state"><span class="swatch s-{vd ?? 'none'}"></span>{vd ?? '–'}</dd>
+					<dt>state</dt><dd>{cellShard.state ?? '–'}</dd>
+					<dt>level</dt><dd>{cellShard.level ?? '–'}{#if req}{' '}<span class="muted">(proven at {req})</span>{/if}</dd>
 					<dt>proven by</dt><dd>{#if cellShard.proven_by?.length}{#each cellShard.proven_by as p (p)}<code>{p}</code> {/each}{:else}–{/if}</dd>
 					<dt>note</dt><dd>{cellShard.note ?? '–'}</dd>
 					<dt>tracking</dt><dd>{#if cellShard.tracking}{#if isUrl(cellShard.tracking)}<a href={cellShard.tracking}>{cellShard.tracking}</a>{:else}{cellShard.tracking}{/if}{:else}–{/if}</dd>
 					<dt>failing</dt><dd>{#if cellShard.failing?.length}{#each cellShard.failing as p (p)}<code>{p}</code> {/each}{:else}–{/if}</dd>
 				</dl>
 			{/if}
-			<h2>State changes</h2>
+			{#if acks.length}
+				<h2>Acknowledged</h2>
+				<ul class="timeline" data-testid="acknowledged">
+					{#each acks as a, j (j)}
+						<li>
+							{#if a.version !== null}<button class="link" onclick={() => url.set({ at: `${s.index.id}:${s.index.versions[a.version!].label}` })}>{s.index.versions[a.version].label}</button>{:else}<span class="muted">not measured yet</span>{/if}
+							<span>{a.reason ?? 'no reason given'} (<a href={a.pr !== null ? `${s.index.repo_url}/pull/${a.pr}` : `${s.index.repo_url}/commit/${a.commit}`}>{a.pr !== null ? `#${a.pr}` : shortCommit(a.commit!)}</a>)</span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			<h2>Verdict changes</h2>
 			<ol class="timeline">
 				{#each timeline as t (t.vi)}
 					{@const v = s.index.versions[t.vi]}
@@ -349,7 +378,7 @@
 		<span>B</span>
 		<VersionPicker name="b" {items} value={url.get('b')} onpick={(k) => url.set({ b: k })} />
 	</div>
-	<p class="muted">Cells whose state or proving cases changed between {itemLabel(url.get('a'))} and {itemLabel(url.get('b'))}.</p>
+	<p class="muted">Cells whose verdict or proving cases changed between {itemLabel(url.get('a'))} and {itemLabel(url.get('b'))}.</p>
 	<div data-testid="delta-table">
 		<VirtualTable rows={diffs} height={480} empty="No cell changed.">
 			{#snippet header()}<tr><th>column</th><th>feature</th><th>A</th><th>B</th><th>cases added</th><th>cases removed</th></tr>{/snippet}
@@ -395,6 +424,9 @@
 {/if}
 
 <style>
+	.level {
+		font-size: 11px;
+	}
 	.legend {
 		display: flex;
 		flex-wrap: wrap;

@@ -23,6 +23,7 @@ KINDS = ("bench", "fuzz", "conformance", "size", "compile", "coverage", "ci")
 CI_EVENTS = ("push", "schedule", "workflow_dispatch")
 CI_LIMIT = 1000
 STATES = ("supported", "partial", "ignored", "unsupported")
+VERDICTS = ("proven", "unproven", "regressed", "partial", "ignored", "unsupported")
 UNRELEASED = "unreleased"
 INT_RE = re.compile(r"^(0|[1-9][0-9]*)$")
 PR_RE = re.compile(r"^Merge pull request #(\d+) |\(#(\d+)\)$")
@@ -264,15 +265,33 @@ def _sorted_list(v):
     return sorted(v) if isinstance(v, list) else None
 
 
+def claims_column(name, axes):
+    """A claims report subject's column: its name, then its axes in key order
+    (`clox[target=x86_64-unknown-linux-gnu]`)."""
+    if not isinstance(name, str) or not name:
+        raise ValueError("a subject needs a `name`")
+    if axes is not None and not isinstance(axes, dict):
+        raise ValueError(f"subject {name}: `axes` is an object")
+    col = name + ("[" + ",".join(f"{k}={axes[k]}" for k in sorted(axes)) + "]" if axes else "")
+    if "/" in col:
+        raise ValueError(f"subject {col}: no `/` in a name or an axis")
+    return col
+
+
 def normalise_conformance(rep):
     if not isinstance(rep, dict):
         raise ValueError("not an object")
-    if isinstance(rep.get("generators"), list):
+    envelope = (None, None, None)
+    if isinstance(rep.get("subjects"), list):
+        subjects = [(claims_column(x.get("name"), x.get("axes")), x.get("claims") or {})
+                    for x in map(_obj, rep["subjects"])]
+        envelope = _envelope(rep)
+    elif isinstance(rep.get("generators"), list):
         subjects = [(g["name"], g.get("support") or {}) for g in rep["generators"]]
     elif isinstance(rep.get("support"), dict):
         subjects = [(rep.get("runtime") or "runtime", rep["support"])]
     else:
-        raise ValueError("neither `generators` nor `support`")
+        raise ValueError("none of `subjects`, `generators` or `support`")
     rows, shard = {}, {}
     for subject, support in subjects:
         sh = shard[subject] = {}
@@ -281,10 +300,46 @@ def normalise_conformance(rep):
             state = state if state in STATES else None
             rows[(f"{subject}/{feat}", "state")] = (state, None, "state")
             s = s if isinstance(s, dict) else {}
-            sh[feat] = {"state": state, "proven_by": _sorted_list(s.get("proven_by")),
+            level = _str_or_none(s.get("level"))
+            if "level" in s:
+                rows[(f"{subject}/{feat}", "level")] = (level, None, "state")
+            sh[feat] = {"state": state, "level": level, "proven_by": _sorted_list(s.get("proven_by")),
                         "note": s.get("note"), "tracking": s.get("tracking"),
                         "failing": _sorted_list(s.get("failing"))}
-    return Norm(rows, {"subjects": shard})
+    return Norm(rows, {"subjects": shard}, *envelope)
+
+
+def add_verdicts(versions, features, ledger=None):
+    """A `verdict` row beside every `state` row (DATA.md "Verdicts"). `versions`
+    are in order, since a verdict depends on the ones before it. An
+    acknowledged entry in `ledger` forgets that its claim was proven."""
+    acks = {}
+    for e in ledger or []:
+        if e["version"] is not None:
+            acks.setdefault(f"{e['subject']}/{e['feature']}", set()).add(e["version"])
+    proven = set()
+    for vi, v in enumerate(versions):
+        rows = v.norm.rows
+        for key in [k for k, m in rows if m == "state"]:
+            if vi in acks.get(key, ()):
+                proven.discard(key)
+            state = rows[(key, "state")][0]
+            f = features.get(key.split("/", 1)[1]) or {}
+            levels, req = f.get("levels"), f.get("requires")
+            level = rows.get((key, "level"), (None,))[0]
+            if level is not None and levels and level not in levels:
+                rows[(key, "level")] = (None, None, "state")
+                level = None
+            if state == "supported" and req is not None:
+                ok = level is not None and levels.index(level) >= levels.index(req)
+                verdict = "proven" if ok else "unproven"
+            else:
+                verdict = "proven" if state == "supported" else state
+            if verdict == "proven":
+                proven.add(key)
+            elif verdict is not None and key in proven:
+                verdict = "regressed"
+            rows[(key, "verdict")] = (verdict, None, "state")
 
 
 def _obj(rep):
@@ -434,12 +489,37 @@ def fetch_runs(slug, branch, token):
 
 
 def feature_map(doc):
-    """`{id: {title, description}}` from a features list or a features file."""
+    """`{id: {title, description, requires, levels}}` from a features list or a
+    features file, which have no ladders."""
     items = doc.get("features") if isinstance(doc, dict) else None
     if not isinstance(items, list):
         raise ValueError("no `features` list")
-    return {f["id"]: {"title": f.get("title"), "description": f.get("description")}
+    return {f["id"]: {"title": f.get("title"), "description": f.get("description"),
+                      "requires": None, "levels": None}
             for f in items}
+
+
+def catalog_map(doc):
+    """`{id: {title, description, requires, levels}}` from a catalog (DATA.md "Catalogs")."""
+    ladders = {}
+    for lad in doc.get("ladder", []):
+        levels = lad.get("levels")
+        if not isinstance(lad.get("id"), str) or not isinstance(levels, list) or not levels \
+                or not all(isinstance(x, str) for x in levels) or len(set(levels)) != len(levels):
+            raise ValueError(f"ladder {lad.get('id')!r}: needs an `id` and distinct `levels`")
+        ladders[lad["id"]] = levels
+    out = {}
+    for f in doc.get("feature", []):
+        fid, ladder, req = f.get("id"), f.get("ladder"), f.get("requires")
+        if not isinstance(fid, str) or not fid or fid in out:
+            raise ValueError(f"feature {fid!r}: needs a unique `id`")
+        if ladder is not None and ladder not in ladders:
+            raise ValueError(f"feature {fid}: unknown ladder {ladder!r}")
+        if req is not None and (ladder is None or req not in ladders[ladder]):
+            raise ValueError(f"feature {fid}: `requires` must be a level of its ladder")
+        out[fid] = {"title": f.get("title", fid), "description": f.get("description"),
+                    "requires": req, "levels": ladders.get(ladder)}
+    return out
 
 
 # ------------------------------------------------------------------- writing
@@ -494,6 +574,26 @@ def normalise_ledger(doc):
     return out
 
 
+def normalise_acknowledged(doc):
+    """A conformance ledger's `[[acknowledged]]` entries, without their version."""
+    if not isinstance(doc, dict):
+        raise ValueError("not a table")
+    entries = doc.get("acknowledged", [])
+    if not isinstance(entries, list):
+        raise ValueError("`acknowledged` is not an array of tables")
+    out = []
+    for e in entries:
+        ok = isinstance(e, dict) and isinstance(e.get("subject"), str) and isinstance(e.get("feature"), str)
+        pr, commit = (e.get("pr"), e.get("commit")) if ok else (None, None)
+        if not ok or (pr is None) == (commit is None) \
+                or (pr is not None and (not isinstance(pr, int) or isinstance(pr, bool))) \
+                or (commit is not None and not isinstance(commit, str)):
+            raise ValueError("an [[acknowledged]] entry needs `subject`, `feature`, and `pr` or `commit`")
+        out.append({"kind": "acknowledged", "subject": e["subject"], "feature": e["feature"],
+                    "pr": pr, "commit": commit, "reason": _str_or_none(e.get("reason"))})
+    return out
+
+
 def publish_source(out, src, versions, tags, features, ledger=None):
     """Label `versions` (already in order, `.cycle` set), write the source's
     files under `<out>/sources/<id>/`, return the index's relative path.
@@ -502,6 +602,8 @@ def publish_source(out, src, versions, tags, features, ledger=None):
     `tags`: {cycle id: Tag-like with .name and .date} for released cycles."""
     sid = src["id"]
     base = f"sources/{sid}"
+    if src["kind"] == "conformance":
+        add_verdicts(versions, features or {}, ledger)
     counts, last = {}, {}
     for i, v in enumerate(versions):
         counts[v.cycle] = counts.get(v.cycle, 0) + 1
@@ -710,15 +812,17 @@ def card_summary(index, cols):
         badge = {"text": f"{rate_txt} of {len(judged)} runs passed",
                  "cls": "s-fail" if rate is not None and rate < 90 else "s-pass"}
     else:
-        label = "supported cells"
-        spark = [sum(cols[i].get(v) == "supported" for i in range(len(ms))) for v in vs]
+        label = "proven cells"
+        rows = [i for i, m in enumerate(ms) if m["metric"] == "verdict"]
+        spark = [sum(cols[i].get(v) == "proven" for i in rows) for v in vs]
         counts = {}
-        for i in range(len(ms)):
+        for i in rows:
             x = cols[i].get(last)
             if isinstance(x, str):
                 counts[x] = counts.get(x, 0) + 1
-        badge = {"text": ", ".join(f"{counts[k]} {k}" for k in ("supported", "partial", "ignored", "unsupported") if counts.get(k)),
-                 "cls": "s-partial" if counts.get("unsupported") else "s-supported"}
+        badge = {"text": ", ".join(f"{counts[k]} {k}" for k in VERDICTS if counts.get(k)),
+                 "cls": "s-regressed" if counts.get("regressed") else
+                        "s-partial" if counts.get("unsupported") or counts.get("unproven") else "s-proven"}
 
     lv = vers[last]
     return {"label": lv["label"], "date": lv["date"], "release": lv["release"],
@@ -765,15 +869,6 @@ def load_config(path):
             doc = tomllib.load(f)
     except (OSError, tomllib.TOMLDecodeError) as e:
         raise ConfigError(f"{path}: {e}")
-    matrices = []
-    for m in doc.get("matrix", []):
-        if not re.fullmatch(r"[a-z0-9-]+", str(m.get("id", ""))):
-            raise ConfigError(f"matrix id {m.get('id')!r} must match [a-z0-9-]+")
-        if any(x["id"] == m["id"] for x in matrices):
-            raise ConfigError(f"duplicate matrix {m['id']}")
-        if not isinstance(m.get("description", ""), str):
-            raise ConfigError(f"matrix {m['id']}: `description` is a string")
-        matrices.append({"id": m["id"], "description": m.get("description")})
     repos = {}
     for r in doc.get("repo", []):
         for k in ("name", "url", "default_branch", "tag"):
@@ -788,6 +883,19 @@ def load_config(path):
         if r["name"] in repos:
             raise ConfigError(f"duplicate repo {r['name']}")
         repos[r["name"]] = r
+    matrices, catalogs = [], {}
+    for m in doc.get("matrix", []):
+        if not re.fullmatch(r"[a-z0-9-]+", str(m.get("id", ""))):
+            raise ConfigError(f"matrix id {m.get('id')!r} must match [a-z0-9-]+")
+        if any(x["id"] == m["id"] for x in matrices):
+            raise ConfigError(f"duplicate matrix {m['id']}")
+        if not isinstance(m.get("description", ""), str):
+            raise ConfigError(f"matrix {m['id']}: `description` is a string")
+        c = m.get("catalog")
+        if c is not None and (not isinstance(c, dict) or c.get("repo") not in repos or "path" not in c):
+            raise ConfigError(f"matrix {m['id']}: bad `catalog`")
+        catalogs[m["id"]] = c
+        matrices.append({"id": m["id"], "description": m.get("description")})
     sources, seen = [], set()
     for s in doc.get("source", []):
         need = ("id", "kind", "title", "repo") if s.get("kind") == "ci" else \
@@ -806,13 +914,15 @@ def load_config(path):
             raise ConfigError(f"source {s['id']}: unknown repo {s['repo']!r}")
         if s["kind"] == "conformance" and s.get("matrix") not in {m["id"] for m in matrices}:
             raise ConfigError(f"source {s['id']}: `matrix` must name a declared [[matrix]]")
-        if "ledger" in s and (s["kind"] != "bench" or not isinstance(s["ledger"], str)):
-            raise ConfigError(f"source {s['id']}: `ledger` is a path, on bench sources only")
+        if "ledger" in s and (s["kind"] not in ("bench", "conformance") or not isinstance(s["ledger"], str)):
+            raise ConfigError(f"source {s['id']}: `ledger` is a path, on bench and conformance sources only")
         f = s.get("features")
         if f is not None and (f.get("repo") not in repos or "path" not in f):
             raise ConfigError(f"source {s['id']}: bad `features`")
         if s["kind"] == "ci":
             s["branch"], s["path"] = repos[s["repo"]]["default_branch"], None
+        if s["kind"] == "conformance" and f is None and catalogs[s["matrix"]]:
+            s["features"] = catalogs[s["matrix"]]
         sources.append(s)
     return project_config(doc.get("project", {}), sources), matrices, repos, sources
 
@@ -863,8 +973,10 @@ class Collector:
             if raw is None:
                 raise SourceError(f"features file {spec['path']} not found on {branch}")
             try:
+                if spec["path"].endswith(".toml"):
+                    return catalog_map(tomllib.loads(raw.decode("utf-8")))
                 return feature_map(json.loads(raw))
-            except (ValueError, KeyError, TypeError) as e:
+            except (ValueError, KeyError, TypeError, AttributeError, tomllib.TOMLDecodeError) as e:
                 raise SourceError(f"features file doesn't parse: {e}")
         if versions_reports:
             try:
@@ -875,8 +987,8 @@ class Collector:
 
     def ledger_for(self, src, versions):
         """The source's ledger (DATA.md), each entry with the index of the first
-        version whose measured commit contains the pull request; None when the
-        source has no `ledger`."""
+        version whose measured commit contains the pull request (or the
+        commit); None when the source has no `ledger`."""
         if "ledger" not in src:
             return None
         repo = self.repo(src["repo"])
@@ -887,14 +999,15 @@ class Collector:
             warn(f"{src['id']}: ledger {src['ledger']} not found on {branch}")
             return []
         try:
-            entries = normalise_ledger(tomllib.loads(raw.decode("utf-8")))
+            norm = normalise_ledger if src["kind"] == "bench" else normalise_acknowledged
+            entries = norm(tomllib.loads(raw.decode("utf-8")))
         except (ValueError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
             warn(f"{src['id']}: ledger doesn't parse: {e}")
             return []
         prs = repo.pr_commits(ref)
         for e in entries:
             e["version"] = None
-            merged = prs.get(e["pr"])
+            merged = prs.get(e["pr"]) if e["pr"] is not None else repo.resolve_commit(e["commit"])
             if merged is None:
                 continue
             for i, v in enumerate(versions):
@@ -971,7 +1084,7 @@ class Collector:
         versions = [versions[i] for i in order]
         reports = [reports[i] for i in order]
         features = self.features_for(src, reports) if src["kind"] == "conformance" else None
-        ledger = self.ledger_for(src, versions) if src["kind"] == "bench" else None
+        ledger = self.ledger_for(src, versions) if src["kind"] in ("bench", "conformance") else None
         tags = {t.version: t for t in repo.tags()}
         meta = dict(src, repo_url=self.cfgs[src["repo"]]["url"])
         return publish_source(out, meta, versions, tags, features, ledger)

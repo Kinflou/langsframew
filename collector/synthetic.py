@@ -43,7 +43,7 @@ def build(out, scale, seed=7):
     collect.reset_out(out)
     entries = []
 
-    def emit(src, rows, tags, make_report, features=None):
+    def emit(src, rows, tags, make_report, features=None, ledger=None):
         versions = []
         for i, (vid, commit, date, cycle) in enumerate(rows):
             rep = make_report(i, commit, date)
@@ -53,7 +53,7 @@ def build(out, scale, seed=7):
             versions.append(collect.Version(vid, commit, date, cycle, norm))
         src = dict(src, repo_url=f"https://example.invalid/{src['repo']}", path="report.json")
         entries.append(collect.manifest_entry(
-            src, index=collect.publish_source(out, src, versions, tags, features)))
+            src, index=collect.publish_source(out, src, versions, tags, features, ledger)))
 
     # bench: ~170 metrics x ~50 versions; every third family is a payload-size one
     rows, tags = timeline(50 * scale, 8, rng)
@@ -101,28 +101,41 @@ def build(out, scale, seed=7):
     # conformance: two wire sources (1 subject) and one codegen (2 subjects)
     states = ["supported"] * 8 + ["partial", "ignored", "unsupported"]
     feats = [f"feature-{f}" for f in range(20 * scale)]
-    features = {f: {"title": f.replace("-", " "), "description": f"synthetic {f}"} for f in feats}
+    ladder = ["builds", "passes", "fuzzed"]
+    features = {f: {"title": f.replace("-", " "), "description": f"synthetic {f}",
+                    "requires": "passes" if k % 2 else None, "levels": ladder}
+                for k, f in enumerate(feats)}
 
-    def conformance(subjects):
+    def conformance(subjects, axes=None):
+        """Generator-shaped reports, or claims reports with levels when `axes` is given."""
         cur = {s: {f: rng.choice(states) for f in feats} for s in subjects}
+        lvl = {s: {f: rng.choice(ladder) for f in feats} for s in subjects}
 
         def make(i, commit, date):
             for s in subjects:
                 for f in feats:
                     if rng.random() < 0.01:
                         cur[s][f] = rng.choice(states)
-            return {"generators": [{"name": s, "support": {
-                f: {"state": cur[s][f], "proven_by": [f"{f}/b", f"{f}/a"], "note": None}
+                    if rng.random() < 0.01:
+                        lvl[s][f] = rng.choice(ladder)
+            if axes is None:
+                return {"generators": [{"name": s, "support": {
+                    f: {"state": cur[s][f], "proven_by": [f"{f}/b", f"{f}/a"], "note": None}
+                    for f in feats}} for s in subjects]}
+            return {"format": 1, "commit": commit, "subjects": [{"name": s, "axes": axes, "claims": {
+                f: {"state": cur[s][f], "level": lvl[s][f], "proven_by": [f"{f}/a"]}
                 for f in feats}} for s in subjects]}
         return make
 
-    for sid, title, subjects, matrix in (
-            ("syn-wire-a", "Synthetic runtime A", ["a"], "wire"),
-            ("syn-wire-b", "Synthetic runtime B", ["b"], "wire"),
-            ("syn-codegen", "Synthetic generators", ["rust", "typescript"], "codegen")):
+    for sid, title, subjects, matrix, axes in (
+            ("syn-wire-a", "Synthetic runtime A", ["a"], "wire", None),
+            ("syn-wire-b", "Synthetic runtime B", ["b"], "wire", {"target": "thumbv6m-none-eabi"}),
+            ("syn-codegen", "Synthetic generators", ["rust", "typescript"], "codegen", None)):
         rows, tags = timeline(20 * scale, 20, rng)
+        ack = [{"kind": "acknowledged", "subject": subjects[0], "feature": feats[2], "pr": 42,
+                "commit": None, "reason": "claimed before it was tested", "version": len(rows) // 2}]
         emit({"id": sid, "kind": "conformance", "title": title, "repo": "syn",
-              "branch": "main", "matrix": matrix}, rows, tags, conformance(subjects), features)
+              "branch": "main", "matrix": matrix}, rows, tags, conformance(subjects, axes), features, ack)
 
     # A second bench source (a "TypeScript" runtime): ~60% of syn-bench's keys at 2-8x
     # their values, plus keys of its own, over fewer versions. Drawn last so the

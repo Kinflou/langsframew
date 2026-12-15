@@ -96,9 +96,27 @@ export interface Index {
 	cycles: Cycle[];
 	releases: string;
 	metrics: Metric[];
-	features: Record<string, { title: string; description: string }> | null;
-	/** Bench only: the accepted-regressions ledger (DATA.md "Ledgers"). */
-	ledger?: LedgerEntry[] | null;
+	/** Conformance: the catalog's features; `levels` is the feature's ladder, weakest first. */
+	features: Record<string, Feature> | null;
+	/** Bench: the accepted-regressions ledger; conformance: acknowledged regressions (DATA.md "Ledgers"). */
+	ledger?: (LedgerEntry | AckEntry)[] | null;
+}
+export interface Feature {
+	title: string;
+	description: string | null;
+	requires: string | null;
+	levels: string[] | null;
+}
+/** A claim's verdict (DATA.md "Verdicts"), in legend order. */
+export const VERDICTS = ['proven', 'unproven', 'regressed', 'partial', 'ignored', 'unsupported'] as const;
+export interface AckEntry {
+	kind: 'acknowledged';
+	subject: string;
+	feature: string;
+	pr: number | null;
+	commit: string | null;
+	reason: string | null;
+	version: number | null;
 }
 export interface LedgerEntry {
 	kind: 'accepted' | 'removed';
