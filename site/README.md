@@ -7,18 +7,18 @@ SvelteKit site. Its configuration is in [`vite.config.ts`](vite.config.ts)
 
 ## Development
 
-Install the dependencies, with a dataset in `static/data/` (see the
-[collector](../crates/langsframew/README.md)):
+Install the dependencies, then run the site:
 
 ```sh
 npm ci
-```
-
-Then run the site:
-
-```sh
 npm run dev
 ```
+
+It reads the dataset in `static/data/`. When there is none, `npm run dev`
+first writes an example one: every kind of source, two conformance matrices
+with grouped features, and a few release cycles of synthetic history (it needs
+cargo). `npm run example` rewrites it. For real data, run the
+[collector](../crates/langsframew/README.md) into `static/data/` instead.
 
 - `npm run check`: type-check.
 - `npm run build`: the static site, in `build/`. `BASE_PATH=/<repository>`

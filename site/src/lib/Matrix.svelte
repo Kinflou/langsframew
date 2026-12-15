@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { UrlState } from './url.svelte';
 	import { VERDICTS, loadManifest, loadSource, mark, shortCommit, shortDate, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
 	import type { AckEntry, Feature } from './data.svelte';
 	import VirtualTable from './VirtualTable.svelte';
+	import VerdictHistory, { VERDICT_FILL, provenOf } from './VerdictHistory.svelte';
 
 	interface CellInfo {
 		state: string | null;
@@ -19,6 +21,9 @@
 	interface Column {
 		k: number;
 		subject: string;
+		/** The subject's name (with its source's title where names could clash), its axes, and both as one line */
+		name: string;
+		axes: [string, string][];
 		title: string;
 		/** feature → the metric index of each of its rows (`state`, `verdict`, `level`) */
 		rows: Map<string, Partial<Record<string, number>>>;
@@ -66,10 +71,31 @@
 				const rows = by.get(subj)!;
 				rows.set(feat, { ...rows.get(feat), [m.metric]: i });
 			});
-			for (const [subject, rows] of by) out.push({ k, subject, title: srcs.length > 1 && by.size > 1 ? `${subject} (${s.index.title})` : subject, rows });
+			for (const [subject, rows] of by) {
+				const { name, axes } = parseSubject(subject);
+				const shown = srcs.length > 1 && by.size > 1 ? `${name} (${s.index.title})` : name;
+				out.push({ k, subject, name: shown, axes, title: [shown, ...axes.map(([, v]) => v)].join(' · '), rows });
+			}
 		});
 		return out;
 	});
+	/** `clox[target=x86_64-unknown-linux-gnu]` → its name and axes (DATA.md "conformance"). */
+	function parseSubject(subject: string) {
+		const m = /^(.*)\[(.*)\]$/.exec(subject);
+		if (!m) return { name: subject, axes: [] as [string, string][] };
+		return { name: m[1], axes: m[2].split(',').map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)] as [string, string]) };
+	}
+	// Header spans: neighbouring columns of one name share it, each showing only its axes.
+	let spans = $derived.by(() => {
+		const out: { name: string; n: number }[] = [];
+		for (const c of columns) {
+			const last = out.at(-1);
+			if (last?.name === c.name) last.n++;
+			else out.push({ name: c.name, n: 1 });
+		}
+		return out;
+	});
+	let hasAxes = $derived(columns.some((c) => c.axes.length));
 	let features = $derived.by(() => {
 		const seen = new Map<string, Feature>();
 		for (const s of srcs) for (const [id, f] of Object.entries(s.index.features ?? {})) if (!seen.has(id)) seen.set(id, f);
@@ -121,7 +147,10 @@
 		return ans < 0 ? null : ans;
 	}
 	let mode = $derived(url.get('a') !== null || url.get('b') !== null ? 'compare' : url.get('v') !== null ? 'multi' : 'matrix');
-	let atKey = $derived(url.get('at') ?? items.at(-1)?.key ?? null);
+	// While the slider is dragged its version shows at once; the URL follows on release,
+	// so a drag leaves one history entry.
+	let scrub = $state<number | null>(null);
+	let atKey = $derived((scrub !== null ? items[scrub]?.key : null) ?? url.get('at') ?? items.at(-1)?.key ?? null);
 	let atVs = $derived(srcs.map((s) => versionAt(s, dateOf(atKey))));
 	let aVs = $derived(srcs.map((s) => versionAt(s, dateOf(url.get('a')))));
 	let bVs = $derived(srcs.map((s) => versionAt(s, dateOf(url.get('b')))));
@@ -149,6 +178,41 @@
 		void srcs[c.k].rev;
 		return srcs[c.k].columns[i][vi];
 	}
+
+	// Rows grouped by the feature id's first segment (`closures/upvalue-capture` → `closures`),
+	// in catalog order; a catalog with one group is shown flat.
+	let groups = $derived.by(() => {
+		const by = new Map<string, typeof atFeatures>();
+		for (const f of atFeatures) {
+			const cut = f.id.indexOf('/');
+			const g = cut < 0 ? '' : f.id.slice(0, cut);
+			if (!by.has(g)) by.set(g, []);
+			by.get(g)!.push(f);
+		}
+		return [...by].map(([name, feats]) => ({ name, feats }));
+	});
+	let grouped = $derived(groups.length > 1);
+	const folded = new SvelteSet<string>();
+	const GLYPH: Record<string, string> = { proven: '✓', supported: '✓', unproven: '○', regressed: '↓', partial: '◐', ignored: '–', unsupported: '✕', none: '' };
+	/** How many of `feats` column `c` has at each verdict at version `vi`. */
+	function tally(c: Column, feats: { id: string }[], vi: number | null) {
+		const n = new Map<string, number>();
+		for (const f of feats) {
+			const st = String(stateOf(c, f.id, vi) ?? 'none');
+			n.set(st, (n.get(st) ?? 0) + 1);
+		}
+		return n;
+	}
+	// Each column's tally at every loaded version (releases and the newest cycle at first),
+	// on one y scale.
+	let histories = $derived(
+		columns.map((c) => {
+			const s = srcs[c.k];
+			void s.rev;
+			return s.index.versions.map((_, vi) => (s.hasVersion(vi) ? tally(c, features, vi) : null));
+		})
+	);
+	let historyMax = $derived(Math.max(1, ...histories.flat().map((t) => (t ? [...t].reduce((n, [k, v]) => n + (k in VERDICT_FILL ? v : 0), 0) : 0))));
 
 	// The opened cell: "<column index>/<feature>"
 	let cell = $derived.by(() => {
@@ -278,47 +342,111 @@
 </div>
 
 <p class="legend muted">
-	{#each VERDICTS as st (st)}<span class="state"><span class="swatch s-{st}"></span>{st}</span>{/each}
-	<span class="state"><span class="swatch s-none"></span>not listed</span>
+	{#each VERDICTS as st (st)}<span class="state"><span class="tile small s-{st}">{GLYPH[st]}</span>{st}</span>{/each}
+	<span class="state"><span class="tile small s-none"></span>not listed</span>
 </p>
+
+{#snippet rollup(t: Map<string, number>, n: number)}
+	<span class="rollup" title={[...t].map(([k, v]) => `${v} ${k === 'none' ? 'not listed' : k}`).join(', ')}>
+		<span class="bar">{#each Object.entries(VERDICT_FILL) as [k, fill] (k)}{#if t.get(k)}<i style:background={fill} style:flex-grow={t.get(k)}></i>{/if}{/each}</span>
+		{provenOf(t)}/{n}
+	</span>
+{/snippet}
 
 {#if !loaded}
 	{#if !err}<p class="muted">loading…</p>{/if}
 {:else if srcs.length === 0}
 	<p class="muted">No source on this matrix is published yet.</p>
 {:else if mode === 'matrix'}
-	<div class="row">
-		<span>at</span>
-		<VersionPicker name="at" {items} value={atKey} onpick={(k) => url.set({ at: k })} />
-		{#each srcs as s, k (s.index.id)}
-			{#if atVs[k] !== null}
-				{@const v = s.index.versions[atVs[k]!]}
-				<span class="muted">{s.index.title}: {v.label} · <a class="mono" href="{s.index.repo_url}/commit/{v.commit}">{shortCommit(v.commit)}</a></span>
-			{:else}
-				<span class="muted">{s.index.title}: nothing published yet</span>
-			{/if}
+	<div class="at">
+		<div class="row">
+			<span>at</span>
+			<VersionPicker name="at" {items} value={atKey} onpick={(k) => url.set({ at: k })} />
+			{#each srcs as s, k (s.index.id)}
+				{#if atVs[k] !== null}
+					{@const v = s.index.versions[atVs[k]!]}
+					<span class="muted">{s.index.title}: {v.label} · <a class="mono" href="{s.index.repo_url}/commit/{v.commit}">{shortCommit(v.commit)}</a></span>
+				{:else}
+					<span class="muted">{s.index.title}: nothing published yet</span>
+				{/if}
+			{/each}
+		</div>
+		<!-- on a line of its own, so nothing beside it moves the thumb while it's dragged -->
+		<input
+			class="scrub"
+			type="range"
+			aria-label="version"
+			min="0"
+			max={items.length - 1}
+			value={items.findIndex((i) => i.key === atKey)}
+			oninput={(e) => (scrub = +e.currentTarget.value)}
+			onchange={(e) => {
+				url.set({ at: items[+e.currentTarget.value].key });
+				scrub = null;
+			}}
+		/>
+	</div>
+	<div class="histories">
+		{#each columns as c, j (c.k + c.subject)}
+			{@const s = srcs[c.k]}
+			<VerdictHistory title={c.name} axes={c.axes} versions={s.index.versions} counts={histories[j]} max={historyMax} at={atVs[c.k]} onpick={(vi) => url.set({ at: `${s.index.id}:${s.index.versions[vi].label}` })} />
 		{/each}
 	</div>
 	<div class="scroll">
 		<table class="matrix">
 			<thead>
-				<tr><th>feature</th>{#each columns as c (c.k + c.subject)}<th>{c.title}</th>{/each}</tr>
-			</thead>
-			<tbody>
-				{#each atFeatures as f (f.id)}
+				{#if hasAxes}
 					<tr>
-						<th title={f.description}>{f.title}</th>
+						<th class="feat" rowspan="2">feature</th>
+						{#each spans as sp, j (j)}<th class="span" colspan={sp.n}>{sp.name}</th>{/each}
+					</tr>
+					<tr>
 						{#each columns as c (c.k + c.subject)}
-							{@const st = stateOf(c, f.id, atVs[c.k])}
-							{@const lv = stateOf(c, f.id, atVs[c.k], 'level')}
-							{@const open = cell?.col === c && cell?.feat === f.id}
-							<td>
-								<button class="cellbtn" class:open onclick={() => openCell(c, f.id)} aria-label="{f.title}, {c.title}: {st ?? 'not listed'}{lv ? `, ${lv}` : ''}">
-									<span class="swatch s-{st ?? 'none'}"></span>{st ?? '–'}{#if lv}<span class="muted level"> · {lv}</span>{/if}
-								</button>
-							</td>
+							<th>
+								<span class="colhead">
+									{#each c.axes as [k, v] (k)}<span class="axis" title="{k}: {v}">{v}</span>{/each}
+									{@render rollup(tally(c, atFeatures, atVs[c.k]), atFeatures.length)}
+								</span>
+							</th>
 						{/each}
 					</tr>
+				{:else}
+					<tr>
+						<th class="feat">feature</th>
+						{#each columns as c (c.k + c.subject)}<th><span class="colhead">{c.name}{@render rollup(tally(c, atFeatures, atVs[c.k]), atFeatures.length)}</span></th>{/each}
+					</tr>
+				{/if}
+			</thead>
+			<tbody>
+				{#each groups as g (g.name)}
+					{@const open = !folded.has(g.name)}
+					{#if grouped}
+						<tr class="grp">
+							<th>
+								<button class="grpbtn" aria-expanded={open} onclick={() => (open ? folded.add(g.name) : folded.delete(g.name))}>
+									<span class="caret">▾</span>{g.name || 'other'}<span class="muted">{g.feats.length}</span>
+								</button>
+							</th>
+							{#each columns as c (c.k + c.subject)}<td>{@render rollup(tally(c, g.feats, atVs[c.k]), g.feats.length)}</td>{/each}
+						</tr>
+					{/if}
+					{#if open}
+						{#each g.feats as f (f.id)}
+							<tr>
+								<th class:sub={grouped} title={f.description}>{f.title}</th>
+								{#each columns as c (c.k + c.subject)}
+									{@const st = stateOf(c, f.id, atVs[c.k])}
+									{@const lv = stateOf(c, f.id, atVs[c.k], 'level')}
+									{@const label = `${f.title}, ${c.title}: ${st ?? 'not listed'}${lv ? `, ${lv}` : ''}`}
+									<td>
+										<button class="cellbtn" class:open={cell?.col === c && cell?.feat === f.id} onclick={() => openCell(c, f.id)} title={label} aria-label={label}>
+											<span class="tile s-{st ?? 'none'}">{GLYPH[String(st ?? 'none')] ?? ''}</span>
+										</button>
+									</td>
+								{/each}
+							</tr>
+						{/each}
+					{/if}
 				{/each}
 			</tbody>
 		</table>
@@ -429,9 +557,6 @@
 {/if}
 
 <style>
-	.level {
-		font-size: 11px;
-	}
 	.legend {
 		display: flex;
 		flex-wrap: wrap;
@@ -463,16 +588,131 @@
 		background: var(--surface-2);
 		font-weight: 600;
 	}
-	.cellbtn {
+	.matrix thead th {
+		vertical-align: bottom;
+	}
+	.matrix thead th:not(.feat) {
+		text-align: center;
+	}
+	.matrix thead th.span {
+		border-bottom: 1px solid var(--axis);
+		padding-top: 6px;
+	}
+	.matrix tbody th {
+		position: sticky;
+		left: 0;
+		background: var(--surface-1);
+	}
+	.matrix tbody td {
+		text-align: center;
+	}
+	.matrix th.sub {
+		padding-left: 24px;
+	}
+	.matrix .grp th,
+	.matrix .grp td {
+		padding-top: 8px;
+		background: var(--surface-2);
+	}
+	.grpbtn {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		border: 1px solid transparent;
-		background: transparent;
-		padding: 2px 6px;
+		border: 0;
+		background: none;
+		padding: 0;
+		font-weight: 600;
+	}
+	.caret {
+		display: inline-block;
+		width: 10px;
+		color: var(--text-muted);
+		transition: transform 0.12s;
+	}
+	.grpbtn[aria-expanded='false'] .caret {
+		transform: rotate(-90deg);
+	}
+	.colhead,
+	.rollup {
+		display: inline-grid;
+		gap: 3px;
+		justify-items: center;
+	}
+	.rollup {
+		font-size: 11px;
+		font-weight: normal;
+		color: var(--text-muted);
+		font-variant-numeric: tabular-nums;
+	}
+	.bar {
+		display: flex;
+		gap: 1px;
+		width: 96px;
+		height: 8px;
+		border-radius: 2px;
+		overflow: hidden;
+		background: var(--grid);
+	}
+	.bar i {
+		flex-basis: 0;
+	}
+	.at {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		padding: 2px 0 8px;
+		background: var(--page);
+		border-bottom: 1px solid var(--border);
+	}
+	.scrub {
+		display: block;
+		width: 100%;
+		margin: 0;
+		accent-color: var(--text-secondary);
+	}
+	.histories {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+		gap: 12px;
+		margin: 12px 0;
+	}
+	/* A verdict's colour (the global .s-* classes) and a glyph, so none is told by colour alone. */
+	.tile {
+		display: inline-grid;
+		place-items: center;
+		box-sizing: border-box;
+		width: 22px;
+		height: 22px;
+		padding: 0;
+		border-radius: 4px;
+		font-size: 12px;
+		font-weight: 700;
+		line-height: 1;
+		color: var(--surface-1);
+	}
+	.tile.small {
+		width: 16px;
+		height: 16px;
+		font-size: 10px;
+	}
+	.tile.s-unproven {
+		color: var(--good);
+	}
+	.tile.s-partial {
+		color: #0b0b0b;
+	}
+	.tile.s-ignored {
+		color: var(--text-secondary);
+	}
+	.cellbtn {
+		display: inline-flex;
+		border: 0;
+		background: none;
+		padding: 2px;
+		border-radius: 6px;
 	}
 	.cellbtn.open {
-		border-color: var(--text-muted);
+		outline: 2px solid var(--text-primary);
 	}
 	dl {
 		display: grid;

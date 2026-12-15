@@ -129,6 +129,16 @@ button.on {
 	font-family: ui-monospace, 'SF Mono', Menlo, monospace;
 	font-size: 12px;
 }
+/* A conformance column's axis value, e.g. its target */
+.axis {
+	font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+	font-size: 11px;
+	font-weight: normal;
+	color: var(--text-secondary);
+	border: 1px solid var(--border);
+	border-radius: 3px;
+	padding: 0 4px;
+}
 .state {
 	display: inline-flex;
 	align-items: center;
