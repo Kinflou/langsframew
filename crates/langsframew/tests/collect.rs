@@ -1,0 +1,931 @@
+//! The collector against a real repository: main (tag v0.1.0, later
+//! commits) and reports (bench, fuzz, wire, a report measuring a missing
+//! commit), cloned so origin/* refs exist.
+
+use langsframew::collect::{self, Options, SourceError};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
+const TAG: &str = r"^v(?P<version>\d+\.\d+\.\d+(?:[-+].*)?)$";
+
+fn git(cwd: &Path, args: &[&str], date: Option<&str>) -> String {
+    let mut c = Command::new("git");
+    c.arg("-C").arg(cwd).args(args);
+    for (k, v) in [
+        ("GIT_AUTHOR_NAME", "t"),
+        ("GIT_AUTHOR_EMAIL", "t@example.invalid"),
+        ("GIT_COMMITTER_NAME", "t"),
+        ("GIT_COMMITTER_EMAIL", "t@example.invalid"),
+    ] {
+        c.env(k, v);
+    }
+    if let Some(d) = date {
+        c.env("GIT_AUTHOR_DATE", d).env("GIT_COMMITTER_DATE", d);
+    }
+    let o = c.output().unwrap();
+    assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8(o.stdout).unwrap().trim().to_string()
+}
+
+fn commit(cwd: &Path, files: &[(&str, String)], msg: &str, date: &str) -> String {
+    for (rel, content) in files {
+        let f = cwd.join(rel);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, content).unwrap();
+    }
+    git(cwd, &["add", "-A"], None);
+    git(cwd, &["commit", "-q", "-m", msg], Some(date));
+    git(cwd, &["rev-parse", "HEAD"], None)
+}
+
+fn bench(c: &str, ir: &[(&str, i64)]) -> String {
+    let benches: serde_json::Map<String, Value> = ir.iter().map(|(k, v)| (k.to_string(), json!({"ir": v}))).collect();
+    json!({"runtime": "rust", "commit": c, "toolchain": "rustc 1.0", "metric": "instructions", "benches": benches})
+        .to_string()
+}
+
+fn claims(c: &str, subj: Value) -> String {
+    json!({"format": 1, "commit": c, "run": null, "toolchain": "t",
+           "subjects": [{"name": "clox", "axes": {"target": "x86"}, "claims": subj}]})
+    .to_string()
+}
+
+const CATALOG: &str = r#"
+[[ladder]]
+id = "behaviour"
+levels = ["builds", "passes", "fuzzed"]
+
+[[feature]]
+id = "closures"
+title = "Closures"
+ladder = "behaviour"
+requires = "passes"
+
+[[feature]]
+id = "classes"
+ladder = "behaviour"
+requires = "passes"
+
+[[feature]]
+id = "strings"
+ladder = "behaviour"
+"#;
+
+const LEDGER: &str = r#"
+[[accepted]]
+pr = 5
+bench = "a/b/16"
+max_percent = 2.5
+reason = "be right (#4)"
+
+[[removed]]
+pr = 99
+bench = "solo"
+renamed_to = "solo2"
+reason = "renamed"
+"#;
+
+const NEW_SOURCES: &str = r#"
+[[source]]
+id = "size"
+kind = "size"
+title = "Size"
+repo = "r"
+branch = "reports"
+path = "x.size.json"
+
+[[source]]
+id = "compile"
+kind = "compile"
+title = "Compile"
+repo = "r"
+branch = "reports"
+path = "x.compile.json"
+
+[[source]]
+id = "cov"
+kind = "coverage"
+title = "Coverage"
+repo = "r"
+branch = "reports"
+path = "x.coverage.json"
+
+[[source]]
+id = "ci"
+kind = "ci"
+title = "CI"
+repo = "r"
+"#;
+
+struct Fixture {
+    root: PathBuf,
+    clone: PathBuf,
+    c: Vec<String>,
+    r1: String,
+}
+
+fn fixture() -> &'static Fixture {
+    static F: OnceLock<Fixture> = OnceLock::new();
+    F.get_or_init(|| {
+        let root = tempfile::tempdir().unwrap().keep();
+        let w = root.join("work");
+        std::fs::create_dir(&w).unwrap();
+        git(&w, &["init", "-q", "-b", "main"], None);
+        let features = json!({"features": [{"id": "envelope", "title": "Envelope", "description": "d1"},
+                                            {"id": "handshake", "title": "Handshake", "description": "d2"}]});
+        let c1 = commit(&w, &[("src.txt", "1".into()), ("features.json", features.to_string())], "c1", "2026-01-01T10:00:00+00:00");
+        let wire = |s: Value| json!({"runtime": "rust", "support": s}).to_string();
+        let c2 = commit(
+            &w,
+            &[("src.txt", "2".into()), ("wire.json", wire(json!({"envelope": {"state": "supported", "proven_by": ["b", "a"]}})))],
+            "c2",
+            "2026-01-02T10:00:00+00:00",
+        );
+        git(&w, &["tag", "v0.1.0"], Some("2026-01-03T10:00:00+00:00"));
+        let c3 = commit(&w, &[("src.txt", "3".into())], "c3 (#5)", "2026-01-04T10:00:00+00:00");
+        let c4 = commit(&w, &[("src.txt", "4".into())], "c4", "2026-01-05T10:00:00+00:00");
+        commit(
+            &w,
+            &[(
+                "wire.json",
+                wire(json!({"envelope": {"state": "partial", "proven_by": ["a"], "note": "n"},
+                            "handshake": {"state": "ignored", "failing": ["z", "y"]}})),
+            )],
+            "wire2",
+            "2026-01-06T12:00:00+00:00",
+        );
+        let claims_ledger = format!(
+            "[[acknowledged]]\nsubject = \"clox[target=x86]\"\nfeature = \"closures\"\npr = 5\nreason = \"claimed too early\"\n\n\
+             [[acknowledged]]\nsubject = \"clox[target=x86]\"\nfeature = \"strings\"\ncommit = \"{}\"\n",
+            "f".repeat(40)
+        );
+        commit(
+            &w,
+            &[("ledger.toml", LEDGER.into()), ("catalog.toml", CATALOG.into()), ("claims-ledger.toml", claims_ledger)],
+            "Merge pull request #6 from x/ledger",
+            "2026-01-06T13:00:00+00:00",
+        );
+        git(&w, &["checkout", "-q", "--orphan", "reports"], None);
+        git(&w, &["rm", "-rqf", "."], None);
+        let b = "rust.bench.json";
+        let r1 = commit(&w, &[(b, bench(&c1, &[("a/b/16", 10), ("a/b/256", 20), ("solo", 5)]))], "r1", "2026-01-02T08:00:00+00:00");
+        commit(&w, &[(b, bench(&c2, &[("a/b/16", 11), ("a/b/256", 21)]))], "r2", "2026-01-03T08:00:00+00:00");
+        commit(&w, &[(b, bench(&c3, &[("a/b/16", 12), ("a/b/256", 22), ("solo", 6)]))], "r3", "2026-01-04T08:00:00+00:00");
+        commit(&w, &[(b, bench(&"0".repeat(40), &[("a/b/16", 13), ("a/b/256", 23)]))], "r4", "2026-01-05T08:00:00+00:00");
+        commit(&w, &[(b, bench(&c4, &[("a/b/16", 14), ("a/b/256", 24), ("solo", 7)]))], "r5", "2026-01-06T08:00:00+00:00");
+        let fuzz = json!({"commit": c1, "toolchain": "nightly", "date": "2026-01-02T00:00:00Z", "run": "http://run/1",
+            "targets": {"t1": {"seconds": 60, "executions": 100, "corpus": 5, "findings": 0},
+                        "t2": {"error": "build failed"}},
+            "proptest": {"cases": 1000, "properties": {"p_ok": "pass", "p_bad": "fail"}}});
+        commit(&w, &[("rust.fuzz.json", fuzz.to_string())], "f1", "2026-01-02T09:00:00+00:00");
+        let s1 = json!({"format": 1, "commit": c1, "toolchain": "rustc 1", "run": "http://run/s1",
+                        "artifacts": {"cli/x": {"bytes": 1000, "gzip_bytes": 400}}});
+        commit(&w, &[("x.size.json", s1.to_string())], "s1", "2026-01-02T09:10:00+00:00");
+        let s2 = json!({"format": 1, "commit": c3, "artifacts": {"cli/x": {"bytes": 900}}});
+        commit(&w, &[("x.size.json", s2.to_string())], "s2", "2026-01-04T09:10:00+00:00");
+        let k1 = json!({"format": 1, "commit": c1, "runner": "github-hosted", "profile": "release",
+                        "total_seconds": 12.5, "units": {"a": {"seconds": 10.0}, "b": {"seconds": 2.5}}});
+        commit(&w, &[("x.compile.json", k1.to_string())], "k1", "2026-01-02T09:20:00+00:00");
+        let cv1 = json!({"format": 1, "commit": c1, "tool": "llvm-cov",
+                         "totals": {"lines": {"covered": 80, "total": 100}, "functions": {"covered": 1, "total": 3}},
+                         "units": {"a": {"lines": {"covered": 0, "total": 0}}}});
+        commit(&w, &[("x.coverage.json", cv1.to_string())], "cv1", "2026-01-02T09:30:00+00:00");
+        let cl1 = claims(&c1, json!({"closures": {"state": "supported", "level": "passes"},
+                                     "classes": {"state": "supported", "level": "builds"},
+                                     "strings": {"state": "partial", "level": "bogus"}}));
+        commit(&w, &[("claims.json", cl1)], "cl1", "2026-01-02T09:40:00+00:00");
+        let cl2 = claims(&c3, json!({"closures": {"state": "supported", "level": "builds"},
+                                     "classes": {"state": "supported", "level": "fuzzed"},
+                                     "strings": {"state": "supported"}}));
+        commit(&w, &[("claims.json", cl2)], "cl2", "2026-01-04T09:40:00+00:00");
+        let cl3 = claims(&c4, json!({"closures": {"state": "unsupported"}, "strings": {"state": "supported", "level": null}}));
+        commit(&w, &[("claims.json", cl3)], "cl3", "2026-01-05T09:40:00+00:00");
+        git(&w, &["checkout", "-q", "main"], None);
+        let clone = root.join("clone");
+        let o = Command::new("git").args(["clone", "-q"]).arg(&w).arg(&clone).output().unwrap();
+        assert!(o.status.success());
+        Fixture { root, clone, c: vec![c1, c2, c3, c4], r1 }
+    })
+}
+
+impl Fixture {
+    fn sources(&self, extra: &str, name: &str) -> PathBuf {
+        let p = self.root.join(name);
+        let url = self.root.join("work");
+        std::fs::write(
+            &p,
+            format!(
+                r#"
+[project]
+title = "Test Observatory"
+baseline = {{ source = "bench" }}
+
+[[matrix]]
+id = "wire"
+description = "Wire features × runtimes."
+
+[[matrix]]
+id = "lang"
+catalog = {{ repo = "r", path = "catalog.toml" }}
+
+[[repo]]
+name = "r"
+url = "{}"
+default_branch = "main"
+tag = '{TAG}'
+
+[[source]]
+id = "bench"
+kind = "bench"
+title = "Bench"
+repo = "r"
+branch = "reports"
+path = "rust.bench.json"
+ledger = "ledger.toml"
+
+[[source]]
+id = "fuzz"
+kind = "fuzz"
+title = "Fuzz"
+repo = "r"
+branch = "reports"
+path = "rust.fuzz.json"
+
+[[source]]
+id = "wire"
+kind = "conformance"
+matrix = "wire"
+title = "Wire"
+repo = "r"
+branch = "main"
+path = "wire.json"
+features = {{ repo = "r", path = "features.json" }}
+
+[[source]]
+id = "claims"
+kind = "conformance"
+matrix = "lang"
+title = "Claims"
+repo = "r"
+branch = "reports"
+path = "claims.json"
+ledger = "claims-ledger.toml"
+
+[[source]]
+id = "gone"
+kind = "bench"
+title = "Gone"
+repo = "r"
+branch = "reports"
+path = "nope.json"
+{extra}
+"#,
+                url.display()
+            ),
+        )
+        .unwrap();
+        p
+    }
+
+    fn opts(&self, out: &str, extra: &str, name: &str) -> Options {
+        Options {
+            sources: self.sources(extra, name),
+            out: self.root.join(out),
+            cache: self.root.join("unused-cache"),
+            locals: HashMap::from([("r".to_string(), self.clone.clone())]),
+            strict: false,
+            network: true,
+        }
+    }
+
+    /// The binary, as a consumer runs it.
+    fn cli(&self, args: &[&str]) -> std::process::Output {
+        Command::new(env!("CARGO_BIN_EXE_langsframew"))
+            .arg("collect")
+            .args(args)
+            .env("SOURCE_DATE_EPOCH", "1700000000")
+            .output()
+            .unwrap()
+    }
+
+    fn local(&self) -> String {
+        format!("r={}", self.clone.display())
+    }
+}
+
+fn read(p: &Path) -> Value {
+    serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap()
+}
+
+/// `(manifest entry, index)` of a source; no index when unpublished.
+fn load(out: &Path, sid: &str) -> (Value, Option<Value>) {
+    let m = read(&out.join("manifest.json"));
+    let e = m["sources"].as_array().unwrap().iter().find(|s| s["id"] == sid).unwrap().clone();
+    if e["status"] != "ok" {
+        return (e, None);
+    }
+    let idx = read(&out.join(e["index"].as_str().unwrap()));
+    (e, Some(idx))
+}
+
+fn chunk(out: &Path, rel: &Value) -> Value {
+    read(&out.join(rel.as_str().unwrap()))
+}
+
+fn strs(v: &Value, k: &str) -> Vec<Value> {
+    v.as_array().unwrap().iter().map(|x| x[k].clone()).collect()
+}
+
+/// The main run, collected once.
+fn out() -> &'static Path {
+    static O: OnceLock<PathBuf> = OnceLock::new();
+    O.get_or_init(|| {
+        let f = fixture();
+        let o = f.opts("out", "", "a.toml");
+        assert_eq!(collect::run(&o, None), 0);
+        o.out
+    })
+}
+
+/// The run with the size, compile, coverage and ci sources, without the network.
+fn out_new() -> &'static Path {
+    static O: OnceLock<PathBuf> = OnceLock::new();
+    O.get_or_init(|| {
+        let f = fixture();
+        let mut o = f.opts("out-new", NEW_SOURCES, "n.toml");
+        o.network = false;
+        assert_eq!(collect::run(&o, None), 0);
+        o.out
+    })
+}
+
+#[test]
+fn bench_versions_cycles_labels() {
+    let (f, out) = (fixture(), out());
+    let idx = load(out, "bench").1.unwrap();
+    let vs = &idx["versions"];
+    assert_eq!(
+        strs(vs, "label"),
+        json!(["0.1.0-dev.1", "0.1.0-dev.2", "unreleased-dev.1", "unreleased-dev.2", "unreleased-dev.3"])
+            .as_array()
+            .unwrap()
+            .clone()
+    );
+    assert_eq!(
+        strs(vs, "cycle"),
+        json!(["0.1.0", "0.1.0", "unreleased", "unreleased", "unreleased"]).as_array().unwrap().clone()
+    );
+    assert_eq!(strs(vs, "commit")[..3], f.c[..3].iter().map(|c| json!(c)).collect::<Vec<_>>()[..]);
+    assert_eq!(vs[3]["commit"], "0".repeat(40)); // missing commit is kept as reported
+    assert_eq!(vs[0]["id"], f.r1.as_str());
+    assert_eq!(vs[0]["date"], "2026-01-02T08:00:00Z");
+    assert_eq!(vs[0]["toolchain"], "rustc 1.0");
+    assert_eq!(vs[0]["run"], Value::Null);
+}
+
+#[test]
+fn release_only_on_last_of_released_cycle() {
+    let out = out();
+    let idx = load(out, "bench").1.unwrap();
+    assert_eq!(strs(&idx["versions"], "release"), json!([null, "0.1.0", null, null, null]).as_array().unwrap().clone());
+    let rel = chunk(out, &idx["releases"]);
+    assert_eq!(rel["versions"], json!([1]));
+    assert_eq!(rel["values"].as_array().unwrap().len(), idx["metrics"].as_array().unwrap().len());
+}
+
+#[test]
+fn cycles_list() {
+    let idx = load(out(), "bench").1.unwrap();
+    assert_eq!(strs(&idx["cycles"], "id"), json!(["0.1.0", "unreleased"]).as_array().unwrap().clone());
+    assert_eq!(idx["cycles"][0]["tag"], "v0.1.0");
+    assert_eq!(idx["cycles"][0]["date"], "2026-01-02T10:00:00Z"); // the tag commit's date
+    assert_eq!(idx["cycles"][1]["tag"], Value::Null);
+    assert_eq!(idx["cycles"][1]["date"], Value::Null);
+}
+
+#[test]
+fn chunks_align_with_nulls() {
+    let out = out();
+    let idx = load(out, "bench").1.unwrap();
+    let keys: Vec<(Value, Value)> =
+        idx["metrics"].as_array().unwrap().iter().map(|m| (m["key"].clone(), m["metric"].clone())).collect();
+    assert_eq!(keys, ["a/b/16", "a/b/256", "solo"].map(|k| (json!(k), json!("instructions"))).to_vec());
+    let c0 = chunk(out, &idx["cycles"][0]["chunk"]);
+    assert_eq!(c0["versions"], json!([0, 1]));
+    assert_eq!(c0["values"], json!([[10, 11], [20, 21], [5, null]]));
+    let c1 = chunk(out, &idx["cycles"][1]["chunk"]);
+    assert_eq!(c1["versions"], json!([2, 3, 4]));
+    assert_eq!(c1["values"], json!([[12, 13, 14], [22, 23, 24], [6, null, 7]]));
+}
+
+#[test]
+fn group_and_param() {
+    let idx = load(out(), "bench").1.unwrap();
+    let m: HashMap<String, Value> = idx["metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| (x["key"].as_str().unwrap().to_string(), x.clone()))
+        .collect();
+    assert_eq!((&m["a/b/16"]["group"], &m["a/b/16"]["param"]), (&json!("a/b"), &json!(16)));
+    assert_eq!((&m["solo"]["group"], &m["solo"]["param"]), (&Value::Null, &Value::Null));
+    assert_eq!(m["solo"]["unit"], "instructions");
+    assert_eq!(m["solo"]["type"], "number");
+}
+
+#[test]
+fn ledger() {
+    let out = out();
+    let idx = load(out, "bench").1.unwrap();
+    assert_eq!(
+        idx["ledger"],
+        json!([
+            {"kind": "accepted", "pr": 5, "bench": "a/b/16", "max_percent": 2.5,
+             "renamed_to": null, "reason": "be right (#4)", "version": 2},
+            {"kind": "removed", "pr": 99, "bench": "solo", "max_percent": null,
+             "renamed_to": "solo2", "reason": "renamed", "version": null}])
+    );
+    assert_eq!(load(out, "fuzz").1.unwrap()["ledger"], Value::Null);
+}
+
+#[test]
+fn ledger_only_on_bench_and_conformance() {
+    let f = fixture();
+    let extra = "[[source]]\nid = \"f2\"\nkind = \"fuzz\"\ntitle = \"F\"\nrepo = \"r\"\nbranch = \"reports\"\npath = \"f.json\"\nledger = \"x.toml\"\n";
+    let p = f.sources(extra, "bad-ledger.toml");
+    let o = f.cli(&["--sources", p.to_str().unwrap(), "--out", f.root.join("o-bad").to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(2));
+}
+
+#[test]
+fn bench_shard() {
+    let out = out();
+    let idx = load(out, "bench").1.unwrap();
+    assert_eq!(
+        chunk(out, &idx["versions"][0]["shard"]),
+        json!({"benches": {"a/b/16": {"instructions": 10}, "a/b/256": {"instructions": 20}, "solo": {"instructions": 5}}})
+    );
+}
+
+#[test]
+fn missing_commit_warns() {
+    let f = fixture();
+    let p = f.sources("", "w.toml");
+    let o =
+        f.cli(&["--sources", p.to_str().unwrap(), "--out", f.root.join("o2").to_str().unwrap(), "--local", &f.local()]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("not in r"), "{err}");
+    assert!(err.contains("unpublished"), "{err}");
+}
+
+#[test]
+fn unpublished_path_missing() {
+    let (entry, idx) = load(out(), "gone");
+    assert!(idx.is_none());
+    assert_eq!(entry["status"], "unpublished");
+    assert!(entry["reason"].as_str().unwrap().contains("path not found"));
+    assert!(entry.get("index").is_none());
+}
+
+#[test]
+fn manifest() {
+    let m = read(&out().join("manifest.json"));
+    assert_eq!(m["format"], 1);
+    assert_eq!(
+        strs(&m["sources"], "id"),
+        json!(["bench", "fuzz", "wire", "claims", "gone"]).as_array().unwrap().clone()
+    );
+    let e = &m["sources"][0];
+    assert_eq!(
+        (&e["kind"], &e["repo"], &e["matrix"], &e["status"]),
+        (&json!("bench"), &json!("r"), &Value::Null, &json!("ok"))
+    );
+    assert!(
+        regex::Regex::new(r"^sources/bench/index\.[0-9a-f]{12}\.json$").unwrap().is_match(e["index"].as_str().unwrap())
+    );
+    assert_eq!(m["project"], json!({"title": "Test Observatory", "baseline": {"source": "bench", "name": "Bench"}}));
+    assert_eq!(
+        m["matrices"],
+        json!([{"id": "wire", "description": "Wire features × runtimes."}, {"id": "lang", "description": null}])
+    );
+}
+
+#[test]
+fn summary() {
+    let out = out();
+    let m = read(&out.join("manifest.json"));
+    assert!(
+        regex::Regex::new(r"^sources/summary\.[0-9a-f]{12}\.json$").unwrap().is_match(m["summary"].as_str().unwrap())
+    );
+    let cards = read(&out.join(m["summary"].as_str().unwrap()))["sources"].clone();
+    let mut ids: Vec<&String> = cards.as_object().unwrap().keys().collect();
+    ids.sort();
+    assert_eq!(ids, ["bench", "claims", "fuzz", "wire"]); // ok sources only
+    let idx = load(out, "bench").1.unwrap();
+    let last = idx["versions"].as_array().unwrap().last().unwrap();
+    let c = &cards["bench"];
+    assert_eq!((&c["label"], &c["date"], &c["release"]), (&last["label"], &last["date"], &last["release"]));
+    assert_eq!(c["spark"].as_array().unwrap().last().unwrap(), &json!(1.0)); // relative to the newest version
+    assert_eq!(c["badge"], Value::Null);
+    assert_eq!(cards["fuzz"]["sparkLabel"], "total executions");
+    assert!(["s-pass", "s-fail"].contains(&cards["fuzz"]["badge"]["cls"].as_str().unwrap()));
+    assert!(regex::Regex::new(r"\d+ \w+").unwrap().is_match(cards["wire"]["badge"]["text"].as_str().unwrap()));
+    assert_eq!(cards["claims"]["badge"], json!({"text": "1 proven, 1 unsupported", "cls": "s-partial"}));
+}
+
+fn snap(d: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut stack = vec![d.to_path_buf()];
+    while let Some(p) = stack.pop() {
+        for e in std::fs::read_dir(&p).unwrap() {
+            let e = e.unwrap().path();
+            if e.is_dir() {
+                stack.push(e);
+            } else {
+                out.push((e.strip_prefix(d).unwrap().to_path_buf(), std::fs::read(&e).unwrap()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn hashed_names_stable_and_stale_removed() {
+    let f = fixture();
+    let p = f.sources("", "h.toml");
+    let (a, b) = (f.root.join("ra"), f.root.join("rb"));
+    let run = |o: &Path| {
+        f.cli(&["--sources", p.to_str().unwrap(), "--out", o.to_str().unwrap(), "--local", &f.local()]).status.code()
+    };
+    assert_eq!(run(&a), Some(0));
+    assert_eq!(run(&b), Some(0));
+    assert_eq!(snap(&a), snap(&b));
+    let stale = a.join("sources/bench/index.000000000000.json");
+    std::fs::write(&stale, "{}").unwrap();
+    assert_eq!(run(&a), Some(0));
+    assert!(!stale.exists());
+    assert_eq!(snap(&a), snap(&b));
+}
+
+#[test]
+fn strict() {
+    let f = fixture();
+    let p = f.sources("", "st.toml");
+    let o = f.cli(&[
+        "--sources",
+        p.to_str().unwrap(),
+        "--out",
+        f.root.join("rs").to_str().unwrap(),
+        "--local",
+        &f.local(),
+        "--strict",
+    ]);
+    assert_eq!(o.status.code(), Some(1));
+}
+
+#[test]
+fn fuzz_normalisation() {
+    let out = out();
+    let idx = load(out, "fuzz").1.unwrap();
+    let ms = idx["metrics"].as_array().unwrap();
+    let order: Vec<(String, String)> =
+        ms.iter().map(|m| (m["key"].as_str().unwrap().into(), m["metric"].as_str().unwrap().into())).collect();
+    let mut set = order.clone();
+    set.sort();
+    let mut want: Vec<(String, String)> = ["t1", "t2"]
+        .iter()
+        .flat_map(|t| ["executions", "corpus", "findings", "seconds"].map(|m| (t.to_string(), m.to_string())))
+        .chain(
+            [("proptest/p_ok", "verdict"), ("proptest/p_bad", "verdict"), ("proptest", "cases")]
+                .map(|(a, b)| (a.into(), b.into())),
+        )
+        .collect();
+    want.sort();
+    assert_eq!(set, want);
+    let at = |k: &str, m: &str| order.iter().position(|x| x.0 == k && x.1 == m).unwrap();
+    assert_eq!(ms[at("proptest/p_ok", "verdict")]["type"], "verdict");
+    assert_eq!(ms[at("proptest/p_ok", "verdict")]["group"], "proptest");
+    assert_eq!(ms[at("proptest", "cases")]["group"], Value::Null);
+    let vals = &chunk(out, &idx["cycles"][0]["chunk"])["values"];
+    assert_eq!(vals[at("t1", "executions")], json!([100]));
+    assert_eq!(vals[at("t2", "executions")], json!([null])); // error: a gap, never a zero
+    assert_eq!(vals[at("t2", "seconds")], json!([null]));
+    assert_eq!(vals[at("proptest/p_ok", "verdict")], json!(["pass"]));
+    assert_eq!(vals[at("proptest/p_bad", "verdict")], json!(["fail"]));
+    assert_eq!(vals[at("proptest", "cases")], json!([1000]));
+    let v = &idx["versions"][0];
+    assert_eq!(v["run"], "http://run/1");
+    let shard = chunk(out, &v["shard"]);
+    assert!(shard.get("commit").is_none());
+    assert!(shard.get("run").is_none());
+    assert_eq!(shard["targets"]["t2"], json!({"error": "build failed"}));
+}
+
+#[test]
+fn conformance_runtime_shape() {
+    let out = out();
+    let idx = load(out, "wire").1.unwrap();
+    assert_eq!(strs(&idx["versions"], "label"), json!(["0.1.0-dev.1", "unreleased-dev.1"]).as_array().unwrap().clone());
+    assert_eq!(idx["matrix"], "wire");
+    assert_eq!(
+        idx["features"],
+        json!({"envelope": {"title": "Envelope", "description": "d1", "requires": null, "levels": null},
+               "handshake": {"title": "Handshake", "description": "d2", "requires": null, "levels": null}})
+    );
+    let keys: Vec<(Value, Value)> =
+        idx["metrics"].as_array().unwrap().iter().map(|m| (m["key"].clone(), m["metric"].clone())).collect();
+    assert_eq!(
+        keys,
+        [
+            ("rust/envelope", "state"),
+            ("rust/envelope", "verdict"),
+            ("rust/handshake", "state"),
+            ("rust/handshake", "verdict")
+        ]
+        .map(|(a, b)| (json!(a), json!(b)))
+        .to_vec()
+    );
+    assert_eq!(idx["metrics"][0]["type"], "state");
+    assert_eq!(idx["metrics"][0]["group"], "rust");
+    assert_eq!(chunk(out, &idx["cycles"][0]["chunk"])["values"], json!([["supported"], ["proven"], [null], [null]]));
+    // Without `requires`, the state decides; a proven feature that's now partial regressed.
+    assert_eq!(
+        chunk(out, &idx["cycles"][1]["chunk"])["values"],
+        json!([["partial"], ["regressed"], ["ignored"], ["ignored"]])
+    );
+    assert_eq!(
+        chunk(out, &idx["versions"][0]["shard"]),
+        json!({"subjects": {"rust": {"envelope": {"state": "supported", "level": null, "proven_by": ["a", "b"],
+                                                  "note": null, "tracking": null, "failing": null}}}})
+    );
+    assert_eq!(
+        chunk(out, &idx["versions"][1]["shard"])["subjects"]["rust"]["handshake"],
+        json!({"state": "ignored", "level": null, "proven_by": null, "note": null, "tracking": null, "failing": ["y", "z"]})
+    );
+}
+
+#[test]
+fn claims_verdicts() {
+    let (f, out) = (fixture(), out());
+    let idx = load(out, "claims").1.unwrap();
+    assert_eq!(
+        idx["features"]["closures"],
+        json!({"title": "Closures", "description": null, "requires": "passes", "levels": ["builds", "passes", "fuzzed"]})
+    );
+    assert_eq!(idx["features"]["strings"]["requires"], Value::Null);
+    assert_eq!(strs(&idx["versions"], "commit"), [&f.c[0], &f.c[2], &f.c[3]].map(|c| json!(c)).to_vec());
+    let mut vals: HashMap<(String, String), Vec<Value>> = HashMap::new();
+    for cyc in idx["cycles"].as_array().unwrap() {
+        let ch = chunk(out, &cyc["chunk"]);
+        for (i, m) in idx["metrics"].as_array().unwrap().iter().enumerate() {
+            let k = (m["key"].as_str().unwrap().to_string(), m["metric"].as_str().unwrap().to_string());
+            vals.entry(k).or_default().extend(ch["values"][i].as_array().unwrap().iter().cloned());
+        }
+    }
+    let v = |feat: &str, m: &str| Value::Array(vals[&(format!("clox[target=x86]/{feat}"), m.to_string())].clone());
+    assert_eq!(v("closures", "level"), json!(["passes", "builds", null]));
+    // Acknowledged at PR #5 (c3, the second version): the drop there isn't a regression.
+    assert_eq!(v("closures", "verdict"), json!(["proven", "unproven", "unsupported"]));
+    assert_eq!(
+        idx["ledger"],
+        json!([
+            {"kind": "acknowledged", "subject": "clox[target=x86]", "feature": "closures", "pr": 5, "commit": null,
+             "reason": "claimed too early", "version": 1},
+            {"kind": "acknowledged", "subject": "clox[target=x86]", "feature": "strings", "pr": null, "commit": "f".repeat(40),
+             "reason": null, "version": null}])
+    );
+    assert_eq!(v("classes", "verdict"), json!(["unproven", "proven", null]));
+    // A level off the ladder counts as none; no `requires` lets the state decide.
+    assert_eq!(v("strings", "level"), json!([null, null, null]));
+    assert_eq!(v("strings", "verdict"), json!(["partial", "proven", "proven"]));
+}
+
+#[test]
+fn size() {
+    let out = out_new();
+    let idx = load(out, "size").1.unwrap();
+    let ms: Vec<Value> = idx["metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| json!([m["key"], m["metric"], m["unit"], m["better"]]))
+        .collect();
+    assert_eq!(ms, vec![json!(["cli/x", "bytes", "bytes", "lower"]), json!(["cli/x", "gzip_bytes", "bytes", "lower"])]);
+    assert_eq!(idx["versions"][0]["cycle"], "0.1.0");
+    assert_eq!(idx["versions"][0]["run"], "http://run/s1");
+    assert_eq!(chunk(out, &idx["releases"])["values"], json!([[1000], [400]]));
+    assert_eq!(
+        chunk(out, &idx["versions"][1]["shard"]),
+        json!({"artifacts": {"cli/x": {"bytes": 900, "gzip_bytes": null}}})
+    );
+}
+
+#[test]
+fn compile() {
+    let out = out_new();
+    let idx = load(out, "compile").1.unwrap();
+    let ms: Vec<Value> =
+        idx["metrics"].as_array().unwrap().iter().map(|m| json!([m["key"], m["metric"], m["unit"]])).collect();
+    assert_eq!(ms, ["a", "b", "total"].map(|k| json!([k, "seconds@github-hosted", "s"])).to_vec());
+    let shard = chunk(out, &idx["versions"][0]["shard"]);
+    assert_eq!(shard["total_seconds"], 12.5);
+    assert_eq!(shard["profile"], "release");
+    assert!(shard.get("commit").is_none());
+}
+
+#[test]
+fn coverage() {
+    let out = out_new();
+    let idx = load(out, "cov").1.unwrap();
+    let ms = idx["metrics"].as_array().unwrap();
+    let at = |k: &str, m: &str| ms.iter().position(|x| x["key"] == k && x["metric"] == m).unwrap();
+    assert_eq!(ms[at("total", "lines")]["better"], "higher");
+    assert_eq!(ms[at("total", "lines")]["unit"], "%");
+    let vals = &chunk(out, &idx["releases"])["values"];
+    assert_eq!(vals[at("total", "lines")], json!([80.0]));
+    assert_eq!(vals[at("total", "functions")], json!([33.33]));
+    assert_eq!(vals[at("a", "lines")], json!([null]));
+}
+
+#[test]
+fn better_elsewhere() {
+    let out = out_new();
+    let idx = load(out, "fuzz").1.unwrap();
+    let b = |k: &str, m: &str| {
+        idx["metrics"].as_array().unwrap().iter().find(|x| x["key"] == k && x["metric"] == m).unwrap()["better"].clone()
+    };
+    assert_eq!(b("t1", "executions"), "higher");
+    assert_eq!(b("t1", "corpus"), "higher");
+    assert_eq!(b("t1", "findings"), "lower");
+    assert_eq!(b("proptest/p_ok", "verdict"), Value::Null);
+    let wire = load(out, "wire").1.unwrap();
+    assert!(wire["metrics"].as_array().unwrap().iter().all(|m| m["better"].is_null()));
+}
+
+/// A workflow run as the API gives it: a passing push run of `build`, with `with` over it.
+fn api_run(id: i64, sha: &str, with: Value) -> Value {
+    let (start, end) = ("2026-01-03T10:00:00Z", "2026-01-03T10:05:30Z");
+    let mut r = json!({"id": id, "name": "build", "head_sha": sha, "event": "push", "conclusion": "success",
+                       "run_attempt": 1, "run_started_at": start, "created_at": start,
+                       "updated_at": end, "html_url": format!("https://github.com/o/r/actions/runs/{id}")});
+    for (k, v) in with.as_object().unwrap() {
+        r[k] = v.clone();
+    }
+    r
+}
+
+fn run_ci(out: &str, network: bool, runs: impl Fn() -> Result<Vec<Value>, SourceError> + 'static) -> PathBuf {
+    let f = fixture();
+    let mut o = f.opts(out, NEW_SOURCES, &format!("{out}.toml"));
+    o.network = network;
+    let code = collect::run(&o, Some(Box::new(move |_url: &str, _branch: &str, _token: Option<&str>| runs())));
+    assert_eq!(code, 0);
+    o.out
+}
+
+#[test]
+fn ci() {
+    let c = fixture().c.clone();
+    let late = json!({"conclusion": "failure", "run_attempt": 2, "run_started_at": "2026-01-04T10:00:00Z",
+                       "created_at": "2026-01-04T10:00:00Z", "updated_at": "2026-01-04T10:00:07Z"});
+    let runs = vec![
+        api_run(3, &c[2], late),
+        api_run(2, &c[1], json!({"name": "lint", "event": "schedule", "conclusion": "cancelled"})),
+        api_run(1, &"f".repeat(40), json!({})),
+    ];
+    let out = run_ci("ci1", true, move || Ok(runs.clone()));
+    let (entry, idx) = load(&out, "ci");
+    let idx = idx.unwrap();
+    assert_eq!(entry["status"], "ok");
+    assert_eq!(idx["path"], Value::Null);
+    assert_eq!(idx["branch"], "main");
+    assert_eq!(strs(&idx["versions"], "id"), json!(["run-1", "run-2", "run-3"]).as_array().unwrap().clone());
+    assert_eq!(
+        strs(&idx["versions"], "cycle"),
+        json!(["unreleased", "0.1.0", "unreleased"]).as_array().unwrap().clone()
+    );
+    assert_eq!(idx["versions"][1]["commit"], c[1].as_str());
+    assert_eq!(idx["versions"][2]["run"], "https://github.com/o/r/actions/runs/3");
+    let order: Vec<(String, String)> = idx["metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["key"].as_str().unwrap().into(), m["metric"].as_str().unwrap().into()))
+        .collect();
+    let want: Vec<(String, String)> = ["build", "lint"]
+        .iter()
+        .flat_map(|k| ["attempts", "conclusion", "duration_s"].map(|m| (k.to_string(), m.to_string())))
+        .collect();
+    assert_eq!(order, want);
+    let at = |k: &str, m: &str| order.iter().position(|x| x.0 == k && x.1 == m).unwrap();
+    let cyc = |id: &str| idx["cycles"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap()["chunk"].clone();
+    let ch = chunk(&out, &cyc("unreleased"));
+    assert_eq!(ch["versions"], json!([0, 2]));
+    assert_eq!(ch["values"][at("build", "duration_s")], json!([330, 7]));
+    assert_eq!(ch["values"][at("build", "conclusion")], json!(["pass", "fail"]));
+    assert_eq!(ch["values"][at("build", "attempts")], json!([1, 2]));
+    assert_eq!(ch["values"][at("lint", "duration_s")], json!([null, null]));
+    assert_eq!(chunk(&out, &cyc("0.1.0"))["values"][at("lint", "conclusion")], json!([null]));
+    assert_eq!(idx["metrics"][1]["better"], Value::Null);
+    assert_eq!(idx["metrics"][2]["better"], "lower");
+    let shard = chunk(&out, &idx["versions"][2]["shard"]);
+    assert_eq!(shard["conclusion"], "failure");
+    assert_eq!(shard["workflow"], "build");
+}
+
+#[test]
+fn ci_failure_is_unpublished() {
+    let out =
+        run_ci("ci2", true, || Err(SourceError("GitHub API 403 for o/r (rate limited; set GITHUB_TOKEN)".into())));
+    let (entry, _) = load(&out, "ci");
+    assert_eq!(entry["status"], "unpublished");
+    assert!(entry["reason"].as_str().unwrap().contains("rate limited"));
+}
+
+#[test]
+fn no_network() {
+    let out = run_ci("ci3", false, || panic!("the API was called without the network"));
+    let (entry, _) = load(&out, "ci");
+    assert_eq!(entry["status"], "unpublished");
+    assert!(entry["reason"].as_str().unwrap().contains("--no-network"));
+    assert_eq!(load(&out, "bench").0["status"], "ok");
+}
+
+#[test]
+fn clone_into_cache_and_reuse() {
+    let f = fixture();
+    let cache = f.root.join("cache");
+    let p = f.sources("", "c.toml");
+    let co = f.root.join("co");
+    let args = ["--sources", p.to_str().unwrap(), "--out", co.to_str().unwrap(), "--cache", cache.to_str().unwrap()];
+    assert_eq!(f.cli(&args).status.code(), Some(0));
+    let idx = load(&f.root.join("co"), "bench").1.unwrap();
+    assert_eq!(strs(&idx["versions"], "label")[..2], [json!("0.1.0-dev.1"), json!("0.1.0-dev.2")]);
+    assert!(cache.join("r").exists());
+    assert_eq!(f.cli(&args).status.code(), Some(0)); // reuse
+}
+
+#[test]
+fn local_checkout_is_not_written() {
+    let f = fixture();
+    let refs = || {
+        String::from_utf8(Command::new("git").arg("-C").arg(&f.clone).arg("for-each-ref").output().unwrap().stdout)
+            .unwrap()
+    };
+    let (before, head) = (refs(), std::fs::read(f.clone.join(".git/HEAD")).unwrap());
+    let p = f.sources("", "ro.toml");
+    let o =
+        f.cli(&["--sources", p.to_str().unwrap(), "--out", f.root.join("ro").to_str().unwrap(), "--local", &f.local()]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(before, refs());
+    assert_eq!(head, std::fs::read(f.clone.join(".git/HEAD")).unwrap());
+}
+
+fn config(doc: &str) -> Result<collect::config::Config, collect::ConfigError> {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("s.toml");
+    std::fs::write(&p, doc).unwrap();
+    collect::config::load_config(&p)
+}
+
+#[test]
+fn bad_config_exits_2() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("s.toml");
+    std::fs::write(
+        &p,
+        "[[source]]\nid = \"Bad Id\"\nkind = \"bench\"\ntitle = \"t\"\nrepo = \"x\"\nbranch = \"b\"\npath = \"p\"\n",
+    )
+    .unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_langsframew"))
+        .args(["collect", "--sources", p.to_str().unwrap(), "--out", d.path().join("o").to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(2));
+}
+
+#[test]
+fn project_defaults() {
+    let c = config("").unwrap();
+    assert_eq!(c.project, json!({"title": "Observatory", "baseline": null}));
+    assert_eq!(c.matrices, json!([]));
+}
+
+#[test]
+fn bad_project_and_matrix() {
+    let repo = format!("[[repo]]\nname = \"r\"\nurl = \"u\"\ndefault_branch = \"main\"\ntag = '{TAG}'\n");
+    let wire = "[[source]]\nid = \"w\"\nkind = \"conformance\"\nmatrix = \"wire\"\ntitle = \"t\"\nrepo = \"r\"\nbranch = \"b\"\npath = \"p\"\n";
+    for doc in [
+        format!("{repo}{wire}"),                                              // undeclared matrix
+        "[[matrix]]\nid = \"Wire\"\n".to_string(),                            // bad id
+        "[[matrix]]\nid = \"wire\"\n[[matrix]]\nid = \"wire\"\n".to_string(), // duplicate
+        "[project]\ntitle = \"\"\n".to_string(),
+        format!("[project]\nbaseline = {{ source = \"w\" }}\n[[matrix]]\nid = \"wire\"\n{repo}{wire}"), // not bench
+    ] {
+        assert!(config(&doc).is_err(), "{doc}");
+    }
+}
