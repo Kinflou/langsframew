@@ -1,8 +1,24 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "github>ComlineProject/.github:renovate-config"
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "docker:pinDigests"
   ],
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "timezone": "UTC",
+  "prConcurrentLimit": 5,
+  "labels": [
+    "chore"
+  ],
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": [
+      "security"
+    ]
+  },
   "customManagers": [
     {
       "description": [
@@ -18,6 +34,27 @@
       "depNameTemplate": "taiki-e/cargo-llvm-cov",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>.+)$"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": [
+        "All GitHub Actions updates in one pull request"
+      ],
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": [
+        "npm dependencies: one weekly pull request, the lockfile only"
+      ],
+      "matchManagers": [
+        "npm"
+      ],
+      "groupName": "npm dependencies",
+      "rangeStrategy": "update-lockfile"
     }
   ]
 }

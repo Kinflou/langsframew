@@ -102,7 +102,7 @@ with its inputs in its `action.yml`:
     output: reports/rust.size.json
     toolchain: ${{ steps.rust.outputs.cachekey }}   # optional
     artifacts: |
-      ffi/cdylib/x86_64-linux-release=target/release/libcomline_ffi.so
+      ffi/cdylib/x86_64-linux-release=target/release/libexample_ffi.so
       ffi/wasm32-release=target/wasm32-unknown-unknown/release/*.wasm
 - uses: Kinflou/langsframew/.github/actions/report-rust-coverage@v0.1.0
   with:
@@ -142,12 +142,12 @@ already. `ci` sources need no producer: the collector reads the GitHub API.
 
 ## Running locally
 
-The `sources.toml` here is Comline's, until it moves to Comline's own config
-repository.
+The `sources.toml` here observes langsframew itself (its CI runs); point
+`--sources` at any other config, and `--local name=path` at checkouts you
+already have.
 
 ```sh
-python3 collector/collect.py --sources sources.toml --out site/static/data \
-    --local runtime=../runtime --local generation=../generation
+python3 collector/collect.py --sources sources.toml --out site/static/data
 cd site && npm ci && npm run dev
 ```
 

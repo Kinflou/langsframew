@@ -8,7 +8,7 @@ request, and bump `format` when the shape changes.
 
 ```toml
 [project]
-title = "Comline Observatory"                   # the site's name; default "Observatory"
+title = "Example Observatory"                   # the site's name; default "Observatory"
 # The bench source the ratio page compares against, and what to call it
 # (default: the source's title). Optional.
 baseline = { source = "runtime-bench", name = "Rust" }
@@ -22,7 +22,7 @@ catalog = { repo = "specification", path = "features.json" }
 
 [[repo]]
 name = "runtime"                                # used in source ids and links
-url = "https://github.com/ComlineProject/runtime"
+url = "https://github.com/example/runtime"
 default_branch = "main"
 # A release tag: the named group `version` is the release's version.
 tag = '^v(?P<version>\d+\.\d+\.\d+(?:[-+].*)?)$'
@@ -97,7 +97,7 @@ byte-identical output and the same names. Paths inside files are relative to
   "format": 1,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
-  "project": { "title": "Comline Observatory",
+  "project": { "title": "Example Observatory",
                "baseline": { "source": "runtime-bench", "name": "Rust" } },
   "matrices": [ { "id": "wire", "description": "Wire features × runtimes." } ],
   "sources": [
@@ -105,7 +105,7 @@ byte-identical output and the same names. Paths inside files are relative to
       "repo": "runtime", "matrix": null,
       "status": "ok", "index": "sources/runtime-bench/index.3f2a….json" },
     { "id": "wire-typescript", "kind": "conformance", "title": "TypeScript runtime",
-      "repo": "comline-typescript", "matrix": "wire",
+      "repo": "typescript-runtime", "matrix": "wire",
       "status": "unpublished", "reason": "path not found on branch main" }
   ]
 }
@@ -152,7 +152,7 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
 ```json
 {
   "id": "runtime-bench", "kind": "bench", "title": "Rust runtime",
-  "repo": "runtime", "repo_url": "https://github.com/ComlineProject/runtime",
+  "repo": "runtime", "repo_url": "https://github.com/example/runtime",
   "branch": "reports", "path": "rust.bench.json", "matrix": null,
   "versions": [ { "id": "…", "commit": "…", "date": "…", "cycle": "unreleased",
                   "label": "unreleased-dev.1", "release": null,
@@ -161,9 +161,9 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
   "cycles": [ { "id": "0.1.0", "tag": "v0.1.0", "date": "…", "chunk": "sources/…/cycle-0.1.0.<hash>.json" },
               { "id": "unreleased", "tag": null, "date": null, "chunk": "…" } ],
   "releases": "sources/runtime-bench/releases.<hash>.json",
-  "metrics": [ { "key": "comline2/answer", "metric": "instructions",
+  "metrics": [ { "key": "rpc/answer", "metric": "instructions",
                  "unit": "instructions", "type": "number",
-                 "group": "comline2", "param": null, "better": "lower" } ],
+                 "group": "rpc", "param": null, "better": "lower" } ],
   "features": null,
   "ledger": [ { "kind": "accepted", "pr": 76, "bench": "framing/decode/jsonrpc@1/16",
                 "max_percent": 1.1, "renamed_to": null, "reason": "…", "version": 12 } ]
@@ -305,7 +305,7 @@ Input, any of three shapes:
   `clox[target=x86_64-unknown-linux-gnu]` (just `clox` without axes). Neither
   may contain `/`. `commit`, `run` and `toolchain` are the version's, as for
   the other kinds; the next two shapes have none.
-- a code generator's `features.json` (comline-rust and comline-typescript each publish their own, with the
+- a code generator's `features.json` (each generator can publish its own, with the
   same `features` list and only their own entry in `generators`):
   `{ features: [{id,title,description}], generators: [{ name, support: { "<feature>": { state, proven_by, note, since, tracking, failing? } } }] }`;
 - a runtime report: `{ runtime, support: { "<feature>": { state, proven_by, note?, tracking?, failing? } } }`.
