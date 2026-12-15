@@ -14,6 +14,7 @@ permissions:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
@@ -47,8 +48,13 @@ jobs:
           path: langsframew-*.tar.gz
           if-no-files-found: error
 
+  # Attaches whatever built: hosted macOS runners are often never acquired
+  # (https://github.com/orgs/community/discussions/211885), and the actions
+  # build from source where there is no binary. Re-running the failed jobs
+  # attaches the rest. The Linux binaries are required.
   release:
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -67,6 +73,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            test -f "langsframew-${GITHUB_REF_NAME#v}-$t.tar.gz"
+          done
           for f in *.tar.gz; do sha256sum "$f" >"$f.sha256"; done
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
