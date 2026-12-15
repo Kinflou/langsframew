@@ -1,0 +1,238 @@
+# Design
+
+Status: **draft**
+
+langsframew shows what a language and its implementations can **prove**,
+version by version: which features each implementation supports, how strong
+the evidence is, and how performance, size and health move over time. It
+began as the [Comline Observatory](https://comlineproject.github.io/observatory/)
+and is being made usable by anyone who builds a language.
+
+
+## Scope
+
+- **It observes; it doesn't run.** Tests, conformance vectors and fuzzers run
+  in each implementation's own CI, with whatever tools are native to it
+  (`cargo test`, cargo-fuzz, vitest…). They emit reports; langsframew reads
+  them. Running every ecosystem's harness would mean rebuilding them all,
+  worse.
+- **It publishes verdicts; it doesn't gate.** A claim is proven or not, and
+  the site says so with its history. Whether a red result blocks a pull
+  request or a release stays each repository's decision, in its own CI.
+- **The language owns its catalog.** Which features exist, and how strong the
+  evidence for each must be, lives in the language's repository (for Comline,
+  its specification). langsframew reads it.
+
+Prior art in the same shape: [test262](https://github.com/tc39/test262) with
+[test262.fyi](https://test262.fyi) (JavaScript features × engines over time),
+and [web-platform-tests](https://github.com/web-platform-tests/wpt) with
+[wpt.fyi](https://wpt.fyi). Both are shared, declared tests with many
+implementations and published results; neither runs the engines' CI.
+
+
+## Model
+
+### A language is a graph
+
+langsframew doesn't ask what kind of language it's looking at (compiled,
+interpreted, a DSL, self-hosted). It sees **artifacts** joined by **edges**,
+and claims are made about artifacts:
+
+```
+Comline:      spec ─▶ compiler (Rust) ─▶ generators ─▶ generated code {Rust, TS}
+                                                        │ links with
+                                                   runtimes {Rust, TS} ─▶ targets {x86_64, thumbv6m, wasm32…}
+
+Lox:          source ─▶ {jlox (Java, tree-walking), clox (C, bytecode)} ─▶ platforms
+
+Self-hosted:  source ─▶ stage0 (foreign) ─▶ stage1 ─▶ stage2 ─▶ stage3
+```
+
+What differs between languages is the graph's shape, and therefore which
+claims are worth making: a DSL's generators fan out into a product of
+languages and targets; a self-hosted compiler has a cycle and a claim of its
+own (stage2 and stage3 are byte-identical).
+
+The graph is a way of thinking about which claims to make, not a file
+langsframew reads. It becomes data only if the site needs to draw it (see
+Open questions).
+
+### Catalog
+
+Owned by the language, at a path its config names:
+
+```toml
+[catalog]
+language = "lox"
+
+[[ladder]]
+id = "behaviour"
+levels = ["builds", "passes", "fuzzed"]          # weakest first
+
+[[ladder]]
+id = "target"
+levels = ["builds", "links", "runs"]
+
+[[feature]]
+id = "closures/upvalue-capture"                  # [a-z0-9-/]+, stable
+title = "Closures capture upvalues"
+description = "A closure keeps a variable alive after its scope ends."
+ladder = "behaviour"
+requires = "passes"                              # the level that proves it
+```
+
+- **A ladder** is a kind of evidence, ordered by strength. The `target`
+  ladder is the one in Comline's
+  [target tiers](https://github.com/ComlineProject/docs/pull/229) proposal.
+- **`requires`** is the level at which a claim about the feature counts as
+  proven. It belongs to the language, not to an implementation.
+- Comline's `features.json` files (the specification's, and each
+  generator's) are catalogs in an earlier form; the collector keeps reading
+  them.
+
+### Claims, evidence and verdicts
+
+An implementation's CI publishes a report per run:
+
+```json
+{
+  "format": 1, "commit": "…", "run": "…", "toolchain": "…",
+  "subject": "clox",
+  "axes": { "target": "x86_64-unknown-linux-gnu" },
+  "claims": {
+    "closures/upvalue-capture": {
+      "state": "supported",
+      "level": "passes",
+      "proven_by": ["test/closures/*.lox"],
+      "failing": []
+    }
+  }
+}
+```
+
+- **`state`** is what the implementation **says**: `supported`, `partial`,
+  `ignored`, `unsupported` (today's conformance values).
+- **`level`** is what its evidence **reached** on the feature's ladder, or
+  `null` for none.
+- **`axes`** place the claim beyond the subject: a target, a feature set, a
+  host version. A claim is the subject, the feature and the axes together:
+  `thumbv6m-none-eabi` with no features builds, with `alloc` it doesn't.
+
+The collector derives a **verdict** per claim per version:
+
+| Verdict | When |
+|---|---|
+| `proven` | `state` is `supported` and `level` ≥ `requires` |
+| `unproven` | `state` is `supported` and `level` < `requires` (claimed, not shown) |
+| `regressed` | was `proven` at an earlier version of the same subject and axes, isn't now |
+| `unsupported` | `state` is `unsupported` or `ignored` |
+| `null` | no report mentions it |
+
+`partial` is never `proven`. Verdicts are computed, never reported, so a
+change to `requires` regrades the whole history on the next run.
+
+### Matrices
+
+Today a conformance source names one of two hard-coded matrices (`wire`,
+`codegen`). They become declared, with named axes:
+
+```toml
+[[matrix]]
+id = "wire"
+title = "Wire features × runtimes"
+catalog = { repo = "specification", path = "features.json" }
+rows = "feature"
+columns = "subject"
+
+[[matrix]]
+id = "targets"
+title = "Runtime feature sets × targets"
+catalog = { repo = "runtime", path = "targets.toml" }
+rows = "feature"
+columns = "axes.target"
+```
+
+A cell shows the verdict, with its evidence level and history on hover. A
+source joins a matrix by naming it, as now.
+
+### Telemetry
+
+The existing kinds stay as they are: `bench`, `fuzz`, `size`, `compile`,
+`coverage`, `ci`. They aren't language-specific, and versions, release cycles
+and comparisons work for them the same way. A fuzz campaign or a
+conformance run can also be evidence for a claim, by reporting the `level`
+it reached.
+
+
+## Configuration
+
+`sources.toml` becomes the project's config. On top of today's `[[repo]]` and
+`[[source]]`:
+
+```toml
+[project]
+title = "Comline Observatory"                   # the site's name
+baseline = "rust"                               # what "ratio to" compares against, or omitted
+
+[[matrix]]
+…                                               # as above
+```
+
+Nothing in the collector or the site names Comline after this.
+
+
+## Distribution
+
+Through GitHub Actions, as today:
+
+- **`publish-report`** commits a report to the producer's `reports` branch.
+- **`report-*`** measure things that are measured the same way everywhere
+  (`report-size`, `report-fuzz`, `report-rust-compile`,
+  `report-rust-coverage`). Adapters for other ecosystems are added the same
+  way.
+- **`build-site`** (new) takes a config file and writes the static site, so a
+  consumer needs only a config repository and a Pages workflow.
+
+The collector stays Python standard library and the site static, so
+`build-site` needs nothing but Python, Node and `git`.
+
+
+## Consumers
+
+- **Comline**: `ComlineProject/observatory` keeps its `sources.toml`, its
+  title and its Pages deploy, and builds with `build-site`. Its
+  `publish-report` and `report-*` actions become shims that forward to
+  langsframew's, so no producer repository changes at the same time.
+- **Lox** (a test consumer): the
+  [Crafting Interpreters](https://github.com/munificent/craftinginterpreters)
+  test suite's directories become catalog features, `jlox` and `clox` the
+  subjects, and a small runner turns the suite's `// expect:` results into a
+  claims report. Lox's graph is unlike Comline's (an interpreter, no code
+  generation, two implementations), which is the point: it checks that the
+  model isn't Comline's in disguise.
+
+
+## Migration
+
+1. **Generic in place:** `[project]` config for the title and baseline;
+   declared matrices replacing `MATRICES`; Comline's captions moved into its
+   config. Comline's site is unchanged after this step.
+2. **Catalogs and claims:** the catalog format, the claims report, verdicts;
+   data contract `format` 2. The old conformance shapes are still read.
+3. **`build-site`**, and a `v1` tag.
+4. **Comline switches over:** `ComlineProject/observatory` builds with
+   `build-site`; its actions become shims.
+5. **Lox:** a config and a runner, published as an example.
+
+
+## Open questions
+
+- **Where Lox's config and runner live:** an `examples/` directory here, or a
+  repository of their own.
+- **Whether the graph becomes data:** a `[[artifact]]` / `[[edge]]` section
+  the site draws, or documentation only.
+- **Ladders shared between languages:** whether common ones (`target`,
+  `behaviour`) ship with langsframew, or every catalog declares its own.
+- **Forges other than GitHub:** `ci` reads the GitHub API, and the actions
+  are GitHub Actions. The collector itself only needs `git`.
+- **The name.**
