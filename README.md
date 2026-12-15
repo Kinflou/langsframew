@@ -22,8 +22,9 @@ repository's own CI, and blocking a pull request stays that CI's decision.
   version. Conformance results are claims reports: what each implementation
   says it supports, and how far its evidence got on the feature's ladder
   (DATA.md "conformance", "Catalogs", "Verdicts").
-- **`collector/`** (Python standard library) walks those histories and writes
-  the dataset; **`site/`** (SvelteKit, static) renders it.
+- **`langsframew collect`** ([`crates/langsframew/`](crates/langsframew/README.md))
+  walks those histories and writes the dataset; **`site/`** (SvelteKit,
+  static) renders it.
 
 
 ## Documentation
@@ -35,10 +36,8 @@ site, producing reports, versions), the [data contract](DATA.md), and the
 
 ## Development
 
-- [`collector/`](collector/README.md): running the collector, and its tests.
-- [`crates/langsframew/`](crates/langsframew/README.md): the same collector
-  and the actions' producers as one Rust binary, which replaces the Python
-  ([#15](https://github.com/Kinflou/langsframew/issues/15)).
+- [`crates/langsframew/`](crates/langsframew/README.md): the collector and
+  the actions' report producers, as one binary; running it, and its tests.
 - [`site/`](site/README.md): running the site, and its budget tests.
 - The actions are in [`.github/actions/`](.github/actions/), each with its
   inputs in its `action.yml`.

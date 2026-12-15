@@ -8,7 +8,7 @@ description: >
 # `fetch-depth: 0` (the skip check walks history). Call it only from the
 # default branch (`main` or `master`), a schedule or a manual run, never from
 # a pull request; pass `dry-run: true`
-# elsewhere to see the commit without pushing. Details: publish-report.py.
+# elsewhere to see the commit without pushing.
 
 inputs:
   reports:
@@ -28,6 +28,8 @@ runs:
   using: composite
   steps:
     - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../install.sh"
+    - shell: bash
       env:
         REPORTS: ${{ inputs.reports }}
         BRANCH: ${{ inputs.branch }}
@@ -38,4 +40,4 @@ runs:
         [ -n "$README" ] && args+=(--readme "$README")
         [ "$DRY_RUN" = true ] && args+=(--dry-run)
         # shellcheck disable=SC2086 # reports are space-separated on purpose
-        python3 "$GITHUB_ACTION_PATH/publish-report.py" "${args[@]}" $REPORTS
+        langsframew publish "${args[@]}" $REPORTS

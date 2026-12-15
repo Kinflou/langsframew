@@ -8,7 +8,7 @@ SvelteKit site. Its configuration is in [`vite.config.ts`](vite.config.ts)
 ## Development
 
 Install the dependencies, with a dataset in `static/data/` (see the
-[collector](../collector/README.md)):
+[collector](../crates/langsframew/README.md)):
 
 ```sh
 npm ci
@@ -32,7 +32,7 @@ Performance budgets (first paint, initial data, switching versions) on a
 synthetic dataset ten times today's size:
 
 ```sh
-python3 ../collector/synthetic.py --scale 10 --out static/data
+cargo run --release -- synthetic --scale 10 --out static/data
 npm run build
 npx playwright install chromium
 npm run test:budget

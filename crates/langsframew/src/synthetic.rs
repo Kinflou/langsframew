@@ -134,6 +134,11 @@ impl Emitter<'_> {
     }
 }
 
+/// A run-to-run spread like the real TypeScript report's, to 6 decimals.
+fn spread(rng: &mut Rng) -> f64 {
+    (rng.uniform(0.0, 4e-6) * 1e6).round() / 1e6
+}
+
 /// Moves `v` by -2% to +2.5% a tenth of the time, as instruction counts move in steps.
 fn drift(rng: &mut Rng, v: i64) -> i64 {
     if rng.chance(0.1) { 10.max((v as f64 * rng.uniform(0.98, 1.025)) as i64) } else { v }
@@ -180,8 +185,8 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
             let opt_v = 10.max((*v as f64 * *opt) as i64);
             benches.insert(
                 name.clone(),
-                json!({"instructions": {"value": *v, "spread": rng.uniform(0.0, 4e-6)},
-                       "instructions-opt": {"value": opt_v, "spread": rng.uniform(0.0, 4e-6)}}),
+                json!({"instructions": {"value": *v, "spread": spread(rng)},
+                       "instructions-opt": {"value": opt_v, "spread": spread(rng)}}),
             );
         }
         json!({"commit": commit, "toolchain": "node (synthetic)", "benches": benches})

@@ -22,6 +22,8 @@ runs:
     - shell: bash
       run: rustup component add llvm-tools-preview
     - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../install.sh"
+    - shell: bash
       env:
         OUTPUT: ${{ inputs.output }}
         ARGS: ${{ inputs.args }}
@@ -29,5 +31,5 @@ runs:
         tmp="$(mktemp)"
         # shellcheck disable=SC2086 # args are space-separated on purpose
         cargo llvm-cov $ARGS --json --summary-only --output-path "$tmp"
-        python3 "$GITHUB_ACTION_PATH/report-coverage.py" --input "$tmp" --output "$OUTPUT" \
+        langsframew report rust-coverage --input "$tmp" --output "$OUTPUT" \
           --tool "$(cargo llvm-cov --version)" --toolchain "$(rustc --version)"
