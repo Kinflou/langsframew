@@ -240,7 +240,7 @@ The collector stays Python standard library and the site static, so
 2. **Catalogs and claims:** the catalog format, the claims report, verdicts.
    The old conformance shapes are still read, and the data contract only
    gains fields, so it stays `format` 1.
-3. **`build-site`**, and a `v1` tag.
+3. **`build-site`**, and a first release, `v0.1.0`.
 4. **Comline switches over:** `ComlineProject/observatory` builds with
    `build-site`; its actions become shims.
 5. **Lox:** a config and a runner, published as an example.
