@@ -5,52 +5,61 @@ it. Nothing else is shared between them. Change both sides in one pull
 request, and bump `format` when the shape changes.
 
 
-## Inputs: `sources.toml`
+## Inputs: `sources.yaml`
 
-```toml
-[project]
-title = "Example Observatory"                   # the site's name; default "Observatory"
-# The bench source the ratio page compares against, and what to call it
-# (default: the source's title). Optional.
-baseline = { source = "runtime-bench", name = "Rust" }
+```yaml
+project:
+  title: Example Observatory                    # the site's name; default "Observatory"
+  # The bench source the ratio page compares against, and what to call it
+  # (default: the source's title). Optional.
+  baseline: { source: runtime-bench, name: Rust }
 
-[[matrix]]
-id = "wire"                                     # [a-z0-9-]+, unique; conformance sources name it
-description = "Wire features × runtimes."       # shown under the matrix's heading; optional
-# The matrix's catalog (see "Catalogs"), read at the default branch's tip, for
-# every source on it that names no `features` of its own. Optional.
-catalog = { repo = "specification", path = "features.json" }
+matrix:
+  - id: wire                                    # [a-z0-9-]+, unique; conformance sources name it
+    description: Wire features × runtimes.      # shown under the matrix's heading; optional
+    # The matrix's catalog (see "Catalogs"), read at the default branch's tip, for
+    # every source on it that names no `features` of its own. Optional.
+    catalog: { repo: specification, path: features.json }
 
-[[repo]]
-name = "runtime"                                # used in source ids and links
-url = "https://github.com/example/runtime"
-default_branch = "main"
-# A release tag: the named group `version` is the release's version.
-tag = '^v(?P<version>\d+\.\d+\.\d+(?:[-+].*)?)$'
+repo:
+  - name: runtime                               # used in source ids and links
+    url: https://github.com/example/runtime
+    default_branch: main
+    # A release tag: the named group `version` is the release's version.
+    tag: '^v(?P<version>\d+\.\d+\.\d+(?:[-+].*)?)$'
+  - name: specification                         # holds the catalog
+    url: https://github.com/example/specification
+    default_branch: main
+    tag: '^v(?P<version>\d+\.\d+\.\d+)$'
 
-[[source]]
-id = "runtime-bench"                            # [a-z0-9-]+, unique
-kind = "bench"                                  # bench | fuzz | conformance | size | compile | coverage | ci
-title = "Rust runtime"
-repo = "runtime"
-branch = "reports"
-path = "rust.bench.json"
-# bench and conformance, optional: the ledger, read from the repo's default
-# branch (its tip): accepted regressions (bench) or acknowledged ones
-# (conformance); see "Ledgers"
-ledger = "runtime/core/benches/accepted-regressions.toml"
+source:
+  - id: runtime-bench                           # [a-z0-9-]+, unique
+    kind: bench                                 # bench | fuzz | conformance | size | compile | coverage | ci
+    title: Rust runtime
+    repo: runtime
+    branch: reports
+    path: rust.bench.json
+    # bench and conformance, optional: the ledger, read from the repo's default
+    # branch (its tip): accepted regressions (bench) or acknowledged ones
+    # (conformance); see "Ledgers"
+    ledger: runtime/core/benches/accepted-regressions.yaml
 
-[[source]]
-id = "wire-rust"
-kind = "conformance"
-matrix = "wire"                                 # conformance only: a declared [[matrix]]
-title = "Rust runtime"
-repo = "runtime"
-branch = "main"
-path = "runtime/conformance/reports/rust.json"
-# conformance only: this source's catalog (the default branch's tip), over the matrix's
-features = { repo = "specification", path = "features.json" }
+  - id: wire-rust
+    kind: conformance
+    matrix: wire                                # conformance only: a declared matrix
+    title: Rust runtime
+    repo: runtime
+    branch: main
+    path: runtime/conformance/reports/rust.json
+    # conformance only: this source's catalog (the default branch's tip), over the matrix's
+    features: { repo: specification, path: features.json }
 ```
+
+**TOML.** The sources file, ledgers and catalogs are YAML, or TOML when the
+file name ends `.toml`, with the same keys: `[project]` for `project:`,
+`[[source]]` entries for the `source:` list. `--sources` defaults to
+`sources.yaml`, else `sources.toml`. YAML keys are strings, values untagged
+and finite; a key twice is an error, and `<<` merges apply.
 
 A source's **branch** is walked first-parent, oldest first; each commit that
 changed `path` is one **version**.
@@ -115,14 +124,14 @@ byte-identical output and the same names. Paths inside files are relative to
 }
 ```
 
-`project` and `matrices` are `[project]` and `[[matrix]]` as configured, with
+`project` and `matrices` are `project` and `matrix` as configured, with
 the defaults filled in (`baseline` is `null` when not set, as is a missing
 `description`). The site reads them at build time, and falls back to the
 defaults for a manifest that doesn't have them.
 
 A source that fails for any reason (unreachable, no versions, a report that
 doesn't parse) is `"unpublished"` with a `reason`; the run still succeeds. The
-collector exits non-zero only on a bad `sources.toml` or `--strict`.
+collector exits non-zero only on a bad sources file or `--strict`.
 
 `summary` is the path of the summary file (below); the site reads it, and
 only it, for the overview and the `/<kind>/` index pages.
@@ -202,7 +211,7 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
   when it has none. `null` for other kinds.
 
 - `ledger` (bench and conformance): the source's ledger entries, `null` when
-  `sources.toml` names none (see "Ledgers").
+  the sources file names none (see "Ledgers").
 
 
 ### Chunks: `cycle-<cycle>.<hash>.json` and `releases.<hash>.json`
@@ -257,11 +266,11 @@ Input (format 1, today's `rust.bench.json`):
 
 #### Ledgers
 
-A bench repo's `accepted-regressions.toml` records the instruction-count
-growths over 1% that its CI gate let through: `[[accepted]]` entries
-(`pr`, `bench`, `max_percent`, `reason`) and `[[removed]]` ones (`pr`,
+A bench repo's `accepted-regressions.yaml` records the instruction-count
+growths over 1% that its CI gate let through: `accepted` entries
+(`pr`, `bench`, `max_percent`, `reason`) and `removed` ones (`pr`,
 `bench`, `renamed_to`?, `reason`). The collector reads the file at the tip of
-the repo's `default_branch` and writes one `ledger` entry per table, accepted
+the repo's `default_branch` and writes a `ledger` entry for each, accepted
 first, in file order:
 `{ "kind": "accepted" | "removed", "pr", "bench", "max_percent", "renamed_to", "reason", "version" }`
 (`max_percent` is `null` on removals, `renamed_to` on acceptances; a missing
@@ -275,7 +284,7 @@ or ends `(#<pr>)`. A ledger file that is missing or doesn't parse gives `[]`
 and a warning; the source is still published.
 
 A conformance source's ledger acknowledges regressions instead:
-`[[acknowledged]]` entries (`subject`, the column as in "conformance";
+`acknowledged` entries (`subject`, the column as in "conformance";
 `feature`; one of `pr` or `commit`; `reason`?), written as
 `{ "kind": "acknowledged", "subject", "feature", "pr", "commit", "reason", "version" }`
 (the anchor not given is `null`). `version` is found as above, from the pull
@@ -358,7 +367,7 @@ Input, any of three shapes:
     isn't on the feature's ladder is `null`.
   - `metric` = `"verdict"`: computed by the collector, see "Verdicts".
 
-- `index.features`: the source's catalog: `features` in `sources.toml`, else
+- `index.features`: the source's catalog: `features` in the sources file, else
   its matrix's `catalog`, else the newest version's own `features` list (a
   generator file has one).
 
@@ -369,22 +378,22 @@ Input, any of three shapes:
 #### Catalogs
 
 A catalog lists a language's features and how strong the evidence for each
-must be. It lives in the language's repository; `sources.toml` points at it.
+must be. It lives in the language's repository; the sources file points at it.
 Two formats, by extension:
 
-- `.toml`, the general one:
+- `.yaml` (or `.toml`), the general one:
 
-  ```toml
-  [[ladder]]
-  id = "behaviour"
-  levels = ["builds", "passes", "fuzzed"]        # weakest first, distinct
+  ```yaml
+  ladder:
+    - id: behaviour
+      levels: [builds, passes, fuzzed]          # weakest first, distinct
 
-  [[feature]]
-  id = "closures/upvalue-capture"                # unique
-  title = "Closures capture upvalues"            # default: the id
-  description = "…"                              # optional
-  ladder = "behaviour"                           # optional
-  requires = "passes"                            # optional: a level of its ladder
+  feature:
+    - id: closures/upvalue-capture              # unique
+      title: Closures capture upvalues          # default: the id
+      description: "…"                          # optional
+      ladder: behaviour                         # optional
+      requires: passes                          # optional: a level of its ladder
   ```
 
 - `.json`: `{ "features": [{ id, title, description }] }`, with no ladders
@@ -404,7 +413,7 @@ Per claim (a column and a feature) per version, in version order:
 | `"regressed"` | any of the above but `proven`, when an earlier version of the same source had it `proven` |
 | `null` | `state` is `null` |
 
-An `[[acknowledged]]` entry in the source's ledger (see "Ledgers") forgets,
+An `acknowledged` entry in the source's ledger (see "Ledgers") forgets,
 from its version on, that its claim was ever proven: a drop at that version is
 its state, not `regressed`. A later drop, after the claim is proven again, is
 a regression again.
@@ -519,7 +528,7 @@ lower-is-better like the rest.)
 ## Running
 
 ```
-langsframew collect --sources sources.toml --out site/static/data \
+langsframew collect [--sources sources.yaml] --out site/static/data \
     [--cache .cache/repos] [--local runtime=/path/to/runtime ...] [--strict] [--no-network]
 ```
 
@@ -537,7 +546,7 @@ langsframew collect --sources sources.toml --out site/static/data \
   ancestry only, so a repo without a matching tag has every run `unreleased`.
   An API failure (rate limit, network) unpublishes that source with the reason.
 
-- Exit status: `0` on success, `2` on a bad `sources.toml` (or bad
+- Exit status: `0` on success, `2` on a bad sources file (or bad
   arguments), `1` with `--strict` when any source is unpublished. If a
   `--local` or cache repository can't be read the sources using it are
   unpublished.

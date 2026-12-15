@@ -10,7 +10,7 @@ supported.
 What langsframew runs:
 
 - **The collector** reads the git histories and report files that a
-  `sources.toml` names, and the GitHub API for `ci` sources. It runs in the
+  sources file names, and the GitHub API for `ci` sources. It runs in the
   consumer's CI with that job's token.
 - **The actions** run in the calling job. `publish-report` needs
   `contents: write` and must not run on pull requests from forks (see its

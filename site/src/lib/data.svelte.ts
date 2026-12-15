@@ -27,13 +27,13 @@ export interface ManifestSource {
 	index?: string;
 	reason?: string;
 }
-/** `[project]` in sources.toml (DATA.md). */
+/** `project` in the sources file (DATA.md). */
 export interface Project {
 	title: string;
 	/** The bench source the ratio page compares against. */
 	baseline: { source: string; name: string } | null;
 }
-/** A declared `[[matrix]]`. */
+/** A declared `matrix`. */
 export interface MatrixInfo {
 	id: string;
 	description: string | null;

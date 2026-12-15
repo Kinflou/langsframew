@@ -53,6 +53,11 @@ fn claims(c: &str, subj: Value) -> String {
     .to_string()
 }
 
+/// A TOML document as YAML.
+fn to_yaml(toml: &str) -> String {
+    serde_norway::to_string(&toml.parse::<toml::Table>().unwrap()).unwrap()
+}
+
 const CATALOG: &str = r#"
 [[ladder]]
 id = "behaviour"
@@ -164,7 +169,14 @@ fn fixture() -> &'static Fixture {
         );
         commit(
             &w,
-            &[("ledger.toml", LEDGER.into()), ("catalog.toml", CATALOG.into()), ("claims-ledger.toml", claims_ledger)],
+            &[
+                ("ledger.yaml", to_yaml(LEDGER)),
+                ("catalog.yaml", to_yaml(CATALOG)),
+                ("claims-ledger.yaml", to_yaml(&claims_ledger)),
+                ("ledger.toml", LEDGER.into()),
+                ("catalog.toml", CATALOG.into()),
+                ("claims-ledger.toml", claims_ledger),
+            ],
             "Merge pull request #6 from x/ledger",
             "2026-01-06T13:00:00+00:00",
         );
@@ -906,6 +918,57 @@ fn bad_config_exits_2() {
         .output()
         .unwrap();
     assert_eq!(o.status.code(), Some(2));
+}
+
+/// Every file under `dir`, by relative path, the manifest without `generated`.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files: Vec<_> = glob::glob(&format!("{}/**/*", dir.display()))
+        .unwrap()
+        .map(Result::unwrap)
+        .filter(|p| p.is_file())
+        .map(|p| (p.strip_prefix(dir).unwrap().to_path_buf(), std::fs::read(&p).unwrap()))
+        .collect();
+    for (rel, bytes) in &mut files {
+        if rel == Path::new("manifest.json") {
+            let mut m: Value = serde_json::from_slice(bytes).unwrap();
+            m["generated"] = Value::Null;
+            *bytes = m.to_string().into_bytes();
+        }
+    }
+    files.sort();
+    files
+}
+
+#[test]
+fn yaml_sources_ledgers_and_catalogs_match_toml() {
+    let f = fixture();
+    let toml = std::fs::read_to_string(f.sources("", "y.toml")).unwrap();
+    let p = f.root.join("y.yaml");
+    std::fs::write(&p, to_yaml(&toml.replace(".toml\"", ".yaml\""))).unwrap();
+    let o = f.cli(&[
+        "--sources",
+        p.to_str().unwrap(),
+        "--out",
+        f.root.join("o-yaml").to_str().unwrap(),
+        "--local",
+        &f.local(),
+    ]);
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(tree(&f.root.join("o-yaml")), tree(out()));
+}
+
+#[test]
+fn yaml_rules() {
+    use collect::config::parse_config;
+    assert_eq!(parse_config("s.yaml", ""), Ok(json!({})));
+    assert_eq!(
+        parse_config("s.yml", "a: &x {b: 1}\nc:\n  <<: *x\n  d: no\n"),
+        Ok(json!({"a": {"b": 1}, "c": {"b": 1, "d": "no"}}))
+    );
+    for doc in ["a: 1\na: 2\n", "a: !t 1\n", "a: .nan\n", "1: a\n", "- a\n", "a: [\n"] {
+        assert!(parse_config("s.yaml", doc).is_err(), "{doc}");
+    }
+    assert_eq!(parse_config("s.toml", "a = 1\n"), Ok(json!({"a": 1})));
 }
 
 #[test]
