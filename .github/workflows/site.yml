@@ -6,8 +6,8 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Nothing is deployed from here yet: Comline's site deploys from
-# ComlineProject/observatory, and a demo of this repository's own comes later.
+# Nothing is deployed from here yet; a demo of this repository's own comes
+# later.
 # A newer push to the same pull request supersedes this run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -41,8 +41,8 @@ jobs:
           path: .cache/repos
           key: repos-${{ github.run_id }}
           restore-keys: repos-
-      # The build-site action as a consumer runs it, on the one real config
-      # here (Comline's).
+      # The build-site action as a consumer runs it, on this repository's own
+      # config (its CI runs).
       - uses: ./.github/actions/build-site
         with:
           cache: .cache/repos
