@@ -37,7 +37,7 @@ jobs:
           path: .cache/langsframew-repos
           key: repos-${{ github.run_id }}
           restore-keys: repos-
-      - uses: Kinflou/langsframew/.github/actions/build-site@v0.2.0
+      - uses: Kinflou/langsframew/.github/actions/build-site@v0.4.0
         with:
           base-path: /${{ github.event.repository.name }}   # empty at a domain's root
       - uses: actions/upload-pages-artifact@v5
@@ -60,6 +60,12 @@ jobs:
 `_site`), `base-path`, `cache` and `token`; see its
 [`action.yml`](../.github/actions/build-site/action.yml).
 
+`setup` puts the `langsframew` binary on PATH, to run it yourself. For
+example, a frequent schedule can collect with `--no-network` and
+`SOURCE_DATE_EPOCH=0`, and build only when the manifest's hash differs from
+the last deployed one (every data file's content reaches it); the Comline
+Observatory's `site.yml` does this.
+
 
 ### Producing reports
 
@@ -68,7 +74,7 @@ checkout with `fetch-depth: 0`, and never from a pull request: see its
 [`action.yml`](../.github/actions/publish-report/action.yml)):
 
 ```yaml
-- uses: Kinflou/langsframew/.github/actions/publish-report@v0.2.0
+- uses: Kinflou/langsframew/.github/actions/publish-report@v0.4.0
   with:
     reports: typescript.bench.json
 ```
@@ -77,24 +83,24 @@ Reports measured the same way everywhere have actions that write them, each
 with its inputs in its `action.yml`:
 
 ```yaml
-- uses: Kinflou/langsframew/.github/actions/report-size@v0.2.0
+- uses: Kinflou/langsframew/.github/actions/report-size@v0.4.0
   with:
     output: reports/rust.size.json
     toolchain: ${{ steps.rust.outputs.cachekey }}   # optional
     artifacts: |
       ffi/cdylib/x86_64-linux-release=target/release/libexample_ffi.so
       ffi/wasm32-release=target/wasm32-unknown-unknown/release/*.wasm
-- uses: Kinflou/langsframew/.github/actions/report-rust-coverage@v0.2.0
+- uses: Kinflou/langsframew/.github/actions/report-rust-coverage@v0.4.0
   with:
     output: reports/rust.coverage.json
     args: --workspace            # extra cargo-llvm-cov arguments
-- uses: Kinflou/langsframew/.github/actions/report-rust-compile@v0.2.0
+- uses: Kinflou/langsframew/.github/actions/report-rust-compile@v0.4.0
   with:
     output: reports/rust.compile.json
     args: --workspace --release  # cargo build arguments (a clean build)
     runner: github-hosted        # the machine class; times compare per runner
 # Fuzzing: each fuzz job records its target, then one job combines them.
-- uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.2.0
+- uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.4.0
   with:
     mode: target
     name: ids_parse
@@ -103,13 +109,13 @@ with its inputs in its `action.yml`:
     artifacts: core/fuzz/artifacts/ids_parse
     toolchain: rustc …
     fragment: ${{ runner.temp }}/stats/ids_parse.json
-- uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.2.0   # optional
+- uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.4.0   # optional
   with:
     mode: proptest
     log: ${{ runner.temp }}/proptest.log   # cargo test's output
     cases: 100000
     fragment: ${{ runner.temp }}/stats/proptest.json
-- uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.2.0
+- uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.4.0
   with:
     mode: combine
     fragments: ${{ runner.temp }}/stats   # the downloaded fragments
@@ -128,4 +134,4 @@ from source, which needs cargo. `ci` sources need no producer: the collector rea
 
 Releases are `0.x`: any minor release may change the data contract or an
 action's inputs, and its release notes say what changed. Pin an exact tag
-(`@v0.2.0`) or a commit, and upgrade on purpose; there is no moving `v0` tag.
+(`@v0.4.0`) or a commit, and upgrade on purpose; there is no moving `v0` tag.
