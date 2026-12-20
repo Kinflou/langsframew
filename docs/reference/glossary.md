@@ -1,0 +1,220 @@
+# Glossary
+
+These are some of the most relevants words this book uses with a specific meaning, in alphabetical order.
+
+
+### Acknowledged
+
+A drop in a claim that an implementation has said, in its
+[ledger](#ledger), is deliberate: a claim made too early and then corrected.
+From the version that made the change, the drop is shown as the claim's
+[state](#state) instead of as [regressed](#regressed).
+
+### Axes
+
+Extra facts that place a [claim](#claim) beyond its [subject](#subject):
+which target it ran on, which feature set it was built with, which host
+version.
+
+**For example**: The language `clox` on `x86_64-unknown-linux-gnu` and `clox` on `wasm32` are
+different columns of the [matrix](#matrix)
+
+### Baseline
+
+The benchmark [source](#source) that the ratio page compares every other
+benchmark source against (for Comline, the Rust runtime). Set once in
+`sources.yaml`'s `project`.
+
+### Catalog
+
+The language's own list of its [features](#feature), and for each one how
+much [evidence](#evidence) proves it ([`requires`](#requires) on a
+[ladder](#ladder)). It lives in the language's repository, not in
+langsframew, so no implementation can change the bar it's measured against.
+[More](../understanding/proving-features.md) ·
+[format](DATA.md#catalogs)
+
+### Claim
+
+One implementation's statement about one [feature](#feature), under one set
+of [axes](#axes): its [state](#state), the [level](#level) its evidence
+reached, and the tests behind it ([`proven_by`, `failing`](#proven_by)). A
+claim is one cell of the [matrix](#matrix) at one [version](#version).
+
+### Claims report
+
+The JSON file an implementation's CI writes with all its [claims](#claim)
+for one run, and publishes to its [reports branch](#reports-branch). It's
+the [report](#report) of the `conformance` kind.
+[Format](DATA.md#conformance)
+
+### Collector
+
+`langsframew collect`: the program that reads every [source's](#source)
+history and writes the [dataset](#dataset) the site shows. It reads git
+history and the GitHub API; it never runs a test.
+
+### Config repository
+
+The repository that holds a project's `sources.yaml` and builds and
+deploys its site. It needs no code of its own.
+
+### Cycle
+
+The release a [version](#version) leads to: the oldest release tag whose
+history contains the measured commit, or `unreleased` when no tag does yet.
+Versions are grouped and labelled by cycle (`0.4.0-dev.3`).
+
+### Dataset
+
+What the [collector](#collector) writes and the site reads: a manifest and
+content-hashed JSON files, one set per [source](#source). Nothing else
+passes between the two. [Format](DATA.md#output-layout)
+
+### Evidence
+
+What a [claim](#claim) rests on: the tests or fuzzing that exercised the
+feature, and how far they got, as a [level](#level). langsframew reads the
+level the implementation's CI reports; it doesn't check the tests itself.
+[What that guarantees](../understanding/proving-features.md)
+
+### Feature
+
+One thing a language has, named in its [catalog](#catalog) with a stable id
+such as `closures/upvalue-capture`. A row of the [matrix](#matrix).
+
+### Ladder
+
+A scale of [evidence](#evidence), weakest first, declared in the
+[catalog](#catalog): for example `builds`, `passes`, `fuzzed`. The names
+are the language's; langsframew only knows their order, so the language
+should write down what each one means.
+
+### Ledger
+
+A file in a repository that records the exceptions its CI let through, each
+with the pull request or commit and a reason, like an accounting ledger
+records each entry against an account. The collector reads it from the
+repository's default branch. There are two kinds:
+
+- **Conformance:** [acknowledged](#acknowledged) drops in claims, so a
+  deliberate correction isn't shown as a [regression](#regressed).
+- **Benchmark** (`accepted-regressions.yaml`): slowdowns of more than 1% that
+  were accepted on purpose, and benchmarks removed or renamed, so the site
+  can tell an accepted [step](#step) from an unexplained one.
+
+[More](../understanding/ledgers.md) · [format](DATA.md#ledgers)
+
+### Level
+
+How far a [claim's](#claim) [evidence](#evidence) got on its feature's
+[ladder](#ladder), as reported by the implementation's CI, or none. Compared
+with [`requires`](#requires) to decide whether the claim is
+[proven](#proven).
+
+### Matrix
+
+The table that puts every implementation's [claims](#claim) side by side:
+[features](#feature) as rows, [subjects](#subject) with their
+[axes](#axes) as columns, a [verdict](#verdict) in each cell. Every
+conformance [source](#source) that names the same matrix joins its table.
+
+### Producer
+
+A repository's CI job that writes a [report](#report) and publishes it to
+the [reports branch](#reports-branch). langsframew's `report-*` actions
+are producers; so is a language's own [runner](#runner).
+
+### Proven
+
+The [verdict](#verdict) of a claim whose [state](#state) is `supported` and
+whose [level](#level) is at or above the feature's [`requires`](#requires)
+(or the feature has no `requires`). It means the implementation's CI
+reported enough evidence, by the language's own bar; it doesn't mean
+langsframew checked the tests.
+[More](../understanding/proving-features.md)
+
+### `proven_by`
+
+In a [claim](#claim), the tests that back it; `failing` lists the ones that
+failed. Shown on the cell so a reader can open them; they don't change the
+[verdict](#verdict).
+
+### Regressed
+
+The [verdict](#verdict) of a claim that was [proven](#proven) at an earlier
+[version](#version) of the same [source](#source) and isn't now, unless the
+drop was [acknowledged](#acknowledged).
+
+### Report
+
+The JSON file a [producer](#producer) writes, of one kind: `bench`, `fuzz`,
+`conformance` (a [claims report](#claims-report)), `size`, `compile`,
+`coverage`. (`ci` has no report; the collector reads the GitHub API.)
+[Formats](DATA.md#kinds)
+
+### Reports branch
+
+A branch, usually `reports`, where a repository's CI commits its
+[reports](#report). Every commit that changes a report is one
+[version](#version), so the branch's history is the report's history.
+
+### `requires`
+
+In the [catalog](#catalog), the lowest [level](#level) of a feature's
+[ladder](#ladder) at which a claim about it counts as [proven](#proven):
+the bar. Set by the language, the same for every implementation. Changing
+it regrades every version on the next collection.
+
+### Runner
+
+The script in an implementation's CI that turns its test results into a
+[claims report](#claims-report): it maps tests to [features](#feature) and
+works out each claim's [level](#level). Each language writes its own.
+[Writing one](../setting-up/conformance.md#writing-a-runner)
+
+### Source
+
+One [report's](#report) history, as named in `sources.yaml`: a repository,
+a branch and a path, of one kind. A source that can't be read is
+[unpublished](#unpublished).
+
+### State
+
+What an implementation *says* about a [feature](#feature) in a
+[claim](#claim): `supported`, `partial`, `ignored` (left out on purpose) or
+`unsupported` (not done yet). The [verdict](#verdict) refines it with the
+[evidence](#evidence).
+
+### Step
+
+On a benchmark, a move of more than 1% in instruction count between two
+consecutive [versions](#version). A rise is *accepted* when the
+benchmark [ledger](#ledger) names it, otherwise *unexplained*.
+
+### Subject
+
+What a [claim](#claim) is about: an implementation, a generator or a
+runtime, such as `clox`. With its [axes](#axes), a column of the
+[matrix](#matrix).
+
+### Unpublished
+
+A [source](#source) the collector couldn't read (missing path, a report
+that doesn't parse, no network for `ci`). The site lists it with the
+reason; the rest of the run still succeeds.
+
+### Verdict
+
+What langsframew concludes about a [claim](#claim) at a
+[version](#version), from its [state](#state), [level](#level) and
+history: `proven`, `unproven`, `regressed`, `partial`, `ignored` or
+`unsupported`. Computed by the [collector](#collector), never reported.
+[Table](DATA.md#verdicts)
+
+### Version
+
+One published state of a [source](#source): a commit on its
+[reports branch](#reports-branch) that changed the report. Labelled within
+its [cycle](#cycle) (`unreleased-dev.30`); the last version of a released
+cycle also carries the release (`0.4.0`).

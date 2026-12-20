@@ -4,16 +4,28 @@
 
 # Understanding it
 
-- [How a feature gets proven](proving-features.md)
+- [Feature proving](understanding/proving-features.md)
+- [Ledgers](understanding/ledgers.md)
+- [Collector](understanding/collector.md)
+- [Runner](understanding/runner.md)
 
 # Setting it up
 
-- [Continuous Integration (CI)](CI.md)
+- [Continuous Integration (CI)](setting-up/CI.md)
+  - [Conformance tests](setting-up/conformance.md)
+  - [Fuzzing](setting-up/fuzzing.md)
+  - [Benchmarks](setting-up/benchmarks.md)
 
 # Reference
 
-- [Data contract](DATA.md)
+- [Data contract](reference/DATA.md)
+- [Glossary](reference/glossary.md)
+- [Who uses this](reference/who-uses-this.md)
 
 # Background
 
 - [Design](design.md)
+
+# Contributing
+
+- [Development](development/index.md)

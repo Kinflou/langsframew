@@ -4,7 +4,7 @@ This is the plain-language walkthrough: you have a language, one or more
 implementations, and their test suites. How does a cell in the conformance
 matrix end up saying **proven**, and what does that word actually guarantee?
 
-The exact field-by-field format is in the [data contract](DATA.md)
+The exact field-by-field format is in the [data contract](../reference/DATA.md)
 ("conformance", "Catalogs", "Verdicts", "Ledgers"). This page explains how the
 pieces fit; it doesn't repeat every rule.
 
@@ -133,7 +133,8 @@ doesn't read them to decide anything; the site shows them on the cell, so a
 reader can open the tests behind any verdict.
 
 The CI publishes the file to its `reports` branch with `publish-report` (see
-[CI](CI.md)). Every commit that changes it is one version.
+[Conformance tests](../setting-up/conformance.md)). Every commit that changes
+it is one version.
 
 ### 3. langsframew computes the verdict
 
@@ -168,7 +169,8 @@ acknowledged:
 ```
 
 From that version on, the verdict is the plain state again, and the reason
-shows on the claim's history.
+shows on the claim's history. [Ledgers](ledgers.md) covers how an entry
+finds its version, and what happens if the claim drops again later.
 
 ### 5. The matrix
 
@@ -213,28 +215,9 @@ past `proven` cells into `unproven`; that's intended, since the history then
 shows which versions would meet today's standard.
 
 
-## Writing a runner
-
-langsframew has no runner for your test suite: only you know your test
-format. A runner is usually a short script in the implementation's CI, after
-the tests run, that:
-
-1. maps each test to a feature (by directory, by a tag in the test file, or by
-   a table you keep);
-2. for each feature, sets `level` to the highest ladder level whose condition
-   held, and lists the tests in `proven_by` and the failures in `failing`;
-3. sets `state` from what the implementation declares: a feature it doesn't
-   implement is `unsupported` or `ignored`, not `supported` with no level;
-4. writes the claims report with the run's `commit` and `run` URL.
-
-The format is the data contract's "conformance" section. Keep the mapping
-from tests to features in the language's repository when you can, so every
-implementation's runner uses the same one.
-
-
 ## Proposed, not built
 
-[Design](design.md) has two proposals that extend this: proving that a
+[Design](../design.md) has two proposals that extend this: proving that a
 feature is *absent* (negative tests, verdicts `excluded` and `declined`), and
 features made of *parts* (a parent rolled up from its children). Neither is
 implemented yet.
