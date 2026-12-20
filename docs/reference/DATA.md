@@ -53,6 +53,9 @@ source:
     path: runtime/conformance/reports/rust.json
     # conformance only: this source's catalog (the default branch's tip), over the matrix's
     features: { repo: specification, path: features.json }
+    # conformance only, optional: the sources its claims' `fuzzed_by` and
+    # `benched_by` keys are in (a declared source of that kind); see "Evidence"
+    evidence: { fuzz: runtime-fuzz, bench: runtime-bench }
 
 component:                                      # optional; see "Components"
   - id: runtime                                 # [a-z0-9-]+, unique
@@ -117,7 +120,7 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 1,
+  "format": 2,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
   "project": { "title": "Example Observatory",
@@ -251,9 +254,15 @@ sources file's order, and `members` is the file's path.
   metric's unit is its metric name.
 
 - `features` (conformance only): `{ "<feature id>": { "title", "description",
-  "requires", "levels" } }` from the source's catalog (see "Catalogs"); `levels`
-  is the feature's ladder, weakest first; `requires` and `levels` are `null`
-  when it has none. `null` for other kinds.
+  "requires", "levels", "checks" } }` from the source's catalog (see
+  "Catalogs"); `levels` is the feature's ladder, weakest first; `checks` maps
+  each of its levels that has a `by` to it (`{ "fuzzed": "fuzz" }`, `{}` when
+  none has); `requires`, `levels` and `checks` are `null` when it has no
+  ladder. `null` for other kinds.
+
+- `evidence` (conformance only): the sources file's `evidence`, as
+  `{ "fuzz": "<source id>" | null, "bench": "<source id>" | null }` (both
+  `null` when it has none). `null` for other kinds.
 
 - `ledger` (bench and conformance): the source's ledger entries, `null` when
   the sources file names none (see "Ledgers").
@@ -376,7 +385,8 @@ Input, any of three shapes:
     "format": 1, "commit": "…", "run": "…", "toolchain": "…",
     "subjects": [
       { "name": "clox", "axes": { "target": "x86_64-unknown-linux-gnu" },
-        "claims": { "<feature>": { "state", "level"?, "proven_by"?, "failing"?, "note"?, "tracking"? } } }
+        "claims": { "<feature>": { "state", "level"?, "proven_by"?, "failing"?,
+                                   "fuzzed_by"?, "benched_by"?, "note"?, "tracking"? } } }
     ]
   }
   ```
@@ -401,6 +411,11 @@ Input, any of three shapes:
 
 - a runtime report: `{ runtime, support: { "<feature>": { state, proven_by, note?, tracking?, failing? } } }`.
 
+  A claim in any shape may also name the rest of its evidence: `fuzzed_by`,
+  keys of the source's `evidence.fuzz` source (a target, or
+  `proptest/<property>`), and `benched_by`, keys of its `evidence.bench`
+  source. Both are lists of strings; see "Evidence".
+
 - Metric rows, `key` = `<subject>/<feature>` (subject = the column, the
   generator's `name`, or the value of the report's `runtime` field, e.g.
   `rust`), all `type` = `"state"`:
@@ -408,17 +423,23 @@ Input, any of three shapes:
     `"partial"` / `"ignored"` / `"unsupported"` / `null` (also for any other
     value).
   - `metric` = `"level"`: what its evidence **reached** on the feature's
-    ladder, or `null`. Only when the claim has a `level` field. A level that
-    isn't on the feature's ladder is `null`.
+    ladder: the reported level, lowered to the highest one whose checks pass
+    (see "Evidence"), or `null`. Only when the claim has a `level` field. A
+    level that isn't on the feature's ladder is `null`.
   - `metric` = `"verdict"`: computed by the collector, see "Verdicts".
 
 - `index.features`: the source's catalog: `features` in the sources file, else
   its matrix's `catalog`, else the newest version's own `features` list (a
   generator file has one).
 
-- Shard: `{ "subjects": { "<subject>": { "<feature>": { state, level, proven_by, note, tracking, failing } } } }`
-  with absent fields as `null` and `proven_by` / `failing` as sorted lists
-  (`null` when absent). `level` is as reported. `since` is not carried.
+- Shard: `{ "subjects": { "<subject>": { "<feature>": { state, level, reported_level, lowered, proven_by, failing, fuzzed_by, benched_by, note, tracking } } } }`
+  with absent fields as `null` and `proven_by` / `failing` / `fuzzed_by` /
+  `benched_by` as sorted lists (`null` when absent). `level` is the checked
+  level, as in the `level` row (`null` for a level not on the ladder);
+  `reported_level` is as reported. `lowered` is `null`, or why `level` is
+  below `reported_level` (see "Evidence"). A shard also carries
+  `"evidence": { "fuzz": "<version id>" | null }`: the evidence source's
+  version the checks read. `since` is not carried.
 
 #### Catalogs
 
@@ -431,7 +452,9 @@ Two formats, by extension:
   ```yaml
   ladder:
     - id: behaviour
-      levels: [builds, passes, fuzzed]          # weakest first, distinct
+      # weakest first, distinct; a level may be `{ id, by }`: checked
+      # against the claim's evidence (see "Evidence"), `by` = fuzz
+      levels: [builds, passes, { id: fuzzed, by: fuzz }]
 
   feature:
     - id: closures/upvalue-capture              # unique
@@ -447,6 +470,49 @@ Two formats, by extension:
   `ladder`, it's a plain features list.
 
 A catalog that doesn't parse, or breaks a rule above, unpublishes the source.
+
+#### Evidence
+
+A claim's `level` is what the implementation reports. A ladder level with a
+`by` is **checked**: the collector looks up the claim's evidence in the source
+the conformance source's `evidence` names for it, and a level whose check
+fails isn't reached. The **checked level** is the highest level, at or below
+the reported one, such that every level up to it with a `by` passes; levels
+without one are taken as reported. It is what the `level` row and the
+shard's `level` hold, and what the verdict reads.
+
+`by: fuzz` passes when all of these hold:
+
+- the source's `evidence.fuzz` is set and that source is published;
+- it has a version dated at or before the claim's version (the newest such is
+  the one read, and the shard's `evidence.fuzz` names it);
+- the claim's `fuzzed_by` names at least one key;
+- at that version, each key is a target with `executions` above 0 and
+  `findings` 0, or a `proptest/<property>` whose verdict is `pass`.
+
+`lowered` says why one didn't:
+`{ "from": "<reported level>", "level": "<the level whose check failed>", "why": [ { "key", "reason" } ] }`,
+`reason` one of:
+
+| `reason` | `key` | When |
+|---|---|---|
+| `"no source"` | `null` | no `evidence.fuzz`, or that source is unpublished |
+| `"no version"` | `null` | the fuzz source has no version on or before the claim's |
+| `"none named"` | `null` | `fuzzed_by` is absent or empty |
+| `"missing"` | the key | the key has no value at that version (an `error` target too) |
+| `"not run"` | the key | `executions` is 0 |
+| `"findings"` | the key | `findings` is above 0 |
+| `"failing"` | the key | the property's verdict isn't `pass` |
+
+`why` lists every failing key, in `fuzzed_by` order. A source whose catalog has
+a `by: fuzz` level but no `evidence.fuzz` is a warning.
+
+`benched_by` isn't checked: a benchmark measures what a feature costs, not
+whether it works. Its keys are carried as reported, and the site shows the ones
+it finds in the `evidence.bench` source.
+
+A version's checks read the fuzz source's history, which doesn't change, so
+they only regrade when the catalog does (a level gains or loses its `by`).
 
 #### Verdicts
 
@@ -464,6 +530,10 @@ An `acknowledged` entry in the source's ledger (see "Ledgers") forgets,
 from its version on, that its claim was ever proven: a drop at that version is
 its state, not `regressed`. A later drop, after the claim is proven again, is
 a regression again.
+
+`level` here is the checked level (see "Evidence"): a claim reported at
+`fuzzed` whose fuzz target found a crash is `unproven` when the feature
+requires `fuzzed`.
 
 Without `requires` the state decides, which is how every claim was read
 before catalogs. The catalog is read at the default branch's tip, so a

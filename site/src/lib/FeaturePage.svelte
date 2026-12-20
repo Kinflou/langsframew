@@ -1,22 +1,13 @@
 <script lang="ts">
 	// /conformance/<matrix>/<feature>/: one feature of a matrix across every column on
 	// it. What proves it, each column's claim at its newest version with the tests behind
-	// it, how the verdicts moved, the components that claim it and the acknowledged drops.
+	// it, the fuzz targets and benchmarks it names (DATA.md "Evidence"), how the verdicts
+	// moved, the components that claim it and the acknowledged drops.
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import VerdictStrip from './VerdictStrip.svelte';
-	import { loadManifest, loadMembers, loadSource, parseSubject, shortCommit, shortDate, under, type AckEntry, type ComponentInfo, type Feature, type ManifestSource, type Source, type Value } from './data.svelte';
-
-	interface Claim {
-		state: string | null;
-		level: string | null;
-		proven_by: string[] | null;
-		note: string | null;
-		tracking: string | null;
-		failing: string[] | null;
-	}
-	type ConfShard = { subjects: Record<string, Record<string, Claim>> };
+	import { fmtNum, loadManifest, loadMembers, loadSource, parseSubject, shortCommit, shortDate, under, whyText, type AckEntry, type Claim, type ComponentInfo, type ConfShard, type Feature, type ManifestSource, type Source, type Value } from './data.svelte';
 
 	interface Column {
 		s: Source;
@@ -35,6 +26,8 @@
 	let unpublished = $state<ManifestSource[]>([]);
 	let shards = $state<Record<string, ConfShard>>({});
 	let components = $state<{ info: ComponentInfo; members: Record<string, string[]> }[]>([]);
+	/** The sources the claims' evidence is in, by id. */
+	let evSrcs = $state<Record<string, Source>>({});
 	let err = $state('');
 	let loaded = $state(false);
 
@@ -65,6 +58,12 @@
 				);
 				srcs = ok.filter((x): x is Source => !!x);
 				loaded = true;
+				const evIds = new Set(srcs.flatMap((s) => [s.index.evidence?.fuzz, s.index.evidence?.bench]).filter((x) => !!x));
+				for (const id of evIds)
+					loadSource(id!).then(
+						async (x) => (await x.loadInitial(), (evSrcs[id!] = x)),
+						() => {}
+					);
 				const ids = new Set(mine.map((s) => s.id));
 				for (const c of man.components.filter((c) => c.sources.some((sid) => ids.has(sid))))
 					loadMembers(c).then(
@@ -129,6 +128,67 @@
 	}
 	const claimOf = (c: Column): Claim | undefined => shards[c.s.index.id]?.subjects?.[c.subject]?.[feature];
 	const isUrl = (s: string) => /^https?:\/\//.test(s);
+
+	// Each column's named evidence: fuzz targets at the version its checks read, and
+	// benchmarks at their newest value.
+	interface EvRow {
+		c: Column;
+		kind: 'fuzz' | 'bench';
+		key: string;
+		src: Source | undefined;
+		vi: number | null;
+		/** The reason the check gave for it, or null; undefined when no check read it. */
+		reason: string | null | undefined;
+	}
+	let evidence = $derived.by(() => {
+		const out: EvRow[] = [];
+		for (const c of columns) {
+			const claim = claimOf(c);
+			const ev = c.s.index.evidence;
+			if (!claim) continue;
+			const fsrc = ev?.fuzz ? evSrcs[ev.fuzz] : undefined;
+			const fid = shards[c.s.index.id]?.evidence?.fuzz;
+			const fvi = fsrc && fid ? fsrc.index.versions.findIndex((v) => v.id === fid) : -1;
+			// The check read these keys when the reported level reached a checked one.
+			const levels = info?.levels ?? [];
+			const at = levels.indexOf(claim.reported_level ?? '');
+			const checked = at >= 0 && levels.slice(0, at + 1).some((l) => info?.checks?.[l] === 'fuzz');
+			for (const key of claim.fuzzed_by ?? []) {
+				const why = claim.lowered?.why.find((w) => w.key === key);
+				out.push({ c, kind: 'fuzz', key, src: fsrc, vi: fvi >= 0 ? fvi : null, reason: why ? why.reason : checked ? null : undefined });
+			}
+			const bsrc = ev?.bench ? evSrcs[ev.bench] : undefined;
+			for (const key of claim.benched_by ?? []) out.push({ c, kind: 'bench', key, src: bsrc, vi: null, reason: undefined });
+		}
+		return out;
+	});
+	$effect(() => {
+		for (const r of evidence) if (r.src && r.vi !== null) r.src.loadVersion(r.vi);
+	});
+	/** A row's values: the fuzz target's or property's at its version, a benchmark's newest. */
+	function evValues(r: EvRow): string {
+		const s = r.src;
+		if (!s) return '';
+		void s.rev;
+		const ms = s.index.metrics.map((m, i) => ({ m, i })).filter((x) => x.m.key === r.key);
+		if (!ms.length) return 'not in the source';
+		const val = (i: number): Value | undefined => {
+			const col = s.columns[i];
+			if (r.vi !== null) return col[r.vi];
+			for (let vi = col.length - 1; vi >= 0; vi--) if (col[vi] !== undefined && col[vi] !== null) return col[vi];
+			return null;
+		};
+		const shown = r.kind === 'fuzz' ? ms.filter((x) => ['verdict', 'executions', 'findings'].includes(x.m.metric)) : ms;
+		// A benchmark with one metric needs no name for it.
+		return shown.map((x) => (r.kind === 'bench' && ms.length === 1 ? '' : `${x.m.metric} `) + fmtNum(val(x.i))).join(' · ');
+	}
+	function evHref(r: EvRow) {
+		if (!r.src) return null;
+		const base = under(`/${r.kind}/${r.src.index.id}/`);
+		if (r.kind === 'fuzz') return base;
+		const series = r.src.multiMetric ? r.src.index.metrics.filter((m) => m.key === r.key).map((m) => `${r.key}~${m.metric}`) : [r.key];
+		return `${base}?s=${series.map(encodeURIComponent).join(',')}`;
+	}
 
 	let strip = $derived(
 		columns.map((c) => ({
@@ -199,7 +259,7 @@
 			<ol class="ladder" aria-label="evidence levels, weakest first">
 				{#each info.levels as l, i (l)}
 					<li>
-						{#if i}<span class="lt" aria-hidden="true">&lt;</span>{/if}<span class="level" class:req={l === info.requires}>{l}</span>
+						{#if i}<span class="lt" aria-hidden="true">&lt;</span>{/if}<span class="level" class:req={l === info.requires}>{l}{#if info.checks?.[l]}<span class="by">{` · checked by ${info.checks[l]}`}</span>{/if}</span>
 					</li>
 				{/each}
 			</ol>
@@ -210,6 +270,9 @@
 			{:else}
 				Any supported claim counts as proven{#if info?.levels}; the level records how far its evidence went{/if}.
 			{/if}
+			{#each Object.entries(info?.checks ?? {}) as [l, by] (l)}
+				{' '}<strong>{l}</strong> is checked: a claim reaches it only when the {by} targets it names ran clean (and its properties pass) in its {by} source.
+			{/each}
 		</p>
 	</section>
 
@@ -239,6 +302,7 @@
 								<td class="muted">{cur.since === null ? '…' : c.s.index.versions[cur.since].label}</td>
 								<td class:below={cur.v === 'unproven'}>
 									{lv ?? '–'}
+									{#if claim?.lowered}<div class="small lowered" title={whyText(claim.lowered)}>claimed {claim.lowered.from} · {whyText(claim.lowered)}</div>{/if}
 								</td>
 								<td>
 									{#if claim?.proven_by?.length || claim?.failing?.length}
@@ -266,6 +330,36 @@
 			<p class="muted">No column claims it yet.</p>
 		{/if}
 	</section>
+
+	{#if evidence.length}
+		<section>
+			<h2>Evidence</h2>
+			<p class="muted">The fuzz targets and benchmarks each column names for it; a fuzz target at the version its checks read.</p>
+			<div class="scroll">
+				<table class="support">
+					<thead>
+						<tr><th>column</th><th>kind</th><th>key</th><th>values</th><th>check</th></tr>
+					</thead>
+					<tbody>
+						{#each evidence as r (`${r.c.s.index.id}.${r.c.subject}.${r.kind}.${r.key}`)}
+							{@const href = evHref(r)}
+							<tr>
+								<th>{r.c.title}</th>
+								<td>{r.kind === 'fuzz' ? 'fuzzed by' : 'benched by'}</td>
+								<td>{#if href}<a class="mono" {href}>{r.key}</a>{:else}<code>{r.key}</code>{/if}</td>
+								<td class="mono small">{r.src ? evValues(r) : `no ${r.kind} source`}{#if r.src && r.vi !== null}{' '}<span class="muted">at {r.src.index.versions[r.vi].label}</span>{/if}</td>
+								<td>
+									{#if r.reason === undefined}<span class="muted">–</span>
+									{:else if r.reason === null}<span class="state"><span class="swatch s-pass"></span>ok</span>
+									{:else}<span class="state lowered"><span class="swatch s-fail"></span>{r.reason}</span>{/if}
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		</section>
+	{/if}
 
 	{#if columns.length}
 		<section>
@@ -348,6 +442,13 @@
 		border-radius: 12px;
 		font-size: 13px;
 		color: var(--text-secondary);
+	}
+	.by {
+		font-size: 11px;
+		color: var(--text-muted);
+	}
+	.lowered {
+		color: var(--serious);
 	}
 	.level.req {
 		color: var(--text-primary);

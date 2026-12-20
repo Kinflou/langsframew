@@ -61,7 +61,7 @@ fn to_yaml(toml: &str) -> String {
 const CATALOG: &str = r#"
 [[ladder]]
 id = "behaviour"
-levels = ["builds", "passes", "fuzzed"]
+levels = ["builds", "passes", { id = "fuzzed", by = "fuzz" }]
 
 [[feature]]
 id = "closures"
@@ -77,6 +77,11 @@ requires = "passes"
 [[feature]]
 id = "strings"
 ladder = "behaviour"
+
+[[feature]]
+id = "maps"
+ladder = "behaviour"
+requires = "fuzzed"
 "#;
 
 const LEDGER: &str = r#"
@@ -210,10 +215,15 @@ fn fixture() -> &'static Fixture {
                                      "strings": {"state": "partial", "level": "bogus"}}));
         commit(&w, &[("claims.json", cl1)], "cl1", "2026-01-02T09:40:00+00:00");
         let cl2 = claims(&c3, json!({"closures": {"state": "supported", "level": "builds"},
-                                     "classes": {"state": "supported", "level": "fuzzed"},
-                                     "strings": {"state": "supported"}}));
+                                     "classes": {"state": "supported", "level": "fuzzed",
+                                                 "fuzzed_by": ["t1", "proptest/p_ok"], "benched_by": ["a/b/16"]},
+                                     "strings": {"state": "supported"},
+                                     "maps": {"state": "supported", "level": "fuzzed"}}));
         commit(&w, &[("claims.json", cl2)], "cl2", "2026-01-04T09:40:00+00:00");
-        let cl3 = claims(&c4, json!({"closures": {"state": "unsupported"}, "strings": {"state": "supported", "level": null}}));
+        let cl3 = claims(&c4, json!({"closures": {"state": "unsupported"}, "strings": {"state": "supported", "level": null},
+                                     "classes": {"state": "supported", "level": "fuzzed",
+                                                 "fuzzed_by": ["t2", "proptest/p_bad", "nope"]},
+                                     "maps": {"state": "supported", "level": "fuzzed", "fuzzed_by": ["t1"]}}));
         commit(&w, &[("claims.json", cl3)], "cl3", "2026-01-05T09:40:00+00:00");
         git(&w, &["checkout", "-q", "main"], None);
         let clone = root.join("clone");
@@ -259,14 +269,6 @@ path = "rust.bench.json"
 ledger = "ledger.toml"
 
 [[source]]
-id = "fuzz"
-kind = "fuzz"
-title = "Fuzz"
-repo = "r"
-branch = "reports"
-path = "rust.fuzz.json"
-
-[[source]]
 id = "wire"
 kind = "conformance"
 matrix = "wire"
@@ -285,6 +287,16 @@ repo = "r"
 branch = "reports"
 path = "claims.json"
 ledger = "claims-ledger.toml"
+evidence = {{ fuzz = "fuzz", bench = "bench" }}
+
+# after the conformance source that reads it
+[[source]]
+id = "fuzz"
+kind = "fuzz"
+title = "Fuzz"
+repo = "r"
+branch = "reports"
+path = "rust.fuzz.json"
 
 [[source]]
 id = "gone"
@@ -469,6 +481,25 @@ fn ledger() {
 }
 
 #[test]
+fn evidence_names_sources_of_its_kind() {
+    let f = fixture();
+    let conf = "[[source]]\nid = \"c2\"\nkind = \"conformance\"\nmatrix = \"wire\"\ntitle = \"C\"\nrepo = \"r\"\nbranch = \"main\"\npath = \"wire.json\"\n";
+    for (i, extra) in [
+        format!("{conf}evidence = {{ fuzz = \"bench\" }}\n"),
+        format!("{conf}evidence = {{ bench = \"nope\" }}\n"),
+        format!("{conf}evidence = {{ tests = \"fuzz\" }}\n"),
+        "[[source]]\nid = \"b2\"\nkind = \"bench\"\ntitle = \"B\"\nrepo = \"r\"\nbranch = \"reports\"\npath = \"b.json\"\nevidence = { fuzz = \"fuzz\" }\n".to_string(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let p = f.sources(extra, &format!("bad-evidence-{i}.toml"));
+        let o = f.cli(&["--sources", p.to_str().unwrap(), "--out", f.root.join("o-bad-ev").to_str().unwrap()]);
+        assert_eq!(o.status.code(), Some(2), "{extra}");
+    }
+}
+
+#[test]
 fn ledger_only_on_bench_and_conformance() {
     let f = fixture();
     let extra = "[[source]]\nid = \"f2\"\nkind = \"fuzz\"\ntitle = \"F\"\nrepo = \"r\"\nbranch = \"reports\"\npath = \"f.json\"\nledger = \"x.toml\"\n";
@@ -510,10 +541,10 @@ fn unpublished_path_missing() {
 #[test]
 fn manifest() {
     let m = read(&out().join("manifest.json"));
-    assert_eq!(m["format"], 1);
+    assert_eq!(m["format"], 2);
     assert_eq!(
         strs(&m["sources"], "id"),
-        json!(["bench", "fuzz", "wire", "claims", "gone"]).as_array().unwrap().clone()
+        json!(["bench", "wire", "claims", "fuzz", "gone"]).as_array().unwrap().clone()
     );
     let e = &m["sources"][0];
     assert_eq!(
@@ -550,7 +581,7 @@ fn components() {
         read(&out.join(c["members"].as_str().unwrap())),
         json!({"sources": {
             "bench": ["a/b/16", "solo"],
-            "claims": ["clox[target=x86]/classes", "clox[target=x86]/closures", "clox[target=x86]/strings"],
+            "claims": ["clox[target=x86]/classes", "clox[target=x86]/closures", "clox[target=x86]/maps", "clox[target=x86]/strings"],
             "wire": ["rust/envelope", "rust/handshake"],
         }})
     );
@@ -588,7 +619,7 @@ fn summary() {
     assert_eq!(cards["fuzz"]["sparkLabel"], "total executions");
     assert!(["s-pass", "s-fail"].contains(&cards["fuzz"]["badge"]["cls"].as_str().unwrap()));
     assert!(regex::Regex::new(r"\d+ \w+").unwrap().is_match(cards["wire"]["badge"]["text"].as_str().unwrap()));
-    assert_eq!(cards["claims"]["badge"], json!({"text": "1 proven, 1 unsupported", "cls": "s-partial"}));
+    assert_eq!(cards["claims"]["badge"], json!({"text": "3 proven, 1 unsupported", "cls": "s-partial"}));
 }
 
 fn snap(d: &Path) -> Vec<(PathBuf, Vec<u8>)> {
@@ -688,8 +719,8 @@ fn conformance_runtime_shape() {
     assert_eq!(idx["matrix"], "wire");
     assert_eq!(
         idx["features"],
-        json!({"envelope": {"title": "Envelope", "description": "d1", "requires": null, "levels": null},
-               "handshake": {"title": "Handshake", "description": "d2", "requires": null, "levels": null}})
+        json!({"envelope": {"title": "Envelope", "description": "d1", "requires": null, "levels": null, "checks": null},
+               "handshake": {"title": "Handshake", "description": "d2", "requires": null, "levels": null, "checks": null}})
     );
     let keys: Vec<(Value, Value)> =
         idx["metrics"].as_array().unwrap().iter().map(|m| (m["key"].clone(), m["metric"].clone())).collect();
@@ -714,13 +745,17 @@ fn conformance_runtime_shape() {
     );
     assert_eq!(
         chunk(out, &idx["versions"][0]["shard"]),
-        json!({"subjects": {"rust": {"envelope": {"state": "supported", "level": null, "proven_by": ["a", "b"],
-                                                  "note": null, "tracking": null, "failing": null}}}})
+        json!({"subjects": {"rust": {"envelope": {"state": "supported", "level": null, "reported_level": null,
+                                                  "lowered": null, "proven_by": ["a", "b"], "fuzzed_by": null,
+                                                  "benched_by": null, "note": null, "tracking": null, "failing": null}}},
+               "evidence": {"fuzz": null}})
     );
     assert_eq!(
         chunk(out, &idx["versions"][1]["shard"])["subjects"]["rust"]["handshake"],
-        json!({"state": "ignored", "level": null, "proven_by": null, "note": null, "tracking": null, "failing": ["y", "z"]})
+        json!({"state": "ignored", "level": null, "reported_level": null, "lowered": null, "proven_by": null,
+               "fuzzed_by": null, "benched_by": null, "note": null, "tracking": null, "failing": ["y", "z"]})
     );
+    assert_eq!(idx["evidence"], json!({"fuzz": null, "bench": null}));
 }
 
 #[test]
@@ -729,7 +764,8 @@ fn claims_verdicts() {
     let idx = load(out, "claims").1.unwrap();
     assert_eq!(
         idx["features"]["closures"],
-        json!({"title": "Closures", "description": null, "requires": "passes", "levels": ["builds", "passes", "fuzzed"]})
+        json!({"title": "Closures", "description": null, "requires": "passes", "levels": ["builds", "passes", "fuzzed"],
+               "checks": {"fuzzed": "fuzz"}})
     );
     assert_eq!(idx["features"]["strings"]["requires"], Value::Null);
     assert_eq!(strs(&idx["versions"], "commit"), [&f.c[0], &f.c[2], &f.c[3]].map(|c| json!(c)).to_vec());
@@ -753,7 +789,28 @@ fn claims_verdicts() {
             {"kind": "acknowledged", "subject": "clox[target=x86]", "feature": "strings", "pr": null, "commit": "f".repeat(40),
              "reason": null, "version": null}])
     );
-    assert_eq!(v("classes", "verdict"), json!(["unproven", "proven", null]));
+    assert_eq!(idx["evidence"], json!({"fuzz": "fuzz", "bench": "bench"}));
+    // `fuzzed` is checked against the fuzz source's one version (t1 ran clean, t2 errored, p_bad fails).
+    assert_eq!(v("classes", "level"), json!(["builds", "fuzzed", "passes"]));
+    assert_eq!(v("classes", "verdict"), json!(["unproven", "proven", "proven"]));
+    let shard = |i: usize| chunk(out, &idx["versions"][i]["shard"]);
+    let fuzz = load(out, "fuzz").1.unwrap();
+    assert_eq!(shard(1)["evidence"], json!({"fuzz": fuzz["versions"][0]["id"]}));
+    let classes = &shard(1)["subjects"]["clox[target=x86]"]["classes"];
+    assert_eq!((&classes["fuzzed_by"], &classes["benched_by"]), (&json!(["proptest/p_ok", "t1"]), &json!(["a/b/16"])));
+    assert_eq!(
+        shard(2)["subjects"]["clox[target=x86]"]["classes"]["lowered"],
+        json!({"from": "fuzzed", "level": "fuzzed", "why": [
+            {"key": "nope", "reason": "missing"}, {"key": "proptest/p_bad", "reason": "failing"},
+            {"key": "t2", "reason": "missing"}]})
+    );
+    // `maps` requires `fuzzed`: unproven until a clean target is named.
+    assert_eq!(v("maps", "level"), json!([null, "passes", "fuzzed"]));
+    assert_eq!(v("maps", "verdict"), json!([null, "unproven", "proven"]));
+    assert_eq!(
+        shard(1)["subjects"]["clox[target=x86]"]["maps"]["lowered"]["why"],
+        json!([{"key": null, "reason": "none named"}])
+    );
     // A level off the ladder counts as none; no `requires` lets the state decide.
     assert_eq!(v("strings", "level"), json!([null, null, null]));
     assert_eq!(v("strings", "verdict"), json!(["partial", "proven", "proven"]));

@@ -1,4 +1,4 @@
-// Reads the dataset described in DATA.md (format 1) and nothing else.
+// Reads the dataset described in DATA.md (format 2) and nothing else.
 // Every file is fetched at most once and kept in memory.
 import { resolve } from '$app/paths';
 
@@ -112,13 +112,44 @@ export interface Index {
 	features: Record<string, Feature> | null;
 	/** Bench: the accepted-regressions ledger; conformance: acknowledged regressions (DATA.md "Ledgers"). */
 	ledger?: (LedgerEntry | AckEntry)[] | null;
+	/** Conformance: the sources its claims' `fuzzed_by` and `benched_by` keys are in (DATA.md "Evidence"). */
+	evidence: { fuzz: string | null; bench: string | null } | null;
 }
 export interface Feature {
 	title: string;
 	description: string | null;
 	requires: string | null;
 	levels: string[] | null;
+	/** Its levels checked against evidence, and by what: `{ fuzzed: 'fuzz' }`. */
+	checks: Record<string, string> | null;
 }
+/** Why a claim's level is below the one it reported (DATA.md "Evidence"). */
+export interface Lowered {
+	from: string;
+	level: string;
+	why: { key: string | null; reason: string }[];
+}
+/** One claim in a conformance shard. */
+export interface Claim {
+	state: string | null;
+	/** The checked level; `reported_level` is what the implementation said. */
+	level: string | null;
+	reported_level: string | null;
+	lowered: Lowered | null;
+	proven_by: string[] | null;
+	failing: string[] | null;
+	fuzzed_by: string[] | null;
+	benched_by: string[] | null;
+	note: string | null;
+	tracking: string | null;
+}
+export interface ConfShard {
+	subjects: Record<string, Record<string, Claim>>;
+	/** The evidence source's version the checks read. */
+	evidence: { fuzz: string | null };
+}
+/** `why` as a line: `t2: missing, proptest/p: failing`. */
+export const whyText = (l: Lowered) => l.why.map((w) => (w.key ? `${w.key}: ${w.reason}` : w.reason)).join(', ');
 /** A claim's verdict (DATA.md "Verdicts"), in legend order. */
 export const VERDICTS = ['proven', 'unproven', 'regressed', 'partial', 'ignored', 'unsupported'] as const;
 export interface AckEntry {
@@ -146,7 +177,7 @@ interface Chunk {
 	spread?: ((number | null)[] | null)[];
 }
 
-export const FORMAT = 1;
+export const FORMAT = 2;
 
 const files = new Map<string, Promise<unknown>>();
 

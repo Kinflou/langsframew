@@ -74,9 +74,13 @@ passes between the two. [Format](DATA.md#output-layout)
 ### Evidence
 
 What a [claim](#claim) rests on: the tests or fuzzing that exercised the
-feature, and how far they got, as a [level](#level). langsframew reads the
-level the implementation's CI reports; it doesn't check the tests itself.
-[What that guarantees](../understanding/proving-features.md)
+feature, and how far they got, as a [level](#level). The claim names its
+tests (`proven_by`), fuzz targets (`fuzzed_by`) and benchmarks
+(`benched_by`). langsframew reads the level the implementation's CI reports;
+it doesn't check the tests itself, but it does check a level the
+[ladder](#ladder) marks `by: fuzz` against the fuzz targets.
+[What that guarantees](../understanding/proving-features.md) ·
+[format](DATA.md#evidence)
 
 ### Feature
 
@@ -88,7 +92,9 @@ such as `closures/upvalue-capture`. A row of the [matrix](#matrix).
 A scale of [evidence](#evidence), weakest first, declared in the
 [catalog](#catalog): for example `builds`, `passes`, `fuzzed`. The names
 are the language's; langsframew only knows their order, so the language
-should write down what each one means.
+should write down what each one means. A level written
+`{ id: fuzzed, by: fuzz }` is checked: a claim reaches it only when the fuzz
+targets it names ran clean.
 
 ### Ledger
 
@@ -108,7 +114,8 @@ repository's default branch. There are two kinds:
 ### Level
 
 How far a [claim's](#claim) [evidence](#evidence) got on its feature's
-[ladder](#ladder), as reported by the implementation's CI, or none. Compared
+[ladder](#ladder), as reported by the implementation's CI, or none; lowered
+to the highest level whose checks pass, for a ladder with checked levels. Compared
 with [`requires`](#requires) to decide whether the claim is
 [proven](#proven).
 
