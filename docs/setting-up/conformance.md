@@ -41,7 +41,7 @@ When the suite is a corpus of cases the runner puts to the implementation
 
 ```toml
 [dev-dependencies]
-langsframew-runner = { git = "https://github.com/Kinflou/langsframew", tag = "v0.5.2" }
+langsframew-runner = { git = "https://github.com/Kinflou/langsframew", tag = "v0.5.3" }
 ```
 
 Implement `Case` for your cases, and `Request` and `Reply` for their
@@ -63,14 +63,16 @@ for (feature, ids) in &features {        // feature id → its case ids
     }
     subject.claims.insert(feature.clone(), claim);
 }
-let report = claims::report(&commit, Some(&run), None, &[subject]);
+let report = claims::report(Some(&commit), Some(&run), None, &[subject]);
 std::fs::write("clox.claims.json", serde_json::to_string_pretty(&report)?)?;
 ```
 
 `Claim::tested` sets `state` from the outcomes (`unsupported` when every case
 was not implemented, `partial` when some were), and `proven_by` and `failing`
 from the cases that ran. A feature the implementation deliberately leaves
-out is `Claim::new(State::Ignored)`.
+out is `Claim::new(State::Ignored)`. A report committed to the repository it
+measures, written by a test rather than in CI, passes no `commit`: the
+collector reads it as measuring the commit that changed it.
 
 
 ## The report
@@ -152,7 +154,7 @@ jobs:
         env:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ./tools/claims.py --log "$RUNNER_TEMP/test.log" --commit "$GITHUB_SHA" --run "$RUN" >clox.claims.json
-      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.5.2
+      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.5.3
         with:
           reports: clox.claims.json
 ```

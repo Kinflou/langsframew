@@ -98,8 +98,10 @@ pub struct Subject {
 }
 
 /// The claims report for `subjects`. `commit` is the commit measured, which
-/// `publish` requires; `run` is the CI run's URL.
-pub fn report(commit: &str, run: Option<&str>, toolchain: Option<&str>, subjects: &[Subject]) -> Json {
+/// `publish` requires; a report committed to the repository it measures has
+/// none, and is read as measuring the commit that changed it. `run` is the CI
+/// run's URL.
+pub fn report(commit: Option<&str>, run: Option<&str>, toolchain: Option<&str>, subjects: &[Subject]) -> Json {
     let subjects: Vec<Json> = subjects
         .iter()
         .map(|s| {
@@ -111,8 +113,8 @@ pub fn report(commit: &str, run: Option<&str>, toolchain: Option<&str>, subjects
             subject
         })
         .collect();
-    let mut report = json!({ "format": 1, "commit": commit, "subjects": subjects });
-    for (k, v) in [("run", run), ("toolchain", toolchain)] {
+    let mut report = json!({ "format": 1, "subjects": subjects });
+    for (k, v) in [("commit", commit), ("run", run), ("toolchain", toolchain)] {
         if let Some(v) = v {
             report[k] = json!(v);
         }
@@ -162,7 +164,7 @@ mod tests {
         subject.claims.insert("len/all".into(), claim(&["len/abc", "len/ab"]));
         subject.claims.insert("len/unicode".into(), Claim::new(State::Ignored));
 
-        let n = conformance(&report("4be1", Some("https://ci/1"), None, &[subject])).unwrap();
+        let n = conformance(&report(Some("4be1"), Some("https://ci/1"), None, &[subject.clone()])).unwrap();
         assert_eq!((n.commit.as_deref(), n.run.as_deref(), n.toolchain), (Some("4be1"), Some("https://ci/1"), None));
         let row = |k: &str, m: &str| n.rows.get(&(k.to_string(), m.to_string())).map(|r| r.value.clone());
         let col = "counter[target=wasm32]";
@@ -171,5 +173,8 @@ mod tests {
         assert_eq!(row(&format!("{col}/len/unicode"), "state"), Some(json!("ignored")));
         assert_eq!(row(&format!("{col}/len/unicode"), "level"), None);
         assert_eq!(n.shard["subjects"][col]["len/all"]["failing"], json!(["len/ab"]));
+        let committed = report(None, None, None, &[subject]);
+        assert!(committed.get("commit").is_none());
+        assert_eq!(conformance(&committed).unwrap().commit, None);
     }
 }
