@@ -6,8 +6,9 @@ which tests those were. The site holds each claim against the bar the
 language's catalog sets, and shows the verdict as one column of the
 conformance matrix, with its history per version.
 
-There's no action that writes it: only you know your test format. A short
-script after your tests, the **runner**, writes the JSON, and
+There's no action that writes it: only you know your test format. A
+[runner](../understanding/runner.md) writes the JSON, either a short script
+after your tests or a harness built on the `langsframew-runner` crate, and
 `publish-report` publishes it. The exact format is in the
 [data contract](../reference/DATA.md#conformance);
 [How a feature gets proven](../understanding/proving-features.md) explains
@@ -31,6 +32,45 @@ Keep the mapping from tests to features in the language's repository when
 you can, so every implementation's runner uses the same one. Write down what
 each level means next to the catalog, too: `passes` has to mean the same
 thing in every column.
+
+### With `langsframew-runner`
+
+When the suite is a corpus of cases the runner puts to the implementation
+(see [Runner](../understanding/runner.md#the-harness)), the crate does steps
+2 to 4 but the level:
+
+```toml
+[dev-dependencies]
+langsframew-runner = { git = "https://github.com/Kinflou/langsframew", tag = "v0.6.0" }
+```
+
+Implement `Case` for your cases, and `Request` and `Reply` for their
+questions and answers to drive a process through `Lines` (or
+`Implementation`, to call a library in process). Then:
+
+```rust
+use langsframew_runner::claims::{self, Claim, State, Subject};
+use langsframew_runner::{run_all, Lines};
+
+let mut clox = Lines::new(child.stdin.take().unwrap(), BufReader::new(child.stdout.take().unwrap()));
+let outcomes = run_all(&cases, &mut clox)?;
+
+let mut subject = Subject { name: "clox".into(), ..Default::default() };
+for (feature, ids) in &features {        // feature id → its case ids
+    let mut claim = Claim::tested(ids, &outcomes);
+    if claim.state != State::Unsupported {
+        claim.level = Some(if claim.failing.is_empty() { "passes" } else { "builds" }.into());
+    }
+    subject.claims.insert(feature.clone(), claim);
+}
+let report = claims::report(&commit, Some(&run), None, &[subject]);
+std::fs::write("clox.claims.json", serde_json::to_string_pretty(&report)?)?;
+```
+
+`Claim::tested` sets `state` from the outcomes (`unsupported` when every case
+was not implemented, `partial` when some were), and `proven_by` and `failing`
+from the cases that ran. A feature the implementation deliberately leaves
+out is `Claim::new(State::Ignored)`.
 
 
 ## The report

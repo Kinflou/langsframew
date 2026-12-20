@@ -484,6 +484,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "langsframew-runner"
+version = "0.5.0"
+dependencies = [
+ "langsframew",
+ "serde_json",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"

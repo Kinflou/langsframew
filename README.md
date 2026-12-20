@@ -21,7 +21,9 @@ repository's own CI, and blocking a pull request stays that CI's decision.
   to its own `reports` branch; every commit that changes a report is one
   version. Conformance results are claims reports: what each implementation
   says it supports, and how far its evidence got on the feature's ladder
-  (docs/reference/DATA.md "conformance", "Catalogs", "Verdicts").
+  (docs/reference/DATA.md "conformance", "Catalogs", "Verdicts"), written by a
+  runner: a script, or a harness on **`langsframew-runner`**
+  ([`crates/langsframew-runner/`](docs/understanding/runner.md)).
 - **`langsframew collect`** ([`crates/langsframew/`](crates/langsframew/README.md))
   walks those histories and writes the dataset; **`site/`** (SvelteKit,
   static) renders it.
@@ -40,6 +42,9 @@ reports, versions), the [data contract](docs/reference/DATA.md), and the
 
 - [`crates/langsframew/`](crates/langsframew/README.md): the collector and
   the actions' report producers, as one binary; running it, and its tests.
+- [`crates/langsframew-runner/`](docs/understanding/runner.md): the runner
+  library producers' CI links; `cargo test -p langsframew-runner` checks its
+  claims reports against the collector's own reading.
 - [`site/`](site/README.md): running the site, and its budget tests.
 - [`docs/`](docs/): the book, in [mdBook](https://rust-lang.github.io/mdBook/).
   Install the version the docs workflow pins, then serve it:

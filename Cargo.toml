@@ -1,3 +1,3 @@
 [workspace]
-members = ["crates/langsframew"]
+members = ["crates/langsframew", "crates/langsframew-runner"]
 resolver = "3"
