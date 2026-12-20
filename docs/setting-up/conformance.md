@@ -1,0 +1,157 @@
+# Conformance tests
+
+A claims report records, for every feature of a language, what an
+implementation says about it (`state`), how far its tests got (`level`) and
+which tests those were. The site holds each claim against the bar the
+language's catalog sets, and shows the verdict as one column of the
+conformance matrix, with its history per version.
+
+There's no action that writes it: only you know your test format. A short
+script after your tests, the **runner**, writes the JSON, and
+`publish-report` publishes it. The exact format is in the
+[data contract](../reference/DATA.md#conformance);
+[How a feature gets proven](../understanding/proving-features.md) explains
+catalogs, ladders and verdicts.
+
+
+## Writing a runner
+
+A runner is usually a short script in the implementation's CI, after the
+tests run, that:
+
+1. maps each test to a feature (by directory, by a tag in the test file, or by
+   a table you keep);
+2. for each feature, sets `level` to the highest ladder level whose condition
+   held, and lists the tests in `proven_by` and the failures in `failing`;
+3. sets `state` from what the implementation declares: a feature it doesn't
+   implement is `unsupported` or `ignored`, not `supported` with no level;
+4. writes the claims report with the run's `commit` and `run` URL.
+
+Keep the mapping from tests to features in the language's repository when
+you can, so every implementation's runner uses the same one. Write down what
+each level means next to the catalog, too: `passes` has to mean the same
+thing in every column.
+
+
+## The report
+
+```json
+// clox.claims.json
+{
+  "format": 1, "commit": "4be1…", "run": "https://github.com/…/runs/1234",
+  "toolchain": "gcc 15.2.1",
+  "subjects": [{
+    "name": "clox",
+    "claims": {
+      "closures/upvalue-capture": {
+        "state": "supported",
+        "level": "passes",
+        "proven_by": ["test/closures/close_over_later_variable.lox",
+                      "test/closures/nested_closure.lox"],
+        "failing": []
+      },
+      "classes/inheritance": {
+        "state": "partial",
+        "level": "builds",
+        "proven_by": ["test/classes/inherit_methods.lox"],
+        "failing": ["test/classes/inherit_methods.lox"],
+        "note": "Single inheritance only.",
+        "tracking": "https://github.com/…/issues/88"
+      }
+    }
+  }]
+}
+```
+
+- `commit` is required: `publish-report` refuses a report without it, and
+  skips one older than the report already published.
+- `note` and `tracking` (an issue or pull request) show on the cell.
+- A feature the report leaves out has no claim, and no verdict, at that
+  version; the catalog still lists it as a row.
+
+**One subject per column.** When one build runs on several targets or
+configurations, give each its own subject with `axes`; each becomes its own
+column, `clox[target=x86_64-unknown-linux-gnu]`:
+
+```json
+"subjects": [
+  { "name": "clox", "axes": { "target": "x86_64-unknown-linux-gnu" }, "claims": { … } },
+  { "name": "clox", "axes": { "target": "wasm32-wasip2" }, "claims": { … } }
+]
+```
+
+Neither a name nor an axis value may contain `/`.
+
+
+## A workflow
+
+Run it on every push to the default branch, not on pull requests: every
+commit that changes the published report is one version.
+
+```yaml
+name: conformance
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write                    # publish-report commits to `reports`
+
+jobs:
+  conformance:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Test
+        continue-on-error: true      # a failing test is a claim's level, not a failed workflow
+        run: make test 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Write the claims report
+        env:
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: ./tools/claims.py --log "$RUNNER_TEMP/test.log" --commit "$GITHUB_SHA" --run "$RUN" >clox.claims.json
+      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.5.0
+        with:
+          reports: clox.claims.json
+```
+
+Then, in the config repository's `sources.yaml`, declare the matrix once and
+add a source for each implementation's report:
+
+```yaml
+matrix:
+  - id: lox
+    description: Lox features × implementations.
+    catalog: { repo: lox, path: features.yaml }
+
+source:
+  - id: lox-clox
+    kind: conformance
+    matrix: lox
+    title: clox
+    repo: clox
+    branch: reports
+    path: clox.claims.json
+    ledger: conformance/acknowledged.yaml   # optional, see below
+```
+
+Every source with the same `matrix` lands in one table, so another
+implementation, in its own repository, joins it with one more source.
+
+
+## Reading it on the site
+
+- A claim whose level reached the feature's `requires` is **proven**; one
+  that says `supported` but falls short is **unproven**. The full table is
+  in the data contract's "Verdicts".
+- A claim that was proven and no longer is becomes **regressed**, marked at
+  the version that dropped it. When the drop is deliberate, acknowledge it in
+  the implementation's ledger in the same pull request;
+  [Ledgers](../understanding/ledgers.md) explains how.
+- Opening a cell shows the state, level, note, tracking link, the tests in
+  `proven_by` and `failing`, and the CI run, so any verdict can be checked.
+- A fuzz campaign can raise a claim further: a language whose ladder has a
+  `fuzzed` level lets a runner report it once the feature's
+  [fuzz targets](fuzzing.md) ran clean.

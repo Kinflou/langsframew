@@ -58,7 +58,7 @@ jobs:
 
 `build-site` takes `sources` (default `sources.yaml`, else `sources.toml`), `output` (default
 `_site`), `base-path`, `cache` and `token`; see its
-[`action.yml`](../.github/actions/build-site/action.yml).
+[`action.yml`](https://github.com/Kinflou/langsframew/blob/main/.github/actions/build-site/action.yml).
 
 `setup` puts the `langsframew` binary on PATH, to run it yourself. For
 example, a frequent schedule can collect with `--no-network` and
@@ -71,7 +71,7 @@ Observatory's `site.yml` does this.
 
 Producers publish with `publish-report` (`permissions: contents: write`, a
 checkout with `fetch-depth: 0`, and never from a pull request: see its
-[`action.yml`](../.github/actions/publish-report/action.yml)):
+[`action.yml`](https://github.com/Kinflou/langsframew/blob/main/.github/actions/publish-report/action.yml)):
 
 ```yaml
 - uses: Kinflou/langsframew/.github/actions/publish-report@v0.5.0
@@ -99,29 +99,12 @@ with its inputs in its `action.yml`:
     output: reports/rust.compile.json
     args: --workspace --release  # cargo build arguments (a clean build)
     runner: github-hosted        # the machine class; times compare per runner
-# Fuzzing: each fuzz job records its target, then one job combines them.
-- uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.5.0
-  with:
-    mode: target
-    name: ids_parse
-    log: ${{ runner.temp }}/fuzz.log   # libFuzzer's output, -print_final_stats=1
-    corpus: core/fuzz/corpus/ids_parse
-    artifacts: core/fuzz/artifacts/ids_parse
-    toolchain: rustc …
-    fragment: ${{ runner.temp }}/stats/ids_parse.json
-- uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.5.0   # optional
-  with:
-    mode: proptest
-    log: ${{ runner.temp }}/proptest.log   # cargo test's output
-    cases: 100000
-    fragment: ${{ runner.temp }}/stats/proptest.json
-- uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.5.0
-  with:
-    mode: combine
-    fragments: ${{ runner.temp }}/stats   # the downloaded fragments
-    expect: ids_parse ids_compile idp_parse
-    output: reports/core.fuzz.json
 ```
+
+[Conformance tests](conformance.md) (claims reports, written by your own
+runner), [Fuzzing](fuzzing.md) (`report-fuzz`, a job per target and one that
+combines them) and [Benchmarks](benchmarks.md) (written by your own harness)
+each have a page of their own.
 
 The coverage and compile actions expect the Rust toolchain to be set up
 already. Every action runs the `langsframew` binary: the one attached to the

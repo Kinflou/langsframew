@@ -1,8 +1,15 @@
-# Documentation
+# langsframew
 
-- [Continuous Integration (CI)](CI.md): publishing a site, and the actions
-  that produce reports.
-- [Data contract](../DATA.md): the `sources.yaml` format, every report kind,
-  catalogs, verdicts and ledgers, and the dataset the site reads.
-- [Design](design.md): what langsframew is for, its model of a language, and
-  how it got here.
+langframew (Languages Framework) is a framework for describing and proving
+programming languages and their implementations as factually as possible,
+for any of their versions.
+
+
+What a language and its implementations can **prove**, version by version:
+which features each implementation supports and how strong the evidence is,
+next to benchmarks, fuzzing, size, compile times, coverage and CI. Every
+published version can be opened, and any two (or more) compared.
+
+It observes and doesn't gate: tests, conformance runs and fuzzers run in each
+repository's own CI, and blocking a pull request stays that CI's decision.
+

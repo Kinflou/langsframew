@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
 
 # Nothing is deployed from here yet; a demo of this repository's own comes
-# later.
+# later, under demo/ in the docs workflow's Pages artifact (the book is the
+# root).
 # A newer push to the same pull request supersedes this run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

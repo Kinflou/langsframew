@@ -34,6 +34,21 @@
       "depNameTemplate": "taiki-e/cargo-llvm-cov",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "description": [
+        "The mdBook version the docs workflow passes to taiki-e/install-action (`tool: mdbook@x.y.z`)"
+      ],
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "tool:\\s*mdbook@(?<currentValue>[0-9][^\\s\"']*)"
+      ],
+      "depNameTemplate": "rust-lang/mdBook",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
     }
   ],
   "packageRules": [
