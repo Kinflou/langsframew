@@ -41,7 +41,7 @@ When the suite is a corpus of cases the runner puts to the implementation
 
 ```toml
 [dev-dependencies]
-langsframew-runner = { git = "https://github.com/Kinflou/langsframew", tag = "v0.5.1" }
+langsframew-runner = { git = "https://github.com/Kinflou/langsframew", tag = "v0.5.2" }
 ```
 
 Implement `Case` for your cases, and `Request` and `Reply` for their
@@ -152,7 +152,7 @@ jobs:
         env:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ./tools/claims.py --log "$RUNNER_TEMP/test.log" --commit "$GITHUB_SHA" --run "$RUN" >clox.claims.json
-      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.5.1
+      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.5.2
         with:
           reports: clox.claims.json
 ```

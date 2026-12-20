@@ -21,19 +21,12 @@ fn text(t: &Map<String, Value>, k: &str) -> Option<String> {
 }
 
 /// `{id: {title, description, requires, levels}}` from a features list or a
-/// features file, which have no ladders.
+/// JSON catalog: a catalog whose features are under `features`.
 pub fn feature_map(doc: &Value) -> Result<Map<String, Value>> {
-    let items = doc.get("features").and_then(Value::as_array).ok_or("no `features` list")?;
-    items
-        .iter()
-        .map(|f| {
-            let id = f.get("id").and_then(Value::as_str).ok_or("a feature needs a string `id`")?;
-            Ok((
-                id.to_string(),
-                json!({"title": f["title"], "description": f["description"], "requires": null, "levels": null}),
-            ))
-        })
-        .collect()
+    let items = doc.get("features").filter(|f| f.is_array()).ok_or("no `features` list")?;
+    let mut doc = doc.as_object().cloned().unwrap_or_default();
+    doc.insert("feature".into(), items.clone());
+    catalog_map(&Value::Object(doc))
 }
 
 /// `{id: {title, description, requires, levels}}` from a catalog.
@@ -129,6 +122,16 @@ mod tests {
         ] {
             assert!(catalog_map(&doc).is_err(), "{doc}");
         }
+    }
+
+    #[test]
+    fn json_catalogs_carry_ladders() {
+        let doc = json!({"ladder": [{"id": "l", "levels": ["a", "b"]}],
+                         "features": [{"id": "f", "title": "F", "ladder": "l", "requires": "b"}, {"id": "g"}]});
+        let m = feature_map(&doc).unwrap();
+        assert_eq!(m["f"], json!({"title": "F", "description": null, "requires": "b", "levels": ["a", "b"]}));
+        assert_eq!(m["g"]["levels"], Value::Null);
+        assert!(feature_map(&json!({"features": [{"id": "f", "ladder": "l"}]})).is_err());
     }
 
     #[test]

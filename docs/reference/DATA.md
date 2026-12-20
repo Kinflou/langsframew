@@ -396,8 +396,10 @@ Two formats, by extension:
       requires: passes                          # optional: a level of its ladder
   ```
 
-- `.json`: `{ "features": [{ id, title, description }] }`, with no ladders
-  (as generation's `features.json` and the specification's).
+- `.json`: the same, with the features under `features` instead of
+  `feature`: `{ "ladder"?: [...], "features": [{ id, title, description,
+  ladder?, requires? }] }` (as the specification's `features.json`). Without
+  `ladder`, it's a plain features list.
 
 A catalog that doesn't parse, or breaks a rule above, unpublishes the source.
 
