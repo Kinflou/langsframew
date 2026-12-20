@@ -6,13 +6,15 @@
 
 	let { children } = $props();
 	let sources = $state<ManifestSource[]>([]);
+	let components = $state(0);
 	onMount(() => {
-		loadManifest().then((m) => (sources = m.sources), () => {});
+		loadManifest().then((m) => ((sources = m.sources), (components = m.components.length)), () => {});
 	});
 
-	// One link per kind the manifest has a source of.
+	// Components when there are any, then one link per kind the manifest has a source of.
 	let nav = $derived([
 		{ href: '/', label: 'Overview' },
+		...(components ? [{ href: '/component/', label: 'Components' }] : []),
 		...KINDS.filter((k) => sources.some((s) => s.kind === k.kind)).map((k) => ({ href: `/${k.kind}/`, label: k.label }))
 	]);
 	function active(href: string) {

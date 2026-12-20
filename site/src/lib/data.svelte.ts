@@ -38,6 +38,17 @@ export interface MatrixInfo {
 	id: string;
 	description: string | null;
 }
+/** A declared `component`: a binary or library (DATA.md "Components"). */
+export interface ComponentInfo {
+	id: string;
+	title: string;
+	type: 'binary' | 'library';
+	description: string | null;
+	/** The sources with any row of it, in the sources file's order. */
+	sources: string[];
+	/** Its members file: per source, its keys. */
+	members: string;
+}
 export const ratioTitle = (p: Project) => (p.baseline ? `Benchmarks: ratio to ${p.baseline.name}` : 'Benchmarks: ratio');
 export interface Manifest {
 	format: number;
@@ -45,6 +56,7 @@ export interface Manifest {
 	project: Project;
 	matrices: MatrixInfo[];
 	sources: ManifestSource[];
+	components: ComponentInfo[];
 	/** The overview cards' data: one small file (DATA.md "Summary"). */
 	summary: string;
 }
@@ -165,6 +177,18 @@ export function loadManifest(): Promise<Manifest> {
 /** Every ok source's card, keyed by source id. */
 export function loadSummary(): Promise<Record<string, CardSummary>> {
 	return loadManifest().then((m) => fetchData<{ sources: Record<string, CardSummary> }>(m.summary)).then((x) => x.sources);
+}
+
+/** A component's keys, per source id. */
+export function loadMembers(c: ComponentInfo): Promise<Record<string, string[]>> {
+	return fetchData<{ sources: Record<string, string[]> }>(c.members).then((x) => x.sources);
+}
+
+/** `clox[target=x86_64-unknown-linux-gnu]` → its name and axes (DATA.md "conformance"). */
+export function parseSubject(subject: string) {
+	const m = /^(.*)\[(.*)\]$/.exec(subject);
+	if (!m) return { name: subject, axes: [] as [string, string][] };
+	return { name: m[1], axes: m[2].split(',').map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)] as [string, string]) };
 }
 
 /**

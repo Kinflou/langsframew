@@ -3,7 +3,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { UrlState } from './url.svelte';
-	import { VERDICTS, loadManifest, loadSource, mark, shortCommit, shortDate, type ManifestSource, type Source, type Value } from './data.svelte';
+	import { VERDICTS, loadManifest, loadSource, mark, parseSubject, shortCommit, shortDate, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
 	import type { AckEntry, Feature } from './data.svelte';
 	import VirtualTable from './VirtualTable.svelte';
@@ -79,12 +79,6 @@
 		});
 		return out;
 	});
-	/** `clox[target=x86_64-unknown-linux-gnu]` → its name and axes (DATA.md "conformance"). */
-	function parseSubject(subject: string) {
-		const m = /^(.*)\[(.*)\]$/.exec(subject);
-		if (!m) return { name: subject, axes: [] as [string, string][] };
-		return { name: m[1], axes: m[2].split(',').map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)] as [string, string]) };
-	}
 	// Header spans: neighbouring columns of one name share it, each showing only its axes.
 	let spans = $derived.by(() => {
 		const out: { name: string; n: number }[] = [];

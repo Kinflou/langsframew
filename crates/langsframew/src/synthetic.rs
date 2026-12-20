@@ -4,6 +4,7 @@
 //! normalisers and writers, so the format can't drift. A fixed seed makes it
 //! the same on every run.
 
+use crate::collect::config::Component;
 use crate::collect::git::Tag;
 use crate::collect::normalise::{self, normaliser};
 use crate::collect::publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
@@ -385,11 +386,57 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                "updated_at": fmt(start + secs), "html_url": format!("https://example.invalid/runs/{}", 10_000 + i)})
     })?;
 
+    // components: every kind attributed to one, some of a source to one and the rest to another
+    let component = |id: &str, title: &str, typ: &str, patterns: &[(&str, &[&str])]| Component {
+        id: id.into(),
+        title: title.into(),
+        typ: typ.into(),
+        description: json!(format!("Synthetic {typ}.")),
+        patterns: patterns
+            .iter()
+            .map(|(sid, ps)| (sid.to_string(), ps.iter().map(|p| glob::Pattern::new(p).expect("a pattern")).collect()))
+            .collect(),
+    };
+    let components = [
+        component(
+            "runtime-a",
+            "Runtime A",
+            "library",
+            &[
+                ("syn-bench", &["suite[0-4]/**"]),
+                ("syn-fuzz", &["target_[0-3]", "proptest", "proptest/**"]),
+                ("syn-wire-a", &["a"]),
+                ("syn-size", &["ffi/**"]),
+                ("syn-compile", &["crate-[0-3]"]),
+                ("syn-coverage", &["unit-[0-2]"]),
+            ],
+        ),
+        component(
+            "runtime-b",
+            "Runtime B",
+            "library",
+            &[("syn-bench-ts", &["**"]), ("syn-wire-b", &["b"]), ("syn-wire-b-wasm", &["b"])],
+        ),
+        component(
+            "codegen",
+            "Code generator",
+            "binary",
+            &[
+                ("syn-codegen", &["*"]),
+                ("syn-fuzz", &["target_[4-6]"]),
+                ("syn-size", &["cli/**"]),
+                ("syn-compile", &["crate-7"]),
+                ("syn-coverage", &["unit-5"]),
+                ("syn-ci", &["release"]),
+            ],
+        ),
+    ];
     write_manifest(
         out,
         &em.entries,
         &json!({"title": "Synthetic Observatory", "baseline": {"source": "syn-bench", "name": "Rust"}}),
         &json!([{"id": "wire", "description": "Wire features × runtimes."},
                 {"id": "codegen", "description": "Generator features × target languages."}]),
+        &components,
     )
 }

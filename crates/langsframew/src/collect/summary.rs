@@ -180,7 +180,7 @@ pub fn card_summary(index: &Value, cols: &Cols) -> Value {
            "spark": spark, "sparkLabel": label, "badge": badge})
 }
 
-fn read_json(path: &Path) -> std::io::Result<Value> {
+pub fn read_json(path: &Path) -> std::io::Result<Value> {
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
 

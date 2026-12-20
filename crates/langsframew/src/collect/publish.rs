@@ -1,8 +1,9 @@
 //! Writing the dataset (DATA.md "Output layout").
 
+use super::config::Component;
 use super::git::Tag;
 use super::normalise::add_verdicts;
-use super::{Key, UNRELEASED, Version, summary};
+use super::{Key, UNRELEASED, Version, summary, warn};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -155,12 +156,65 @@ fn now_utc() -> String {
     t.format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
-pub fn write_manifest(out: &Path, entries: &[Value], project: &Value, matrices: &Value) -> std::io::Result<()> {
+pub fn write_manifest(
+    out: &Path,
+    entries: &[Value],
+    project: &Value,
+    matrices: &Value,
+    components: &[Component],
+) -> std::io::Result<()> {
+    let components = components.iter().map(|c| write_component(out, entries, c)).collect::<Result<Vec<_>, _>>()?;
     let manifest = json!({
         "format": super::FORMAT, "generated": now_utc(), "sources": entries,
         "summary": summary::write_summary(out, entries)?, "project": project, "matrices": matrices,
+        "components": components,
     });
     std::fs::write(out.join("manifest.json"), serde_json::to_vec(&manifest)?)
+}
+
+/// What a pattern of a component is matched against: the key, or a conformance key's subject name.
+fn matched_part<'a>(kind: &str, key: &'a str) -> &'a str {
+    if kind != "conformance" {
+        return key;
+    }
+    let subject = key.split_once('/').map_or(key, |(s, _)| s);
+    subject.split_once('[').map_or(subject, |(name, _)| name)
+}
+
+/// Write a component's members file (`sources/component-<id>.<hash>.json`): per
+/// published source, its keys that a pattern matches. Returns its manifest entry.
+fn write_component(out: &Path, entries: &[Value], c: &Component) -> std::io::Result<Value> {
+    const OPTS: glob::MatchOptions = glob::MatchOptions {
+        case_sensitive: true,
+        require_literal_separator: true,
+        require_literal_leading_dot: false,
+    };
+    let mut members = Map::new();
+    for (sid, pats) in &c.patterns {
+        let Some(e) = entries.iter().find(|e| e["id"] == sid.as_str() && e["status"] == "ok") else { continue };
+        let index = summary::read_json(&out.join(e["index"].as_str().expect("an index path")))?;
+        let kind = index["kind"].as_str().unwrap_or("");
+        let mut keys: Vec<&str> =
+            index["metrics"].as_array().into_iter().flatten().filter_map(|m| m["key"].as_str()).collect();
+        keys.dedup(); // sorted by key
+        let mut used = vec![false; pats.len()];
+        keys.retain(|k| {
+            let part = matched_part(kind, k);
+            let hits: Vec<usize> = (0..pats.len()).filter(|&i| pats[i].matches_with(part, OPTS)).collect();
+            hits.iter().for_each(|&i| used[i] = true);
+            !hits.is_empty()
+        });
+        for (p, _) in pats.iter().zip(&used).filter(|(_, u)| !**u) {
+            warn(&format!("component {}: {sid}: {:?} matches nothing", c.id, p.as_str()));
+        }
+        if !keys.is_empty() {
+            members.insert(sid.clone(), keys.into());
+        }
+    }
+    let sources: Vec<&String> = c.patterns.keys().filter(|s| members.contains_key(*s)).collect();
+    let file = put(out, "sources", &format!("component-{}", c.id), &json!({ "sources": members }))?;
+    Ok(json!({"id": c.id, "title": c.title, "type": c.typ, "description": c.description,
+              "sources": sources, "members": file}))
 }
 
 pub fn manifest_entry(src: &Meta, index: Result<String, String>) -> Value {

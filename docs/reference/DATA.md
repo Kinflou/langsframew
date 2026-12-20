@@ -53,6 +53,15 @@ source:
     path: runtime/conformance/reports/rust.json
     # conformance only: this source's catalog (the default branch's tip), over the matrix's
     features: { repo: specification, path: features.json }
+
+component:                                      # optional; see "Components"
+  - id: runtime                                 # [a-z0-9-]+, unique
+    title: Rust runtime                         # default: the id
+    type: library                               # library | binary
+    description: The runtime crate.             # optional
+    match:                                      # source id → patterns over its keys
+      runtime-bench: ['rpc/**', 'framing/**']
+      wire-rust: [rust]                         # conformance: the subjects' names
 ```
 
 **TOML.** The sources file, ledgers and catalogs are YAML, or TOML when the
@@ -91,6 +100,7 @@ from scratch on every run, so a new tag regroups older versions on its own.
 <out>/
   manifest.json                       # never hashed; the only fixed name
   sources/summary.<hash>.json
+  sources/component-<id>.<hash>.json  # one per component
   sources/<id>/index.<hash>.json
   sources/<id>/releases.<hash>.json
   sources/<id>/cycle-<cycle>.<hash>.json
@@ -113,6 +123,9 @@ byte-identical output and the same names. Paths inside files are relative to
   "project": { "title": "Example Observatory",
                "baseline": { "source": "runtime-bench", "name": "Rust" } },
   "matrices": [ { "id": "wire", "description": "Wire features × runtimes." } ],
+  "components": [ { "id": "runtime", "title": "Rust runtime", "type": "library",
+                    "description": "The runtime crate.", "sources": ["runtime-bench", "wire-rust"],
+                    "members": "sources/component-runtime.5b0e….json" } ],
   "sources": [
     { "id": "runtime-bench", "kind": "bench", "title": "Rust runtime",
       "repo": "runtime", "matrix": null,
@@ -132,6 +145,9 @@ defaults for a manifest that doesn't have them.
 A source that fails for any reason (unreachable, no versions, a report that
 doesn't parse) is `"unpublished"` with a `reason`; the run still succeeds. The
 collector exits non-zero only on a bad sources file or `--strict`.
+
+`components` is one entry per declared component, in the sources file's
+order (`[]` when none); see "Components".
 
 `summary` is the path of the summary file (below); the site reads it, and
 only it, for the overview and the `/<kind>/` index pages.
@@ -162,6 +178,35 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
 - `badge`: the status line, `{ "text", "cls" }` (`cls` is a swatch class, or
   `""` for none), computed at the latest version; `null` for bench, or when
   the row it needs is missing.
+
+
+### Components
+
+A component is a binary or a library, and which rows of the sources are its.
+It doesn't change any source's files: the site shows a page per component that
+collects its rows from every source.
+
+A component's `match` maps a source id to glob patterns. A pattern is matched
+against each row's `key`, or for a conformance source against each subject's
+name (the column without its axes, so `clox` matches
+`clox[target=x86_64-unknown-linux-gnu]` and every other target). `*`, `?` and
+`[…]` stay within one `/`-separated segment, and `**` as a whole segment
+matches any number of them (`rpc/**`; `**` alone takes the whole source). A row
+may belong to more than one component. A bad pattern, or a source id that isn't
+declared, is a bad sources file. A pattern that matches nothing in a published
+source is a warning.
+
+`component-<id>.<hash>.json` holds the matched keys of each published source,
+sorted, each key once (whatever its metrics); a source with none, or an
+unpublished one, is left out:
+
+```json
+{ "sources": { "runtime-bench": ["framing/decode/16", "rpc/answer"],
+               "wire-rust": ["rust/envelope", "rust/handshake"] } }
+```
+
+In the manifest's entry, `sources` lists the source ids in that file, in the
+sources file's order, and `members` is the file's path.
 
 
 ### `index.<hash>.json`
