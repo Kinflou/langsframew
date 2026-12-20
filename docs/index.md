@@ -1,6 +1,6 @@
 # langsframew
 
-langframew (Languages Framework) is a framework for describing and proving
+langsframew (Languages Framework) is a framework for describing and proving
 programming languages and their implementations as factually as possible,
 for any of their versions.
 
