@@ -20,9 +20,11 @@ pieces fit; it doesn't repeat every rule.
    is **proven**. It does this for every version, so you also see when a
    feature became proven and when it stopped being.
 
-langsframew never runs a test. The judgement of whether a test passed is made
-in the implementation's CI; langsframew's job is to hold that judgement
-against the language's bar, and to keep the history.
+The collector never runs a test. The judgement of whether a test passed is
+made in the implementation's CI (with the
+[`langsframew-runner`](runner.md) crate, or your own script); the
+collector's job is to hold that judgement against the language's bar, and to
+keep the history.
 
 
 ## Who decides what

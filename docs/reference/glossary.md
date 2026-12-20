@@ -168,10 +168,12 @@ it regrades every version on the next collection.
 
 ### Runner
 
-The script in an implementation's CI that turns its test results into a
-[claims report](#claims-report): it maps tests to [features](#feature) and
-works out each claim's [level](#level). Each language writes its own.
-[Writing one](../setting-up/conformance.md#writing-a-runner)
+What turns an implementation's tests into a
+[claims report](#claims-report), in its CI: it maps tests to
+[features](#feature) and works out each claim's [level](#level). A script
+over the suite's results, or a harness built on the `langsframew-runner`
+crate. [Runner](../understanding/runner.md),
+[writing one](../setting-up/conformance.md#writing-a-runner)
 
 ### Source
 
