@@ -195,6 +195,20 @@ impl Repo {
         Ok(res)
     }
 
+    /// Each `rev:path`'s object id, or None where there's nothing at it.
+    pub fn objects(&self, specs: &[String]) -> Result<Vec<Option<String>>, SourceError> {
+        Ok(self
+            .cat_file(specs, true)?
+            .into_iter()
+            .map(|o| o.map(|h| String::from_utf8_lossy(&h).into_owned()))
+            .collect())
+    }
+
+    /// The commit at a branch's tip.
+    pub fn tip(&self, branch: &str) -> Result<String, SourceError> {
+        Ok(self.stdout(&["rev-parse", &self.branch(branch)?])?.trim().to_string())
+    }
+
     /// Each `rev:path`'s content, or None where the file isn't there.
     pub fn file(&self, rev: &str, path: &str) -> Result<Option<Vec<u8>>, SourceError> {
         Ok(self.cat_file(&[format!("{rev}:{path}")], false)?.pop().flatten())

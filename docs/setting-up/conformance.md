@@ -115,6 +115,11 @@ collector reads it as measuring the commit that changed it.
 - `commit` is required: `publish-report` refuses a report without it, and
   skips one older than the report already published.
 - `note` and `tracking` (an issue or pull request) show on the cell.
+- A top-level `sources` map can say where each test is, `{ "path", "span"?,
+  "repo"?, "commit"? }` by test id; or the source's `locate` template can,
+  when test ids are paths (`locate: { repo: lox, path: "{key}" }` for a shared
+  suite in the language's repository). The site links each test to its file
+  at the commit that ran; see the data contract's "Locations".
 - `fuzzed_by` names the fuzz targets (or `proptest/<property>`) that exercise
   the feature, and `benched_by` the benchmarks that measure it, as keys of the
   implementation's fuzz and bench sources (see below).

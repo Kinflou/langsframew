@@ -5,8 +5,9 @@
 	import { UrlState } from './url.svelte';
 	import { VERDICTS, featureHref, loadManifest, loadSource, mark, parseSubject, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
-	import type { AckEntry, Claim, ConfShard, Feature } from './data.svelte';
+	import type { AckEntry, Claim, ConfShard, Feature, Location } from './data.svelte';
 	import VirtualTable from './VirtualTable.svelte';
+	import Code from './Code.svelte';
 	import VerdictHistory, { VERDICT_FILL, provenOf } from './VerdictHistory.svelte';
 
 	interface Column {
@@ -211,6 +212,7 @@
 		url.set({ cell: `${srcs[c.k].index.id}.${c.subject}/${feat}` });
 	}
 	let cellShard = $state<Claim | null>(null);
+	let cellLocs = $state<Record<string, Location>>({});
 	let cellShardFor = $state('');
 	$effect(() => {
 		if (!cell) return;
@@ -222,6 +224,7 @@
 			feat = cell.feat;
 		s.shard<ConfShard>(vi).then((sh) => {
 			cellShard = sh.subjects?.[subject]?.[feat] ?? null;
+			cellLocs = sh.locations ?? {};
 			cellShardFor = key;
 		});
 		s.loadAll(); // the timeline needs every version
@@ -465,12 +468,12 @@
 						{cellShard.level ?? '–'}{#if req}{' '}<span class="muted">(proven at {req})</span>{/if}
 						{#if cellShard.lowered}<div class="lowered">claimed {cellShard.lowered.from}; {cellShard.lowered.level} not reached: {whyText(cellShard.lowered)}</div>{/if}
 					</dd>
-					<dt>proven by</dt><dd>{#if cellShard.proven_by?.length}{#each cellShard.proven_by as p (p)}<code>{p}</code> {/each}{:else}–{/if}</dd>
+					<dt>proven by</dt><dd>{#if cellShard.proven_by?.length}{#each cellShard.proven_by as p (p)}<Code text={p} loc={cellLocs[p]} /> {/each}{:else}–{/if}</dd>
 					<dt>fuzzed by</dt><dd>{#if cellShard.fuzzed_by?.length}{#each cellShard.fuzzed_by as p (p)}<code>{p}</code> {/each}{:else}–{/if}</dd>
 					<dt>benched by</dt><dd>{#if cellShard.benched_by?.length}{#each cellShard.benched_by as p (p)}<code>{p}</code> {/each}{:else}–{/if}</dd>
 					<dt>note</dt><dd>{cellShard.note ?? '–'}</dd>
 					<dt>tracking</dt><dd>{#if cellShard.tracking}{#if isUrl(cellShard.tracking)}<a href={cellShard.tracking}>{cellShard.tracking}</a>{:else}{cellShard.tracking}{/if}{:else}–{/if}</dd>
-					<dt>failing</dt><dd>{#if cellShard.failing?.length}{#each cellShard.failing as p (p)}<code>{p}</code> {/each}{:else}–{/if}</dd>
+					<dt>failing</dt><dd>{#if cellShard.failing?.length}{#each cellShard.failing as p (p)}<Code text={p} loc={cellLocs[p]} /> {/each}{:else}–{/if}</dd>
 				</dl>
 			{/if}
 			{#if acks.length}

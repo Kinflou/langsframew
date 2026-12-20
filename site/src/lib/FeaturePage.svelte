@@ -6,8 +6,9 @@
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import Code from './Code.svelte';
 	import VerdictStrip from './VerdictStrip.svelte';
-	import { fmtNum, loadManifest, loadMembers, loadSource, parseSubject, shortCommit, shortDate, under, whyText, type AckEntry, type Claim, type ComponentInfo, type ConfShard, type Feature, type ManifestSource, type Source, type Value } from './data.svelte';
+	import { fmtNum, loadManifest, loadMembers, loadSource, parseSubject, shortCommit, shortDate, under, whyText, type AckEntry, type Claim, type ComponentInfo, type ConfShard, type Feature, type Location, type ManifestSource, type Source, type Value } from './data.svelte';
 
 	interface Column {
 		s: Source;
@@ -162,8 +163,22 @@
 		}
 		return out;
 	});
+	// Each evidence source's locations, at the version its row shows: `<source id>:<version>`.
+	let evLocs = $state<Record<string, Record<string, Location>>>({});
+	const evAt = (r: EvRow) => `${r.src?.index.id}:${r.vi ?? r.src?.latest()}`;
 	$effect(() => {
-		for (const r of evidence) if (r.src && r.vi !== null) r.src.loadVersion(r.vi);
+		for (const r of evidence) {
+			if (!r.src) continue;
+			if (r.vi !== null) r.src.loadVersion(r.vi);
+			const at = evAt(r);
+			if (!(at in evLocs))
+				r.src.shard<{ locations?: Record<string, Location> }>(r.vi ?? r.src.latest()).then(
+					(sh) => {
+						evLocs[at] = sh.locations ?? {};
+					},
+					() => {}
+				);
+		}
 	});
 	/** A row's values: the fuzz target's or property's at its version, a benchmark's newest. */
 	function evValues(r: EvRow): string {
@@ -307,8 +322,8 @@
 								<td>
 									{#if claim?.proven_by?.length || claim?.failing?.length}
 										<div class="tests">
-											{#each claim.proven_by ?? [] as t (t)}<code>{t}</code>{/each}
-											{#each claim.failing ?? [] as t (t)}<code class="failing" title="failing">✕ {t}</code>{/each}
+											{#each claim.proven_by ?? [] as t (t)}<Code text={t} loc={shards[c.s.index.id]?.locations?.[t]} />{/each}
+											{#each claim.failing ?? [] as t (t)}<Code text="✕ {t}" cls="failing" loc={shards[c.s.index.id]?.locations?.[t]} />{/each}
 										</div>
 									{:else}<span class="muted">–</span>{/if}
 								</td>
@@ -334,7 +349,7 @@
 	{#if evidence.length}
 		<section>
 			<h2>Evidence</h2>
-			<p class="muted">The fuzz targets and benchmarks each column names for it; a fuzz target at the version its checks read.</p>
+			<p class="muted">The fuzz targets and benchmarks each column names for it; a fuzz target at the version its checks read. A key opens its file; its values, its chart.</p>
 			<div class="scroll">
 				<table class="support">
 					<thead>
@@ -346,8 +361,10 @@
 							<tr>
 								<th>{r.c.title}</th>
 								<td>{r.kind === 'fuzz' ? 'fuzzed by' : 'benched by'}</td>
-								<td>{#if href}<a class="mono" {href}>{r.key}</a>{:else}<code>{r.key}</code>{/if}</td>
-								<td class="mono small">{r.src ? evValues(r) : `no ${r.kind} source`}{#if r.src && r.vi !== null}{' '}<span class="muted">at {r.src.index.versions[r.vi].label}</span>{/if}</td>
+								<td><Code text={r.key} loc={evLocs[evAt(r)]?.[r.key]} /></td>
+								<td class="mono small">
+									{#if href}<a {href}>{evValues(r)}</a>{:else}{r.src ? evValues(r) : `no ${r.kind} source`}{/if}{#if r.src && r.vi !== null}{' '}<span class="muted">at {r.src.index.versions[r.vi].label}</span>{/if}
+								</td>
 								<td>
 									{#if r.reason === undefined}<span class="muted">–</span>
 									{:else if r.reason === null}<span class="state"><span class="swatch s-pass"></span>ok</span>

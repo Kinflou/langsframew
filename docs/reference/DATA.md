@@ -43,6 +43,9 @@ source:
     # branch (its tip): accepted regressions (bench) or acknowledged ones
     # (conformance); see "Ledgers"
     ledger: runtime/core/benches/accepted-regressions.yaml
+    # optional: where a key's file is, when its name says (see "Locations");
+    # `{key}` is the key, `repo` defaults to the source's
+    locate: { path: "benches/{key}.rs" }
 
   - id: wire-rust
     kind: conformance
@@ -56,6 +59,8 @@ source:
     # conformance only, optional: the sources its claims' `fuzzed_by` and
     # `benched_by` keys are in (a declared source of that kind); see "Evidence"
     evidence: { fuzz: runtime-fuzz, bench: runtime-bench }
+    # conformance: `{key}` is a test id in `proven_by` or `failing`
+    locate: { repo: specification, path: "tests/{key}" }
 
 component:                                      # optional; see "Components"
   - id: runtime                                 # [a-z0-9-]+, unique
@@ -95,6 +100,51 @@ that deleted `path` is not a version. If `commit` isn't in the repository it
 stays as reported and the collector warns on stderr. A cycle's `date` is the
 tag commit's committer date (not the tag object's). Labels are recomputed
 from scratch on every run, so a new tag regroups older versions on its own.
+
+
+## Locations
+
+Where a key's file is: a benchmark, a fuzz target or property, an artifact, a
+test a claim names. Links point into the file **at the commit that was
+measured**, so they never go stale.
+
+Every report kind may carry a top-level `sources` map (`ci` has no report):
+
+```json
+"sources": {
+  "rpc/answer/16": { "path": "benches/rpc.rs", "span": [80, 112] },
+  "closures/upvalue": { "repo": "specification", "commit": "9f2c…", "path": "tests/closures.lox", "span": [14, 31] }
+}
+```
+
+The key is a row's `key` (a bench id, a fuzz target, `proptest/<property>`, an
+artifact, a crate, a unit), or for a conformance report a test id from
+`proven_by` or `failing`. `path` is required; `span` is optional, `[first,
+last]` lines, 1-based and inclusive: the part of the file that is the key,
+whatever it is (a function, a table's entry, a corpus case). `repo`, a declared
+repo, defaults to the source's.
+
+A source's `locate` gives the rest, for keys the report's `sources` doesn't
+name: `{ path, repo? }`, `path` with `{key}` replaced by the key.
+
+Each location is resolved to a commit:
+
+- `commit` when the report gives one (a commit of that repo);
+- otherwise the version's measured `commit`, when the repo is the source's;
+- otherwise the repo's default branch tip at collection time, and the
+  location is **unpinned**: it may not be the file that ran.
+
+A location whose `path` doesn't exist at that commit is dropped (a warning
+when the report named it; silently when `locate` made it up). A `span` that
+isn't two lines with `1 ≤ first ≤ last ≤` the file's length is dropped with
+a warning; the path stays.
+
+The shard of every version (`ci` aside) carries them:
+`"locations": { "<key>": { "path", "span", "commit", "pinned", "url" } }`,
+`span` `null` when absent, `pinned` `false` for an unpinned one, `url` the
+file on the repo's host (`<repo url>/blob/<commit>/<path>`, then `#L<first>`
+or `#L<first>-L<last>`). `{}` when there are none. A report's `sources` is
+never carried into the shard otherwise.
 
 
 ## Output layout
@@ -293,8 +343,9 @@ releases chunk holds the one `release` version of each released cycle (empty
 
 ### Shards: `v/<version id>.<hash>.json`
 
-The version's report, normalised per kind (below) and nothing else. Loaded
-only when one version is opened or two are compared in detail.
+The version's report, normalised per kind (below), with its `locations`
+(see "Locations") and nothing else. Loaded only when one version is opened
+or two are compared in detail.
 
 
 ## Kinds

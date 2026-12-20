@@ -85,6 +85,18 @@ source:
     ledger: core/benches/accepted-regressions.yaml   # optional, see below
 ```
 
+**Say where each benchmark is.** A top-level `sources` map gives each
+benchmark's file and the lines that are it, and the site links to them at the
+commit that was measured:
+
+```json
+"sources": { "ffi/abi/message/16": { "path": "benches/abi.rs", "span": [40, 72] } }
+```
+
+When file names follow the benchmark names, a `locate` template on the
+source does the same without the report: `locate: { path: "benches/{key}.rs" }`.
+See the data contract's "Locations".
+
 To compare sources (one implementation's benchmarks against another's), set
 the baseline in `project`:
 `baseline: { source: runtime-bench, name: Rust }`.

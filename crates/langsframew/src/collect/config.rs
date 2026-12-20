@@ -37,6 +37,14 @@ pub struct Source {
     pub features: Option<FileRef>,
     /// Conformance: the sources its claims' `fuzzed_by` and `benched_by` keys are in.
     pub evidence: Evidence,
+    /// Where a key's file is, when the report doesn't say (DATA.md "Locations").
+    pub locate: Option<Locate>,
+}
+
+/// A `locate` template: `path` with `{key}` replaced by the key, in `repo`.
+pub struct Locate {
+    pub repo: String,
+    pub path: String,
 }
 
 /// A conformance source's `evidence` (DATA.md "Evidence"): source ids.
@@ -285,8 +293,25 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
                 )));
             }
         };
+        let locate = match s.get("locate") {
+            None => None,
+            Some(Value::Object(l)) if !ci && l.keys().all(|k| k == "path" || k == "repo") => {
+                let at = l.get("repo").map_or(Some(repo.as_str()), Value::as_str).filter(|r| repos.contains_key(*r));
+                match (at, l.get("path").and_then(Value::as_str).filter(|p| !p.is_empty())) {
+                    (Some(r), Some(p)) => Some(Locate { repo: r.to_string(), path: p.to_string() }),
+                    _ => {
+                        return Err(ConfigError(format!(
+                            "source {id}: `locate` needs a `path`, and any `repo` declared"
+                        )));
+                    }
+                }
+            }
+            Some(_) => {
+                return Err(ConfigError(format!("source {id}: `locate` is a table of `path` and `repo`, not on ci")));
+            }
+        };
         let title = s["title"].clone();
-        sources.push(Source { id, kind, title, repo, branch, path, matrix, ledger, features, evidence });
+        sources.push(Source { id, kind, title, repo, branch, path, matrix, ledger, features, evidence, locate });
     }
     // Evidence names sources of its kind, declared anywhere in the file.
     for s in &sources {

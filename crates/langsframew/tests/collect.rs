@@ -146,7 +146,12 @@ fn fixture() -> &'static Fixture {
         git(&w, &["init", "-q", "-b", "main"], None);
         let features = json!({"features": [{"id": "envelope", "title": "Envelope", "description": "d1"},
                                             {"id": "handshake", "title": "Handshake", "description": "d2"}]});
-        let c1 = commit(&w, &[("src.txt", "1".into()), ("features.json", features.to_string())], "c1", "2026-01-01T10:00:00+00:00");
+        let c1 = commit(
+            &w,
+            &[("src.txt", "1".into()), ("features.json", features.to_string()), ("tests/a.lox", "print 1;\nprint 2;\n".into())],
+            "c1",
+            "2026-01-01T10:00:00+00:00",
+        );
         let wire = |s: Value| json!({"runtime": "rust", "support": s}).to_string();
         let c2 = commit(
             &w,
@@ -192,7 +197,14 @@ fn fixture() -> &'static Fixture {
         commit(&w, &[(b, bench(&c2, &[("a/b/16", 11), ("a/b/256", 21)]))], "r2", "2026-01-03T08:00:00+00:00");
         commit(&w, &[(b, bench(&c3, &[("a/b/16", 12), ("a/b/256", 22), ("solo", 6)]))], "r3", "2026-01-04T08:00:00+00:00");
         commit(&w, &[(b, bench(&"0".repeat(40), &[("a/b/16", 13), ("a/b/256", 23)]))], "r4", "2026-01-05T08:00:00+00:00");
-        commit(&w, &[(b, bench(&c4, &[("a/b/16", 14), ("a/b/256", 24), ("solo", 7)]))], "r5", "2026-01-06T08:00:00+00:00");
+        // r5 says where its benchmarks are: one with a span, one in another repo (unpinned), one
+        // missing, one at a named commit with a span past the file's end
+        let mut r5: Value = serde_json::from_str(&bench(&c4, &[("a/b/16", 14), ("a/b/256", 24), ("solo", 7)])).unwrap();
+        r5["sources"] = json!({"a/b/16": {"path": "tests/a.lox", "span": [2, 2]},
+                               "a/b/256": {"repo": "r2", "path": "features.json"},
+                               "solo": {"path": "nope.rs"},
+                               "other": {"repo": "r2", "commit": c1, "path": "src.txt", "span": [1, 9]}});
+        commit(&w, &[(b, r5.to_string())], "r5", "2026-01-06T08:00:00+00:00");
         let fuzz = json!({"commit": c1, "toolchain": "nightly", "date": "2026-01-02T00:00:00Z", "run": "http://run/1",
             "targets": {"t1": {"seconds": 60, "executions": 100, "corpus": 5, "findings": 0},
                         "t2": {"error": "build failed"}},
@@ -255,7 +267,13 @@ catalog = {{ repo = "r", path = "catalog.toml" }}
 
 [[repo]]
 name = "r"
-url = "{}"
+url = "{0}"
+default_branch = "main"
+tag = '{TAG}'
+
+[[repo]]
+name = "r2"
+url = "{0}"
 default_branch = "main"
 tag = '{TAG}'
 
@@ -277,6 +295,7 @@ repo = "r"
 branch = "main"
 path = "wire.json"
 features = {{ repo = "r", path = "features.json" }}
+locate = {{ path = "tests/{{key}}.lox" }}
 
 [[source]]
 id = "claims"
@@ -324,7 +343,7 @@ match = {{ bench = ["a/*/16", "a/b", "solo"], claims = ["clox"], wire = ["rust"]
             sources: self.sources(extra, name),
             out: self.root.join(out),
             cache: self.root.join("unused-cache"),
-            locals: HashMap::from([("r".to_string(), self.clone.clone())]),
+            locals: HashMap::from([("r".to_string(), self.clone.clone()), ("r2".to_string(), self.clone.clone())]),
             strict: false,
             network: true,
         }
@@ -335,6 +354,7 @@ match = {{ bench = ["a/*/16", "a/b", "solo"], claims = ["clox"], wire = ["rust"]
         Command::new(env!("CARGO_BIN_EXE_langsframew"))
             .arg("collect")
             .args(args)
+            .args(["--local", &format!("r2={}", self.clone.display())]) // the second repo, never cloned
             .env("SOURCE_DATE_EPOCH", "1700000000")
             .output()
             .unwrap()
@@ -500,6 +520,25 @@ fn evidence_names_sources_of_its_kind() {
 }
 
 #[test]
+fn locate_is_a_path_and_a_declared_repo() {
+    let f = fixture();
+    let src = "[[source]]\nid = \"b2\"\nkind = \"bench\"\ntitle = \"B\"\nrepo = \"r\"\nbranch = \"reports\"\npath = \"b.json\"\n";
+    for (i, extra) in [
+        format!("{src}locate = {{ repo = \"nope\", path = \"{{key}}\" }}\n"),
+        format!("{src}locate = {{ line = 1, path = \"{{key}}\" }}\n"),
+        format!("{src}locate = \"{{key}}\"\n"),
+        "[[source]]\nid = \"c2\"\nkind = \"ci\"\ntitle = \"C\"\nrepo = \"r\"\nlocate = { path = \"x\" }\n".to_string(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let p = f.sources(extra, &format!("bad-locate-{i}.toml"));
+        let o = f.cli(&["--sources", p.to_str().unwrap(), "--out", f.root.join("o-bad-loc").to_str().unwrap()]);
+        assert_eq!(o.status.code(), Some(2), "{extra}");
+    }
+}
+
+#[test]
 fn ledger_only_on_bench_and_conformance() {
     let f = fixture();
     let extra = "[[source]]\nid = \"f2\"\nkind = \"fuzz\"\ntitle = \"F\"\nrepo = \"r\"\nbranch = \"reports\"\npath = \"f.json\"\nledger = \"x.toml\"\n";
@@ -514,8 +553,51 @@ fn bench_shard() {
     let idx = load(out, "bench").1.unwrap();
     assert_eq!(
         chunk(out, &idx["versions"][0]["shard"]),
-        json!({"benches": {"a/b/16": {"instructions": 10}, "a/b/256": {"instructions": 20}, "solo": {"instructions": 5}}})
+        json!({"benches": {"a/b/16": {"instructions": 10}, "a/b/256": {"instructions": 20}, "solo": {"instructions": 5}},
+               "locations": {}})
     );
+}
+
+#[test]
+fn locations() {
+    let (f, out) = (fixture(), out());
+    let idx = load(out, "bench").1.unwrap();
+    let shard = chunk(out, &idx["versions"][4]["shard"]);
+    let tip = git(&f.root.join("work"), &["rev-parse", "main"], None);
+    let url = f.root.join("work").display().to_string();
+    assert_eq!(
+        shard["locations"],
+        json!({
+            "a/b/16": {"path": "tests/a.lox", "span": [2, 2], "commit": f.c[3], "pinned": true,
+                       "url": format!("{url}/blob/{}/tests/a.lox#L2", f.c[3])},
+            "a/b/256": {"path": "features.json", "span": null, "commit": tip, "pinned": false,
+                        "url": format!("{url}/blob/{tip}/features.json")},
+            "other": {"path": "src.txt", "span": null, "commit": f.c[0], "pinned": true,
+                      "url": format!("{url}/blob/{}/src.txt", f.c[0])}})
+    );
+    assert!(shard.get("sources").is_none());
+    // `locate`: a test id that is a file there gets it; one that isn't, nothing
+    let idx = load(out, "wire").1.unwrap();
+    let wire = chunk(out, &idx["versions"][0]["shard"]);
+    assert_eq!(wire["locations"].as_object().unwrap().keys().collect::<Vec<_>>(), ["a"]);
+    assert_eq!(wire["locations"]["a"]["path"], "tests/a.lox");
+}
+
+#[test]
+fn locations_warn_for_what_the_report_named() {
+    let f = fixture();
+    let o = f.cli(&[
+        "--sources",
+        f.sources("", "w.toml").to_str().unwrap(),
+        "--out",
+        f.root.join("o-w").to_str().unwrap(),
+        "--local",
+        &f.local(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("bench: sources.solo: nope.rs isn't in r"), "{err}");
+    assert!(err.contains("bench: sources.other: span (1, 9) isn't within src.txt"), "{err}");
+    assert!(!err.contains("sources.b"), "{err}"); // `locate` misses are quiet
 }
 
 #[test]
@@ -743,8 +825,10 @@ fn conformance_runtime_shape() {
         chunk(out, &idx["cycles"][1]["chunk"])["values"],
         json!([["partial"], ["regressed"], ["ignored"], ["ignored"]])
     );
+    let mut shard = chunk(out, &idx["versions"][0]["shard"]);
+    shard.as_object_mut().unwrap().remove("locations"); // see `locations`
     assert_eq!(
-        chunk(out, &idx["versions"][0]["shard"]),
+        shard,
         json!({"subjects": {"rust": {"envelope": {"state": "supported", "level": null, "reported_level": null,
                                                   "lowered": null, "proven_by": ["a", "b"], "fuzzed_by": null,
                                                   "benched_by": null, "note": null, "tracking": null, "failing": null}}},
@@ -832,7 +916,7 @@ fn size() {
     assert_eq!(chunk(out, &idx["releases"])["values"], json!([[1000], [400]]));
     assert_eq!(
         chunk(out, &idx["versions"][1]["shard"]),
-        json!({"artifacts": {"cli/x": {"bytes": 900, "gzip_bytes": null}}})
+        json!({"artifacts": {"cli/x": {"bytes": 900, "gzip_bytes": null}}, "locations": {}})
     );
 }
 

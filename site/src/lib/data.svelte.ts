@@ -147,6 +147,17 @@ export interface ConfShard {
 	subjects: Record<string, Record<string, Claim>>;
 	/** The evidence source's version the checks read. */
 	evidence: { fuzz: string | null };
+	locations: Record<string, Location>;
+}
+/** Where a key's or a test's file is, at a commit (DATA.md "Locations"); every shard but ci's has them. */
+export interface Location {
+	path: string;
+	/** `[first, last]` lines, 1-based. */
+	span: [number, number] | null;
+	commit: string;
+	/** False when it's the default branch's tip, not the commit that ran. */
+	pinned: boolean;
+	url: string;
 }
 /** `why` as a line: `t2: missing, proptest/p: failing`. */
 export const whyText = (l: Lowered) => l.why.map((w) => (w.key ? `${w.key}: ${w.reason}` : w.reason)).join(', ');

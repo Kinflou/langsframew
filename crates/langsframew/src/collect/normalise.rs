@@ -118,7 +118,7 @@ pub fn fuzz(rep: &Value) -> Result<Norm> {
         }
         norm.row(key("proptest", "cases"), num(pt.get("cases")), Some("cases"), "number");
     }
-    norm.shard = without(rep, &["commit", "toolchain", "date", "run"]);
+    norm.shard = without(rep, &["commit", "toolchain", "date", "run", "sources"]);
     Ok(norm.envelope(rep))
 }
 
@@ -347,7 +347,7 @@ pub fn compile(rep: &Value) -> Result<Norm> {
         norm.row(key(krate, &metric), num(u.get("seconds")), Some("s"), "number");
     }
     norm.row(key("total", &metric), num(rep.get("total_seconds")), Some("s"), "number");
-    norm.shard = without(rep, &["format", "commit", "toolchain", "run"]);
+    norm.shard = without(rep, &["format", "commit", "toolchain", "run", "sources"]);
     Ok(norm.envelope(rep))
 }
 
