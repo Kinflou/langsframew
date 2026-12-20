@@ -7,7 +7,9 @@
     "#lib/*": "./src/lib/*"
   },
   "scripts": {
+    "predev": "test -f static/data/manifest.json || npm run example",
     "dev": "vite dev",
+    "example": "cargo run --release --manifest-path ../Cargo.toml -- synthetic --scale 1 --out static/data",
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",

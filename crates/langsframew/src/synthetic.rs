@@ -225,37 +225,63 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         "unsupported",
     ];
     let ladder = ["builds", "passes", "fuzzed"];
-    let feats: Vec<String> = (0..20 * scale).map(|f| format!("feature-{f}")).collect();
+    let feats: Vec<String> = (0..20 * scale).map(|f| format!("group-{}/feature-{f}", f / 5)).collect();
     let features: Map<String, Value> = feats
         .iter()
         .enumerate()
         .map(|(k, f)| {
             let requires = (k % 2 == 1).then_some("passes");
-            (f.clone(), json!({"title": f.replace('-', " "), "description": format!("synthetic {f}"), "requires": requires, "levels": ladder}))
+            (f.clone(), json!({"title": f.rsplit('/').next().unwrap().replace('-', " "), "description": format!("synthetic {f}"), "requires": requires, "levels": ladder}))
         })
         .collect();
     for (sid, title, subjects, matrix, axes) in [
         ("syn-wire-a", "Synthetic runtime A", &["a"][..], "wire", None),
         ("syn-wire-b", "Synthetic runtime B", &["b"][..], "wire", Some(json!({"target": "thumbv6m-none-eabi"}))),
+        (
+            "syn-wire-b-wasm",
+            "Synthetic runtime B on wasm",
+            &["b"][..],
+            "wire",
+            Some(json!({"target": "wasm32-unknown-unknown"})),
+        ),
         ("syn-codegen", "Synthetic generators", &["rust", "typescript"][..], "codegen", None),
     ] {
         let tl = timeline(20 * scale, 20.0, rng);
         let ack = json!({"kind": "acknowledged", "subject": subjects[0], "feature": feats[2], "pr": 42, "commit": null,
                          "reason": "claimed before it was tested", "version": tl.0.len() / 2});
         let ack = [ack.as_object().expect("an object").clone()];
-        let mut claims: Vec<Vec<(&str, &str)>> =
-            subjects.iter().map(|_| feats.iter().map(|_| (*rng.pick(&states), *rng.pick(&ladder))).collect()).collect();
-        em.emit((sid, "conformance", title, Some(matrix)), &tl, Some((&features, &ack)), |_, commit, _| {
+        // Progress over the history: a claim is first listed at `from` (later groups later),
+        // its evidence climbs the ladder, and now and then drops back (a regression) and recovers.
+        let n = tl.0.len() as f64;
+        let groups = feats.len().div_ceil(5) as f64;
+        let mut claims: Vec<Vec<(&str, Option<usize>, usize)>> = subjects
+            .iter()
+            .map(|_| {
+                (0..feats.len())
+                    .map(|f| {
+                        let from = ((f / 5) as f64 / groups * 0.6 + rng.uniform(0.0, 0.15)) * n;
+                        (*rng.pick(&states), None, from as usize)
+                    })
+                    .collect()
+            })
+            .collect();
+        em.emit((sid, "conformance", title, Some(matrix)), &tl, Some((&features, &ack)), |i, commit, _| {
             let mut subs = Vec::new();
             for (s, cs) in subjects.iter().zip(claims.iter_mut()) {
                 let mut claims = Map::new();
-                for (f, (state, level)) in feats.iter().zip(cs.iter_mut()) {
-                    if rng.chance(0.01) {
+                for (f, (state, level, from)) in feats.iter().zip(cs.iter_mut()) {
+                    if i < *from {
+                        continue;
+                    }
+                    if rng.chance(0.5 / n) {
                         *state = rng.pick(&states);
                     }
-                    if rng.chance(0.01) {
-                        *level = rng.pick(&ladder);
+                    if rng.chance(0.8 / n) {
+                        *level = Some(0);
+                    } else if level.is_none_or(|l| l + 1 < ladder.len()) && rng.chance(6.0 / n) {
+                        *level = Some(level.map_or(0, |l| l + 1));
                     }
+                    let level = level.map(|l| ladder[l]);
                     let claim = match axes {
                         Some(_) => json!({"state": state, "level": level, "proven_by": [format!("{f}/a")]}),
                         None => json!({"state": state, "proven_by": [format!("{f}/b"), format!("{f}/a")]}),
