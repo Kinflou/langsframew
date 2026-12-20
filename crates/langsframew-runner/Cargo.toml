@@ -1,13 +1,15 @@
 [package]
 name = "langsframew-runner"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 description = "Run a corpus of conformance cases against any implementation, and write the claims report"
 license = "MPL-2.0"
 publish = false
 
 [dependencies]
-serde_json = "1.0.157"
+# Any 1.x: a runner shares one serde_json with the implementation it tests,
+# so a higher floor would move that implementation's too.
+serde_json = "1"
 
 [dev-dependencies]
 # The collector's own reading of a claims report, so what's written is what's read.
