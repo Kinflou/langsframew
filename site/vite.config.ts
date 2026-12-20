@@ -4,7 +4,7 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
-// Prerender a shell for every source, matrix and component the dataset has (DATA.md:
+// Prerender a shell for every source, matrix, feature and component the dataset has (DATA.md:
 // manifest.json). Sources added later still open through the 404.html fallback.
 function entries() {
 	const out: ('*' | `/${string}`)[] = ['*'];
@@ -17,6 +17,11 @@ function entries() {
 	for (const s of manifest.sources ?? []) {
 		if (s.kind !== 'conformance') out.push(`/${s.kind}/${s.id}/`);
 		if (s.kind === 'conformance' && s.matrix) out.push(`/conformance/${s.matrix}/`);
+		// One page per feature of its catalog.
+		const index = s.index && new URL(`./static/data/${s.index}`, import.meta.url);
+		if (s.kind === 'conformance' && s.matrix && index && existsSync(index))
+			for (const f of Object.keys(JSON.parse(readFileSync(index, 'utf8')).features ?? {}))
+				out.push(`/conformance/${s.matrix}/${f.split('/').map(encodeURIComponent).join('/')}/`);
 	}
 	return [...new Set(out)];
 }

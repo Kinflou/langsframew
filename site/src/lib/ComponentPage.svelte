@@ -6,7 +6,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import VirtualTable from './VirtualTable.svelte';
-	import { KINDS, fmtUnit, kindLabel, loadManifest, loadMembers, loadSource, parseSubject, shortDate, under, type ComponentInfo, type Kind, type Metric, type Source, type Value } from './data.svelte';
+	import { KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, loadSource, parseSubject, shortDate, under, type ComponentInfo, type Kind, type Metric, type Source, type Value } from './data.svelte';
 
 	type ConfShard = { subjects: Record<string, Record<string, { proven_by: string[] | null; failing: string[] | null }>> };
 	interface Column {
@@ -222,7 +222,7 @@
 							{/if}
 							{#each g.feats as f (f.id)}
 								<tr>
-									<td class="feat" title={f.description ?? undefined}>{f.title}<div class="muted mono">{f.id}</div></td>
+									<td class="feat" title={f.description ?? undefined}><a class="flink" href={featureHref(sec.matrix, f.id)}>{f.title}</a><div class="muted mono">{f.id}</div></td>
 									{#each sec.cols as c (`${c.src.index.id}.${c.subject}`)}
 										{@const v = verdict(c, f.id)}
 										{@const claim = shards[c.src.index.id]?.subjects?.[c.subject]?.[f.id]}
@@ -308,6 +308,14 @@
 	}
 	.feat {
 		min-width: 200px;
+	}
+	.flink {
+		color: inherit;
+		text-decoration: none;
+	}
+	.flink:hover {
+		color: var(--link);
+		text-decoration: underline;
 	}
 	.features a.state {
 		color: inherit;

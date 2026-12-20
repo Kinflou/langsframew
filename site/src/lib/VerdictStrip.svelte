@@ -11,12 +11,12 @@
 </script>
 
 <script lang="ts">
-	// One row of pass / fail / no-verdict cells per item; a cell opens its version.
+	// One row of pass / fail / no-verdict cells per item; a cell opens its version (of its row).
 	let {
 		rows,
 		onpick,
 		ringLabel = ''
-	}: { rows: { name: string; cells: StripCell[] }[]; onpick: (vi: number) => void; ringLabel?: string } = $props();
+	}: { rows: { name: string; cells: StripCell[] }[]; onpick: (vi: number, row: string) => void; ringLabel?: string } = $props();
 </script>
 
 <div class="strip panel">
@@ -26,7 +26,7 @@
 			<span class="cells" style:grid-template-columns="repeat({Math.max(1, r.cells.length)}, minmax(3px, 1fr))">
 				{#each r.cells as c, k (k)}
 					{@const t = `${c.label}: ${c.v ?? 'no verdict'}${c.ring ? ` (${ringLabel})` : ''}`}
-					<button class="cell swatch s-{c.v ?? 'none'}" class:ring={c.ring} title={t} aria-label="{r.name} at {t}" onclick={() => onpick(c.vi)}></button>
+					<button class="cell swatch s-{c.v ?? 'none'}" class:ring={c.ring} title={t} aria-label="{r.name} at {t}" onclick={() => onpick(c.vi, r.name)}></button>
 				{/each}
 			</span>
 		</div>
@@ -60,6 +60,9 @@
 	}
 	.cell.s-none {
 		border: 1px dashed var(--text-muted);
+	}
+	.cell.s-unproven {
+		border: 2px solid var(--good);
 	}
 	.cell.ring {
 		outline: 2px solid var(--text-primary);

@@ -153,6 +153,9 @@ const files = new Map<string, Promise<unknown>>();
 /** `path` under the site's root, for links and data: `/bench/x/` → `<base>/bench/x/`. */
 export const under = (path: string) => `${resolve('/')}${path.replace(/^\//, '')}`;
 
+/** A feature's page: its id's segments are path segments (`/conformance/wire/closures/upvalue-capture/`). */
+export const featureHref = (matrix: string, feature: string) => under(`/conformance/${matrix}/${feature.split('/').map(encodeURIComponent).join('/')}/`);
+
 /** Fetch a path relative to the dataset root, once. */
 export function fetchData<T>(path: string): Promise<T> {
 	let p = files.get(path);
