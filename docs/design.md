@@ -200,10 +200,14 @@ against the other:
 |---|---|
 | `understated` | `state` is negative, but positive evidence reached `requires` |
 | `overstated` | `state` is `supported`, but a rejection test refused it |
-| `unknown` | a catalog feature the subject doesn't mention (shown, not left empty) |
 
 Positive and negative evidence in one claim need two fields; which ones is
 open (see Open questions).
+
+A catalog feature a subject doesn't mention is flagged `missing` rather than
+left empty: once absence can be proven, saying nothing is a gap, not a
+quiet `unsupported`. It is the same flag as a declared axis value's
+`expects` ([#22](https://github.com/Kinflou/langsframew/issues/22)).
 
 ### Composition
 
@@ -242,12 +246,22 @@ unproven part isn't counted against an implementation the language lets
 leave it out. Whether a part is optional belongs to the language, like
 `requires`.
 
+Which optional parts an implementation offers is an axis, not a
+declaration: a build configuration (a feature set, a `no_std` build) is
+`axes: { features: "alloc" }`, and a part it leaves out is `unsupported`
+under that value. Being optional, it doesn't decide the parent's roll-up
+there either.
+
 A subject may also claim a parent directly, with evidence of its own (an
 umbrella test, or a claim made before the catalog splits the feature). Its
 verdict is then its own claim's, and if that disagrees with its children's
 roll-up the cell is flagged `contradicted` rather than one silently winning.
 
 Nesting is any depth: a child can be a parent.
+
+Absence and composition only add: catalog fields (`rejects`, `parent`,
+`optional`), verdicts and flags. Old catalogs and reports read as they do
+now, so the data contract stays `format` 1.
 
 ### Matrices
 
@@ -368,6 +382,3 @@ platforms, where the actions build the binary).
   (`rejection_level`, `rejected_by`), or a claim's `level` read against
   whichever ladder its `state` points at, with the cross-checks fed by a
   separate report.
-- **Optional parts per implementation:** whether a subject can declare that
-  it doesn't offer an optional part (a feature set, a `no_std` build), or
-  whether that is an axis.
