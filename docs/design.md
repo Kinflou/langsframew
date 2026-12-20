@@ -2,6 +2,11 @@
 
 Status: **draft**
 
+This is the reasoning behind langsframew and the proposals for it. For how
+it works today, read [How a feature gets proven](proving-features.md) and the
+[data contract](DATA.md); where this document and those disagree, they
+describe what's built.
+
 langsframew shows what a language and its implementations can **prove**,
 version by version: which features each implementation supports, how strong
 the evidence is, and how performance, size and health move over time. It

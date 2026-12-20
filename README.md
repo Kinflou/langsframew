@@ -15,13 +15,13 @@ repository's own CI, and blocking a pull request stays that CI's decision.
 ## How it fits together
 
 - **A config repository** holds a [`sources.yaml`](sources.yaml) (format:
-  [`DATA.md`](DATA.md)): the project's title, its repositories, every report
+  [`docs/DATA.md`](docs/DATA.md)): the project's title, its repositories, every report
   to read, and the conformance matrices with their catalogs.
 - **Producers** are the language's repositories' CI. Each commits a JSON report
   to its own `reports` branch; every commit that changes a report is one
   version. Conformance results are claims reports: what each implementation
   says it supports, and how far its evidence got on the feature's ladder
-  (DATA.md "conformance", "Catalogs", "Verdicts").
+  (docs/DATA.md "conformance", "Catalogs", "Verdicts").
 - **`langsframew collect`** ([`crates/langsframew/`](crates/langsframew/README.md))
   walks those histories and writes the dataset; **`site/`** (SvelteKit,
   static) renders it.
@@ -29,8 +29,10 @@ repository's own CI, and blocking a pull request stays that CI's decision.
 
 ## Documentation
 
-[`docs/`](docs/index.md): setting it up in [CI](docs/CI.md) (publishing a
-site, producing reports, versions), the [data contract](DATA.md), and the
+The book, at <https://kinflou.github.io/langsframew/>, is built from
+[`docs/`](docs/index.md): [how a feature gets proven](docs/proving-features.md)
+(start here), setting it up in [CI](docs/CI.md) (publishing a site, producing
+reports, versions), the [data contract](docs/DATA.md), and the
 [design](docs/design.md).
 
 

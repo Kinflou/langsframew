@@ -1,0 +1,14 @@
+# The book: `mdbook serve docs` to read it locally, `mdbook build docs` to
+# write it to target/book. The chapters are SUMMARY.md's.
+[book]
+title = "langsframew"
+language = "en"
+src = "."
+
+[build]
+build-dir = "../target/book"
+
+[output.html]
+site-url = "/langsframew/"
+git-repository-url = "https://github.com/Kinflou/langsframew"
+edit-url-template = "https://github.com/Kinflou/langsframew/edit/main/docs/{path}"

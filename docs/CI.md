@@ -58,7 +58,7 @@ jobs:
 
 `build-site` takes `sources` (default `sources.yaml`, else `sources.toml`), `output` (default
 `_site`), `base-path`, `cache` and `token`; see its
-[`action.yml`](../.github/actions/build-site/action.yml).
+[`action.yml`](https://github.com/Kinflou/langsframew/blob/main/.github/actions/build-site/action.yml).
 
 `setup` puts the `langsframew` binary on PATH, to run it yourself. For
 example, a frequent schedule can collect with `--no-network` and
@@ -71,7 +71,7 @@ Observatory's `site.yml` does this.
 
 Producers publish with `publish-report` (`permissions: contents: write`, a
 checkout with `fetch-depth: 0`, and never from a pull request: see its
-[`action.yml`](../.github/actions/publish-report/action.yml)):
+[`action.yml`](https://github.com/Kinflou/langsframew/blob/main/.github/actions/publish-report/action.yml)):
 
 ```yaml
 - uses: Kinflou/langsframew/.github/actions/publish-report@v0.5.0
@@ -122,6 +122,11 @@ with its inputs in its `action.yml`:
     expect: ids_parse ids_compile idp_parse
     output: reports/core.fuzz.json
 ```
+
+Conformance results (claims reports) have no action: your own runner writes
+them from your test suite's results, and `publish-report` publishes them
+like any other report. [How a feature gets proven](proving-features.md)
+explains what goes in one.
 
 The coverage and compile actions expect the Rust toolchain to be set up
 already. Every action runs the `langsframew` binary: the one attached to the
