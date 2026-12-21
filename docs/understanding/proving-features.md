@@ -36,6 +36,8 @@ keep the history.
 | How much evidence proves a given feature? | the language | the feature's `requires` |
 | Which tests exercise a feature? | the implementation | its runner (the script that writes the report) |
 | Did those tests pass, and how far did the evidence get? | the implementation's CI | the claims report's `level` |
+| Which fuzz targets and benchmarks exercise a feature? | the implementation | the claims report's `fuzzed_by` and `benched_by` |
+| Did those fuzz targets run clean? | langsframew, from the fuzz source | computed, for a level the ladder checks |
 | Does the implementation say it supports the feature? | the implementation | the claims report's `state` |
 | Is the claim proven? | langsframew, from the two above | computed; never reported |
 
@@ -64,7 +66,7 @@ test/classes/inherit_methods.lox
 # lox/features.yaml
 ladder:
   - id: behaviour
-    levels: [builds, passes, fuzzed]     # weakest first
+    levels: [builds, passes, { id: fuzzed, by: fuzz }]     # weakest first
 
 feature:
   - id: closures/upvalue-capture
@@ -84,6 +86,9 @@ language's own; langsframew only knows their order. Here the language means:
 - `builds`: the implementation compiles with the feature's code in it;
 - `passes`: every test for the feature produces the expected output;
 - `fuzzed`: on top of that, a fuzzer exercised it and found nothing.
+
+`by: fuzz` makes `fuzzed` a **checked** level: langsframew doesn't take the
+runner's word for it, but looks the claim's fuzz targets up itself (step 3).
 
 What each level means is the language's definition, so write it down next to
 the catalog. Every runner has to apply the same definition, or the levels
@@ -106,10 +111,12 @@ feature (here, a test directory maps to a feature) and writes:
     "claims": {
       "closures/upvalue-capture": {
         "state": "supported",
-        "level": "passes",
+        "level": "fuzzed",
         "proven_by": ["test/closures/close_over_later_variable.lox",
                       "test/closures/nested_closure.lox"],
-        "failing": []
+        "failing": [],
+        "fuzzed_by": ["upvalues"],
+        "benched_by": ["closures/capture/256"]
       },
       "classes/inheritance": {
         "state": "supported",
@@ -134,17 +141,31 @@ Each claim answers two separate questions:
 doesn't read them to decide anything; the site shows them on the cell, so a
 reader can open the tests behind any verdict.
 
+`fuzzed_by` and `benched_by` name the rest of the evidence: the fuzz targets
+that exercise the feature and the benchmarks that measure what it costs, as
+keys of `clox`'s fuzz and bench sources. The sources file links them
+(`evidence: { fuzz: clox-fuzz, bench: clox-bench }` on the conformance
+source). Benchmarks don't prove anything; the feature's page shows them
+beside the claim.
+
 The CI publishes the file to its `reports` branch with `publish-report` (see
 [Conformance tests](../setting-up/conformance.md)). Every commit that changes
 it is one version.
 
 ### 3. langsframew computes the verdict
 
-For each claim, at each version:
+First, a checked level is checked. `closures/upvalue-capture` reports
+`fuzzed`, so langsframew reads the `upvalues` target in `clox-fuzz`, at its
+newest version on or before this one: if it ran and found nothing, the level
+stands; if it's missing, didn't run or has findings, the level drops to
+`passes`, and the cell says which target and why. A claim at a checked level
+that names no targets drops too.
+
+Then, for each claim, at each version:
 
 | clox claim | state | level | requires | verdict |
 |---|---|---|---|---|
-| closures/upvalue-capture | supported | passes | passes | **proven** |
+| closures/upvalue-capture | supported | fuzzed (checked) | passes | **proven** |
 | classes/inheritance | supported | builds | passes | **unproven**: claimed, not shown |
 
 The full table, including `partial`, `ignored` and `unsupported`, is in the
@@ -190,10 +211,14 @@ evidence at or above the level the language requires, for the commit it
 names, and that the report and its run are linked so anyone can check them.
 It also guarantees the bar wasn't set by the implementation.
 
-**It doesn't guarantee** that the tests are good tests. langsframew trusts
-the report: it doesn't run the tests, look at `proven_by`, or check that
-`failing` is empty. If a runner reports `passes` while tests fail, the cell
-says proven. The defences are outside langsframew:
+A checked level guarantees more: the fuzz targets the claim names ran, at
+the newest fuzz run on or before it, and found nothing.
+
+**It doesn't guarantee** that the tests are good tests. For unchecked levels
+langsframew trusts the report: it doesn't run the tests, look at
+`proven_by`, or check that `failing` is empty. If a runner reports `passes`
+while tests fail, the cell says proven. Nor does a checked level say the
+fuzz targets are good ones, only that the ones named ran clean. The defences are outside langsframew:
 
 - **Shared tests.** When every implementation runs the language's own suite
   (as with test262 or Lox's `test/`), a feature's tests are the same in every

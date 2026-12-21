@@ -13,12 +13,12 @@ use git::{Repo, Tag};
 use indexmap::IndexMap;
 use publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
 use regex::Regex;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-pub const FORMAT: i64 = 1;
+pub const FORMAT: i64 = 2;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];
 pub const UNRELEASED: &str = "unreleased";
 const CI_EVENTS: [&str; 3] = ["push", "schedule", "workflow_dispatch"];
@@ -157,6 +157,8 @@ pub struct Collector<'a> {
     network: bool,
     runs: Box<Runs>,
     repos: HashMap<String, Result<Repo, String>>,
+    /// Each published fuzz source's versions, for the conformance sources' checks.
+    fuzz: HashMap<String, Vec<Version>>,
 }
 
 impl<'a> Collector<'a> {
@@ -170,7 +172,7 @@ impl<'a> Collector<'a> {
             let slug = GITHUB_RE.captures(url).ok_or_else(|| SourceError(format!("not a GitHub url: {url}")))?;
             fetch_runs(&http_get, &slug[1], branch, token)
         });
-        Collector { cfgs, cache, locals, network, runs, repos: HashMap::new() }
+        Collector { cfgs, cache, locals, network, runs, repos: HashMap::new(), fuzz: HashMap::new() }
     }
 
     /// Clone or fetch, in parallel, every cached repository the sources
@@ -313,6 +315,11 @@ impl<'a> Collector<'a> {
             branch: src.branch.clone(),
             path: src.path.clone(),
             matrix: src.matrix.clone(),
+            evidence: if src.kind == "conformance" {
+                json!({"fuzz": src.evidence.fuzz, "bench": src.evidence.bench})
+            } else {
+                Value::Null
+            },
         }
     }
 
@@ -352,7 +359,7 @@ impl<'a> Collector<'a> {
         }
         versions.sort_by(|a, b| a.date.cmp(&b.date));
         let tags = tag_map(repo.tags()?);
-        Ok(publish_source(out, &self.meta(src), &mut versions, &tags, None, None)?)
+        Ok(publish_source(out, &self.meta(src), &mut versions, &tags, None, None, None)?)
     }
 
     /// Publish one source; returns the index path.
@@ -405,7 +412,18 @@ impl<'a> Collector<'a> {
         let features = if src.kind == "conformance" { Some(self.features_for(src, &newest)?) } else { None };
         let ledger =
             if matches!(src.kind.as_str(), "bench" | "conformance") { self.ledger_for(src, &versions)? } else { None };
-        Ok(publish_source(out, &self.meta(src), &mut versions, &tags, features.as_ref(), ledger.as_deref())?)
+        let checked =
+            features.iter().flat_map(|f| f.values()).any(|f| f["checks"].as_object().is_some_and(|c| !c.is_empty()));
+        if checked && src.evidence.fuzz.is_none() {
+            warn(&format!("{}: its catalog checks levels by fuzz, but it names no `evidence.fuzz`", src.id));
+        }
+        let fuzz = src.evidence.fuzz.as_ref().and_then(|id| self.fuzz.get(id)).map(Vec::as_slice);
+        let meta = self.meta(src);
+        let index = publish_source(out, &meta, &mut versions, &tags, features.as_ref(), ledger.as_deref(), fuzz)?;
+        if src.kind == "fuzz" {
+            self.fuzz.insert(src.id.clone(), versions);
+        }
+        Ok(index)
     }
 }
 
@@ -440,15 +458,19 @@ fn run_inner(opts: &Options, runs: Option<Box<Runs>>) -> Result<i32, ConfigError
         col = col.with_runs(runs);
     }
     col.sync(&sources);
-    let mut entries = Vec::new();
+    let mut entries = vec![Value::Null; sources.len()];
     let mut bad = false;
-    for src in &sources {
+    // Conformance sources last: their checks read the fuzz sources' versions.
+    let mut order: Vec<usize> = (0..sources.len()).collect();
+    order.sort_by_key(|&i| sources[i].kind == "conformance");
+    for i in order {
+        let src = &sources[i];
         let index = col.collect(src, &opts.out).map_err(|e| {
             bad = true;
             warn(&format!("{}: unpublished: {}", src.id, e.0));
             e.0
         });
-        entries.push(manifest_entry(&col.meta(src), index));
+        entries[i] = manifest_entry(&col.meta(src), index);
     }
     write_manifest(&opts.out, &entries, &project, &matrices, &components).map_err(io)?;
     Ok(if opts.strict && bad { 1 } else { 0 })

@@ -93,20 +93,24 @@ fn timeline(n: usize, step_hours: f64, rng: &mut Rng) -> Timeline {
 /// A conformance source's features and ledger.
 type Ledger<'a> = (&'a Map<String, Value>, &'a [Map<String, Value>]);
 
+/// A conformance source's evidence: `{fuzz, bench}`, and the fuzz source's versions.
+type Evidence<'a> = (Value, Option<&'a [Version]>);
+
 struct Emitter<'a> {
     out: &'a Path,
     entries: Vec<Value>,
 }
 
 impl Emitter<'_> {
-    /// One source: `make(i, commit, date)` writes version `i`'s report.
+    /// One source: `make(i, commit, date)` writes version `i`'s report. Returns its versions.
     fn emit(
         &mut self,
         (id, kind, title, matrix): (&str, &str, &str, Option<&str>),
         (rows, tags): &Timeline,
         ledger: Option<Ledger>,
+        (evidence, fuzz): Evidence,
         mut make: impl FnMut(usize, &str, &str) -> Value,
-    ) -> std::io::Result<()> {
+    ) -> std::io::Result<Vec<Version>> {
         let mut versions = Vec::new();
         for (i, (vid, commit, date, cycle)) in rows.iter().enumerate() {
             let rep = make(i, commit, date);
@@ -127,11 +131,12 @@ impl Emitter<'_> {
             branch: "main".into(),
             path: Some("report.json".into()),
             matrix: json!(matrix),
+            evidence,
         };
         let (features, ledger) = ledger.unzip();
-        let index = publish_source(self.out, &meta, &mut versions, tags, features, ledger)?;
+        let index = publish_source(self.out, &meta, &mut versions, tags, features, ledger, fuzz)?;
         self.entries.push(manifest_entry(&meta, Ok(index)));
-        Ok(())
+        Ok(versions)
     }
 }
 
@@ -144,6 +149,8 @@ fn spread(rng: &mut Rng) -> f64 {
 fn drift(rng: &mut Rng, v: i64) -> i64 {
     if rng.chance(0.1) { 10.max((v as f64 * rng.uniform(0.98, 1.025)) as i64) } else { v }
 }
+
+const NONE: Evidence = (Value::Null, None);
 
 pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
     let rng = &mut Rng(7);
@@ -158,7 +165,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
     let tl = timeline(50 * scale, 8.0, rng);
     let born: Vec<usize> =
         ids.iter().map(|_| if rng.chance(0.85) { 0 } else { rng.int(0, tl.0.len() as i64 - 1) as usize }).collect();
-    em.emit(("syn-bench", "bench", "Synthetic bench", None), &tl, None, |i, commit, _| {
+    em.emit(("syn-bench", "bench", "Synthetic bench", None), &tl, None, NONE, |i, commit, _| {
         let mut benches = Map::new();
         for (m, bid) in ids.iter().enumerate().filter(|(m, _)| i >= born[*m]) {
             base[m] = drift(rng, base[m]);
@@ -179,7 +186,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         ts.push((format!("ts{}/own{}/{}", m / 6, m % 6, sizes[m % 3]), rng.int(500, 400000), rng.uniform(0.2, 0.5)));
     }
     let tl = timeline((20 * scale).max(3), 16.0, rng);
-    em.emit(("syn-bench-ts", "bench", "Synthetic TS bench", None), &tl, None, |_, commit, _| {
+    em.emit(("syn-bench-ts", "bench", "Synthetic TS bench", None), &tl, None, NONE, |_, commit, _| {
         let mut benches = Map::new();
         for (name, v, opt) in ts.iter_mut() {
             *v = drift(rng, *v);
@@ -195,7 +202,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
 
     // fuzz: ~7 targets + 8 properties x ~15 versions
     let tl = timeline(15 * scale, 24.0, rng);
-    em.emit(("syn-fuzz", "fuzz", "Synthetic fuzz", None), &tl, None, |_, commit, date| {
+    let fuzz = em.emit(("syn-fuzz", "fuzz", "Synthetic fuzz", None), &tl, None, NONE, |_, commit, date| {
         let mut targets = Map::new();
         for t in 0..7 * scale {
             let v = if rng.chance(0.03) {
@@ -225,30 +232,59 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         "ignored",
         "unsupported",
     ];
+    // `fuzzed` is checked against the fuzz source; every fourth feature requires it, every other one `passes`
     let ladder = ["builds", "passes", "fuzzed"];
     let feats: Vec<String> = (0..20 * scale).map(|f| format!("group-{}/feature-{f}", f / 5)).collect();
     let features: Map<String, Value> = feats
         .iter()
         .enumerate()
         .map(|(k, f)| {
-            let requires = (k % 2 == 1).then_some("passes");
-            (f.clone(), json!({"title": f.rsplit('/').next().unwrap().replace('-', " "), "description": format!("synthetic {f}"), "requires": requires, "levels": ladder}))
+            let requires = if k % 4 == 3 { Some("fuzzed") } else { (k % 2 == 1).then_some("passes") };
+            (f.clone(), json!({"title": f.rsplit('/').next().unwrap().replace('-', " "), "description": format!("synthetic {f}"),
+                               "requires": requires, "levels": ladder, "checks": {"fuzzed": "fuzz"}}))
         })
         .collect();
-    for (sid, title, subjects, matrix, axes) in [
-        ("syn-wire-a", "Synthetic runtime A", &["a"][..], "wire", None),
-        ("syn-wire-b", "Synthetic runtime B", &["b"][..], "wire", Some(json!({"target": "thumbv6m-none-eabi"}))),
+    // Runtime A's claims name its fuzz targets (0-3) and benchmarks; runtime B has no fuzz source, so
+    // its `fuzzed` claims are lowered; the generators' name targets 4-6.
+    let (targets_a, targets_gen): (Vec<String>, Vec<String>) =
+        (0..7 * scale).map(|t| format!("target_{t}")).partition(|t| t[7..].parse::<usize>().unwrap() % 7 < 4);
+    let benches_ts: Vec<String> = ts.iter().map(|(k, _, _)| k.clone()).collect();
+    for (sid, title, subjects, matrix, axes, evidence, targets, benches) in [
+        ("syn-wire-a", "Synthetic runtime A", &["a"][..], "wire", None, ("syn-fuzz", "syn-bench"), &targets_a, &ids),
+        (
+            "syn-wire-b",
+            "Synthetic runtime B",
+            &["b"][..],
+            "wire",
+            Some(json!({"target": "thumbv6m-none-eabi"})),
+            ("", "syn-bench-ts"),
+            &Vec::new(),
+            &benches_ts,
+        ),
         (
             "syn-wire-b-wasm",
             "Synthetic runtime B on wasm",
             &["b"][..],
             "wire",
             Some(json!({"target": "wasm32-unknown-unknown"})),
+            ("", "syn-bench-ts"),
+            &Vec::new(),
+            &benches_ts,
         ),
-        ("syn-codegen", "Synthetic generators", &["rust", "typescript"][..], "codegen", None),
+        (
+            "syn-codegen",
+            "Synthetic generators",
+            &["rust", "typescript"][..],
+            "codegen",
+            None,
+            ("syn-fuzz", ""),
+            &targets_gen,
+            &Vec::new(),
+        ),
     ] {
         let tl = timeline(20 * scale, 20.0, rng);
-        let ack = json!({"kind": "acknowledged", "subject": subjects[0], "feature": feats[2], "pr": 42, "commit": null,
+        let column = normalise::claims_column(Some(&json!(subjects[0])), axes.as_ref()).expect("a column");
+        let ack = json!({"kind": "acknowledged", "subject": column, "feature": feats[2], "pr": 42, "commit": null,
                          "reason": "claimed before it was tested", "version": tl.0.len() / 2});
         let ack = [ack.as_object().expect("an object").clone()];
         // Progress over the history: a claim is first listed at `from` (later groups later),
@@ -266,40 +302,58 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                     .collect()
             })
             .collect();
-        em.emit((sid, "conformance", title, Some(matrix)), &tl, Some((&features, &ack)), |i, commit, _| {
-            let mut subs = Vec::new();
-            for (s, cs) in subjects.iter().zip(claims.iter_mut()) {
-                let mut claims = Map::new();
-                for (f, (state, level, from)) in feats.iter().zip(cs.iter_mut()) {
-                    if i < *from {
-                        continue;
+        fn named(id: &str) -> Option<&str> {
+            (!id.is_empty()).then_some(id)
+        }
+        let ev = json!({"fuzz": named(evidence.0), "bench": named(evidence.1)});
+        let fuzz = named(evidence.0).map(|_| fuzz.as_slice());
+        em.emit(
+            (sid, "conformance", title, Some(matrix)),
+            &tl,
+            Some((&features, &ack)),
+            (ev, fuzz),
+            |i, commit, _| {
+                let mut subs = Vec::new();
+                for (s, cs) in subjects.iter().zip(claims.iter_mut()) {
+                    let mut claims = Map::new();
+                    for (f, (state, level, from)) in feats.iter().zip(cs.iter_mut()) {
+                        if i < *from {
+                            continue;
+                        }
+                        if rng.chance(0.5 / n) {
+                            *state = rng.pick(&states);
+                        }
+                        if rng.chance(0.8 / n) {
+                            *level = Some(0);
+                        } else if level.is_none_or(|l| l + 1 < ladder.len()) && rng.chance(6.0 / n) {
+                            *level = Some(level.map_or(0, |l| l + 1));
+                        }
+                        let level = level.map(|l| ladder[l]);
+                        let k = feats.iter().position(|x| x == f).expect("a feature");
+                        let mut claim =
+                            json!({"state": state, "level": level, "proven_by": [format!("{f}/a"), format!("{f}/b")]});
+                        // Most claims at `fuzzed` name their targets, some none; every third names a benchmark.
+                        if level == Some("fuzzed") && !targets.is_empty() && k % 5 != 4 {
+                            claim["fuzzed_by"] =
+                                json!([targets[k % targets.len()], format!("proptest/property_{}", k % 8)]);
+                        }
+                        if !benches.is_empty() && k % 3 == 0 {
+                            claim["benched_by"] = json!([benches[k * 7 % benches.len()]]);
+                        }
+                        claims.insert(f.clone(), claim);
                     }
-                    if rng.chance(0.5 / n) {
-                        *state = rng.pick(&states);
-                    }
-                    if rng.chance(0.8 / n) {
-                        *level = Some(0);
-                    } else if level.is_none_or(|l| l + 1 < ladder.len()) && rng.chance(6.0 / n) {
-                        *level = Some(level.map_or(0, |l| l + 1));
-                    }
-                    let level = level.map(|l| ladder[l]);
-                    let claim = match axes {
-                        Some(_) => json!({"state": state, "level": level, "proven_by": [format!("{f}/a")]}),
-                        None => json!({"state": state, "proven_by": [format!("{f}/b"), format!("{f}/a")]}),
-                    };
-                    claims.insert(f.clone(), claim);
+                    subs.push(match &axes {
+                        Some(axes) => json!({"name": s, "axes": axes, "claims": claims}),
+                        None => json!({"name": s, "support": claims}),
+                    });
                 }
-                subs.push(match &axes {
-                    Some(axes) => json!({"name": s, "axes": axes, "claims": claims}),
-                    None => json!({"name": s, "support": claims}),
-                });
-            }
-            if axes.is_some() {
-                json!({"format": 1, "commit": commit, "subjects": subs})
-            } else {
-                json!({ "generators": subs })
-            }
-        })?;
+                if axes.is_some() {
+                    json!({"format": 1, "commit": commit, "subjects": subs})
+                } else {
+                    json!({ "generators": subs })
+                }
+            },
+        )?;
     }
 
     // size: 6 artifacts per scale
@@ -313,7 +367,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         }
     }
     let tl = timeline(20 * scale, 12.0, rng);
-    em.emit(("syn-size", "size", "Synthetic size", None), &tl, None, |_, commit, _| {
+    em.emit(("syn-size", "size", "Synthetic size", None), &tl, None, NONE, |_, commit, _| {
         let mut artifacts = Map::new();
         for (a, v) in sz.iter_mut() {
             if rng.chance(0.2) {
@@ -327,7 +381,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
     // compile: 8 crates per scale
     let mut ct: Vec<f64> = (0..8 * scale).map(|_| rng.uniform(1.0, 40.0)).collect();
     let tl = timeline(20 * scale, 14.0, rng);
-    em.emit(("syn-compile", "compile", "Synthetic compile", None), &tl, None, |_, commit, _| {
+    em.emit(("syn-compile", "compile", "Synthetic compile", None), &tl, None, NONE, |_, commit, _| {
         for c in ct.iter_mut() {
             *c = 0.2f64.max(*c * rng.uniform(0.85, 1.15));
         }
@@ -343,7 +397,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
     // coverage: 6 units per scale
     let mut cov: Vec<(i64, f64)> = (0..6 * scale).map(|_| (rng.int(200, 5000), rng.uniform(0.5, 0.95))).collect();
     let tl = timeline(20 * scale, 14.0, rng);
-    em.emit(("syn-coverage", "coverage", "Synthetic coverage", None), &tl, None, |_, commit, _| {
+    em.emit(("syn-coverage", "coverage", "Synthetic coverage", None), &tl, None, NONE, |_, commit, _| {
         let kinds = [("lines", 1.0), ("functions", 0.1), ("branches", 0.3)];
         let mut totals = [(0, 0); 3];
         let mut units = Map::new();
@@ -376,7 +430,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         ("release", "workflow_dispatch"),
     ];
     let tl = timeline((60 * scale).min(1000), 3.0, rng);
-    em.emit(("syn-ci", "ci", "Synthetic CI", None), &tl, None, |i, commit, date| {
+    em.emit(("syn-ci", "ci", "Synthetic CI", None), &tl, None, NONE, |i, commit, date| {
         let (name, event) = flows[i % flows.len()];
         let start = DateTime::parse_from_rfc3339(date).expect("a date").timestamp();
         let secs = (rng.uniform(60.0, 900.0) * if name == "fuzz" { 3.0 } else { 1.0 }) as i64;

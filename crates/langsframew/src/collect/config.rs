@@ -35,6 +35,15 @@ pub struct Source {
     pub matrix: Value,
     pub ledger: Option<String>,
     pub features: Option<FileRef>,
+    /// Conformance: the sources its claims' `fuzzed_by` and `benched_by` keys are in.
+    pub evidence: Evidence,
+}
+
+/// A conformance source's `evidence` (DATA.md "Evidence"): source ids.
+#[derive(Default)]
+pub struct Evidence {
+    pub fuzz: Option<String>,
+    pub bench: Option<String>,
 }
 
 /// A binary or library, and what of the sources' rows is its.
@@ -261,7 +270,31 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
         if kind == "conformance" && features.is_none() {
             features = catalogs[matrix.as_str().expect("checked above")].clone();
         }
-        sources.push(Source { id, kind, title: s["title"].clone(), repo, branch, path, matrix, ledger, features });
+        let evidence = match s.get("evidence") {
+            None => Evidence::default(),
+            Some(Value::Object(e)) if kind == "conformance" && e.keys().all(|k| k == "fuzz" || k == "bench") => {
+                let named = |k: &str| e.get(k).map(|v| v.as_str().map(str::to_string).ok_or(()));
+                match (named("fuzz").transpose(), named("bench").transpose()) {
+                    (Ok(fuzz), Ok(bench)) => Evidence { fuzz, bench },
+                    _ => return Err(ConfigError(format!("source {id}: `evidence` names source ids"))),
+                }
+            }
+            Some(_) => {
+                return Err(ConfigError(format!(
+                    "source {id}: `evidence` is a table of `fuzz` and `bench`, on conformance sources only"
+                )));
+            }
+        };
+        let title = s["title"].clone();
+        sources.push(Source { id, kind, title, repo, branch, path, matrix, ledger, features, evidence });
+    }
+    // Evidence names sources of its kind, declared anywhere in the file.
+    for s in &sources {
+        for (kind, sid) in [("fuzz", &s.evidence.fuzz), ("bench", &s.evidence.bench)] {
+            if let Some(sid) = sid.as_ref().filter(|sid| !sources.iter().any(|x| x.id == **sid && x.kind == kind)) {
+                return Err(ConfigError(format!("source {}: `evidence.{kind}` names no {kind} source {sid}", s.id)));
+            }
+        }
     }
     let project = project_config(doc.get("project"), &sources)?;
     let components = tables(&doc, "component")?.into_iter().try_fold(Vec::new(), |mut out: Vec<Component>, c| {

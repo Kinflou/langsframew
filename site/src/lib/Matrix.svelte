@@ -3,21 +3,12 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { UrlState } from './url.svelte';
-	import { VERDICTS, featureHref, loadManifest, loadSource, mark, parseSubject, shortCommit, shortDate, type ManifestSource, type Source, type Value } from './data.svelte';
+	import { VERDICTS, featureHref, loadManifest, loadSource, mark, parseSubject, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
-	import type { AckEntry, Feature } from './data.svelte';
+	import type { AckEntry, Claim, ConfShard, Feature } from './data.svelte';
 	import VirtualTable from './VirtualTable.svelte';
 	import VerdictHistory, { VERDICT_FILL, provenOf } from './VerdictHistory.svelte';
 
-	interface CellInfo {
-		state: string | null;
-		level: string | null;
-		proven_by: string[] | null;
-		note: string | null;
-		tracking: string | null;
-		failing: string[] | null;
-	}
-	type ConfShard = { subjects: Record<string, Record<string, CellInfo>> };
 	interface Column {
 		k: number;
 		subject: string;
@@ -93,7 +84,7 @@
 	let features = $derived.by(() => {
 		const seen = new Map<string, Feature>();
 		for (const s of srcs) for (const [id, f] of Object.entries(s.index.features ?? {})) if (!seen.has(id)) seen.set(id, f);
-		for (const c of columns) for (const f of c.rows.keys()) if (!seen.has(f)) seen.set(f, { title: f, description: null, requires: null, levels: null });
+		for (const c of columns) for (const f of c.rows.keys()) if (!seen.has(f)) seen.set(f, { title: f, description: null, requires: null, levels: null, checks: null });
 		// Titles may carry Markdown code spans; show them as plain text.
 		const listed = new Set(srcs.flatMap((s) => Object.keys(s.index.features ?? {})));
 		return [...seen.entries()].map(([id, f]) => ({
@@ -219,7 +210,7 @@
 	function openCell(c: Column, feat: string) {
 		url.set({ cell: `${srcs[c.k].index.id}.${c.subject}/${feat}` });
 	}
-	let cellShard = $state<CellInfo | null>(null);
+	let cellShard = $state<Claim | null>(null);
 	let cellShardFor = $state('');
 	$effect(() => {
 		if (!cell) return;
@@ -469,8 +460,14 @@
 				<dl>
 					<dt>verdict</dt><dd class="state"><span class="swatch s-{vd ?? 'none'}"></span>{vd ?? '–'}</dd>
 					<dt>state</dt><dd>{cellShard.state ?? '–'}</dd>
-					<dt>level</dt><dd>{cellShard.level ?? '–'}{#if req}{' '}<span class="muted">(proven at {req})</span>{/if}</dd>
+					<dt>level</dt>
+					<dd>
+						{cellShard.level ?? '–'}{#if req}{' '}<span class="muted">(proven at {req})</span>{/if}
+						{#if cellShard.lowered}<div class="lowered">claimed {cellShard.lowered.from}; {cellShard.lowered.level} not reached: {whyText(cellShard.lowered)}</div>{/if}
+					</dd>
 					<dt>proven by</dt><dd>{#if cellShard.proven_by?.length}{#each cellShard.proven_by as p (p)}<code>{p}</code> {/each}{:else}–{/if}</dd>
+					<dt>fuzzed by</dt><dd>{#if cellShard.fuzzed_by?.length}{#each cellShard.fuzzed_by as p (p)}<code>{p}</code> {/each}{:else}–{/if}</dd>
+					<dt>benched by</dt><dd>{#if cellShard.benched_by?.length}{#each cellShard.benched_by as p (p)}<code>{p}</code> {/each}{:else}–{/if}</dd>
 					<dt>note</dt><dd>{cellShard.note ?? '–'}</dd>
 					<dt>tracking</dt><dd>{#if cellShard.tracking}{#if isUrl(cellShard.tracking)}<a href={cellShard.tracking}>{cellShard.tracking}</a>{:else}{cellShard.tracking}{/if}{:else}–{/if}</dd>
 					<dt>failing</dt><dd>{#if cellShard.failing?.length}{#each cellShard.failing as p (p)}<code>{p}</code> {/each}{:else}–{/if}</dd>
@@ -602,6 +599,10 @@
 	}
 	.matrix tbody td {
 		text-align: center;
+	}
+	.lowered {
+		color: var(--serious);
+		font-size: 12px;
 	}
 	.flink {
 		color: inherit;

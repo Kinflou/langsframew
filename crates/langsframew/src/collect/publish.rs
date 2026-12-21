@@ -2,7 +2,7 @@
 
 use super::config::Component;
 use super::git::Tag;
-use super::normalise::add_verdicts;
+use super::normalise::{add_verdicts, check_levels};
 use super::{Key, UNRELEASED, Version, summary, warn};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -19,6 +19,8 @@ pub struct Meta {
     pub branch: String,
     pub path: Option<String>,
     pub matrix: Value,
+    /// Conformance: `{fuzz, bench}`, the evidence sources' ids; null for other kinds.
+    pub evidence: Value,
 }
 
 /// Write `v` as `<directory>/<stem>.<hash>.json` (minified, keys sorted);
@@ -51,7 +53,8 @@ fn better(kind: &str, metric: &str, typ: &str) -> Option<&'static str> {
 
 /// Label `versions` (in order, `.cycle` set), write the source's files under
 /// `<out>/sources/<id>/`, return the index's relative path. `tags` maps a
-/// released cycle to its tag.
+/// released cycle to its tag; `fuzz` is a conformance source's evidence
+/// source's versions, when it has one and it's published.
 pub fn publish_source(
     out: &Path,
     src: &Meta,
@@ -59,10 +62,14 @@ pub fn publish_source(
     tags: &HashMap<String, Tag>,
     features: Option<&Map<String, Value>>,
     ledger: Option<&[Map<String, Value>]>,
+    fuzz: Option<&[Version]>,
 ) -> std::io::Result<String> {
     let base = format!("sources/{}", src.id);
     if src.kind == "conformance" {
-        add_verdicts(versions, features.unwrap_or(&Map::new()), ledger);
+        let empty = Map::new();
+        let features = features.unwrap_or(&empty);
+        check_levels(versions, features, fuzz);
+        add_verdicts(versions, features, ledger);
     }
     let mut count: HashMap<String, usize> = HashMap::new();
     for v in versions.iter_mut() {
@@ -139,7 +146,7 @@ pub fn publish_source(
         "branch": src.branch, "path": src.path, "matrix": src.matrix,
         "versions": index_versions, "cycles": cycles, "releases": chunk("releases", &rel)?, "metrics": metrics,
         "features": if src.kind == "conformance" { features } else { None },
-        "ledger": ledger,
+        "ledger": ledger, "evidence": src.evidence,
     });
     put(out, &base, "index", &index)
 }

@@ -99,6 +99,13 @@ collector reads it as measuring the commit that changed it.
         "failing": ["test/classes/inherit_methods.lox"],
         "note": "Single inheritance only.",
         "tracking": "https://github.com/…/issues/88"
+      },
+      "strings/interning": {
+        "state": "supported",
+        "level": "fuzzed",
+        "proven_by": ["test/strings/intern.lox"],
+        "fuzzed_by": ["string_table"],
+        "benched_by": ["strings/intern/1024"]
       }
     }
   }]
@@ -108,6 +115,9 @@ collector reads it as measuring the commit that changed it.
 - `commit` is required: `publish-report` refuses a report without it, and
   skips one older than the report already published.
 - `note` and `tracking` (an issue or pull request) show on the cell.
+- `fuzzed_by` names the fuzz targets (or `proptest/<property>`) that exercise
+  the feature, and `benched_by` the benchmarks that measure it, as keys of the
+  implementation's fuzz and bench sources (see below).
 - A feature the report leaves out has no claim, and no verdict, at that
   version; the catalog still lists it as a row.
 
@@ -177,6 +187,8 @@ source:
     branch: reports
     path: clox.claims.json
     ledger: conformance/acknowledged.yaml   # optional, see below
+    # optional: where `fuzzed_by` and `benched_by` keys are
+    evidence: { fuzz: clox-fuzz, bench: clox-bench }
 ```
 
 Every source with the same `matrix` lands in one table, so another
@@ -194,6 +206,11 @@ implementation, in its own repository, joins it with one more source.
   [Ledgers](../understanding/ledgers.md) explains how.
 - Opening a cell shows the state, level, note, tracking link, the tests in
   `proven_by` and `failing`, and the CI run, so any verdict can be checked.
-- A fuzz campaign can raise a claim further: a language whose ladder has a
-  `fuzzed` level lets a runner report it once the feature's
-  [fuzz targets](fuzzing.md) ran clean.
+- A fuzz campaign can raise a claim further. When the language's ladder
+  checks its `fuzzed` level (`{ id: fuzzed, by: fuzz }`), a claim reaches it
+  only if the [fuzz targets](fuzzing.md) in its `fuzzed_by` ran clean in the
+  source its `evidence.fuzz` names; otherwise its level is lowered, and the
+  cell says why.
+- Each feature has its own page (`/conformance/<matrix>/<feature>/`): every
+  column's claim, the fuzz targets and benchmarks they name with their values,
+  and the history.

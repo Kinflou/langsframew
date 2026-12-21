@@ -192,17 +192,90 @@ pub fn conformance(rep: &Value) -> Result<Norm> {
                 norm.row(key(&k, "level"), level.clone(), None, "state");
             }
             let get = |f: &str| s.get(f).cloned().unwrap_or(Value::Null);
+            let list = |f: &str| sorted_list(s.get(f));
             sh.insert(
                 feat.clone(),
-                json!({"state": state, "level": level,
-                       "proven_by": sorted_list(s.get("proven_by"))?, "failing": sorted_list(s.get("failing"))?,
+                json!({"state": state, "level": level, "reported_level": level, "lowered": null,
+                       "proven_by": list("proven_by")?, "failing": list("failing")?,
+                       "fuzzed_by": list("fuzzed_by")?, "benched_by": list("benched_by")?,
                        "note": get("note"), "tracking": get("tracking")}),
             );
         }
         shard.insert(subject, Value::Object(sh));
     }
-    norm.shard = json!({ "subjects": shard });
+    norm.shard = json!({ "subjects": shard, "evidence": {"fuzz": null} });
     Ok(norm)
+}
+
+/// Why a `by: fuzz` level's check fails (DATA.md "Evidence"); empty when it
+/// passes. `fuzz` is the evidence source's version the check reads: `None`
+/// without a source, `Some(None)` when it has no version yet.
+fn fuzz_check(fuzz: Option<Option<&Version>>, named: &Value) -> Vec<Value> {
+    let why = |key: Option<&str>, reason: &str| json!({"key": key, "reason": reason});
+    let Some(fuzz) = fuzz else { return vec![why(None, "no source")] };
+    let Some(fv) = fuzz else { return vec![why(None, "no version")] };
+    let named: Vec<&str> = named.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if named.is_empty() {
+        return vec![why(None, "none named")];
+    }
+    let reason = |k: &str| {
+        let get = |m: &str| fv.norm.rows.get(&key(k, m)).map(|r| &r.value).filter(|v| !v.is_null());
+        if k.starts_with("proptest/") {
+            return get("verdict").map_or(Some("missing"), |v| (v != "pass").then_some("failing"));
+        }
+        match (get("executions").and_then(Value::as_f64), get("findings").and_then(Value::as_f64)) {
+            (None, _) | (_, None) => Some("missing"),
+            (Some(e), _) if e <= 0.0 => Some("not run"),
+            (_, Some(f)) if f > 0.0 => Some("findings"),
+            _ => None,
+        }
+    };
+    named.iter().filter_map(|k| reason(k).map(|r| why(Some(k), r))).collect()
+}
+
+/// Lower each `level` row to the claim's checked level (DATA.md "Evidence"),
+/// and fill the shard's `level`, `lowered` and `evidence`. `fuzz` is the
+/// versions of the `evidence.fuzz` source, `None` without one or when it's
+/// unpublished.
+pub fn check_levels(versions: &mut [Version], features: &Map<String, Value>, fuzz: Option<&[Version]>) {
+    let none = Value::Null;
+    for v in versions.iter_mut() {
+        // The fuzz source's newest version on or before this one.
+        let fv = fuzz.map(|f| f.iter().rev().find(|x| x.date <= v.date));
+        v.norm.shard["evidence"] = json!({"fuzz": fv.flatten().map(|x| &x.id)});
+        let claims: Vec<String> = v.norm.rows.keys().filter(|(_, m)| m == "level").map(|(k, _)| k.clone()).collect();
+        for k in claims {
+            let (subject, feat) = k.split_once('/').expect("a claim's key is <subject>/<feature>");
+            let f = features.get(feat).unwrap_or(&none);
+            let levels: Vec<&str> = f["levels"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let reported = v.norm.rows[&key(&k, "level")].value.clone();
+            let claim = &mut v.norm.shard["subjects"][subject][feat];
+            let (level, lowered) = match (reported.as_str(), levels.is_empty()) {
+                (None, _) | (Some(_), true) => (reported, Value::Null),
+                (Some(l), false) => match levels.iter().position(|x| *x == l) {
+                    None => (Value::Null, Value::Null), // a level off the feature's ladder counts as none
+                    Some(at) => {
+                        let failed = levels[..=at].iter().enumerate().find_map(|(i, lv)| {
+                            let why = match f["checks"][lv].as_str() {
+                                Some("fuzz") => fuzz_check(fv, &claim["fuzzed_by"]),
+                                _ => Vec::new(),
+                            };
+                            (!why.is_empty()).then_some((i, why))
+                        });
+                        match failed {
+                            None => (reported.clone(), Value::Null),
+                            Some((i, why)) => (
+                                i.checked_sub(1).map_or(Value::Null, |j| json!(levels[j])),
+                                json!({"from": l, "level": levels[i], "why": why}),
+                            ),
+                        }
+                    }
+                },
+            };
+            (claim["level"], claim["lowered"]) = (level.clone(), lowered);
+            v.norm.rows.insert(key(&k, "level"), Row { value: level, unit: None, typ: "state" });
+        }
+    }
 }
 
 /// A `verdict` row beside every `state` row (DATA.md "Verdicts"). `versions`
@@ -229,12 +302,7 @@ pub fn add_verdicts(versions: &mut [Version], features: &Map<String, Value>, led
             let f = features.get(k.split_once('/').map_or("", |(_, f)| f)).unwrap_or(&none);
             let levels: Vec<&str> = f["levels"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             let at = |l: &str| levels.iter().position(|x| *x == l);
-            let mut level = rows.get(&key(&k, "level")).and_then(|r| r.value.as_str()).map(str::to_string);
-            // A level off the feature's ladder counts as none.
-            if level.as_deref().is_some_and(|l| !levels.is_empty() && at(l).is_none()) {
-                rows.insert(key(&k, "level"), Row { value: Value::Null, unit: None, typ: "state" });
-                level = None;
-            }
+            let level = rows.get(&key(&k, "level")).and_then(|r| r.value.as_str()).map(str::to_string);
             let state = rows[&key(&k, "state")].value.as_str().map(str::to_string);
             let mut verdict = match (state.as_deref(), f["requires"].as_str()) {
                 (Some("supported"), Some(req)) if level.as_deref().and_then(at) >= at(req) => Some("proven".into()),
@@ -391,6 +459,74 @@ mod tests {
         let n = bench(&json!({"commit": "ab", "benches": {"x": {"ir": 7}}})).unwrap();
         assert_eq!(vals(&n), map(&[(("x", "instructions"), json!(7))]));
         assert_eq!(n.commit.as_deref(), Some("ab"));
+    }
+
+    /// A conformance version at `date` with one claim per `(feature, claim)`.
+    fn claims_at(date: &str, claims: Value) -> Version {
+        let n = conformance(&json!({"runtime": "r", "support": claims})).unwrap();
+        Version::new(date.into(), date.into(), date.into(), "unreleased".into(), n)
+    }
+
+    #[test]
+    fn checked_levels() {
+        let fuzz_rep = json!({"targets": {"ok": {"executions": 9, "findings": 0}, "idle": {"executions": 0, "findings": 0},
+                                          "crash": {"executions": 9, "findings": 2}, "broken": {"error": "x"}},
+                              "proptest": {"cases": 1, "properties": {"p": "pass", "q": "fail"}}});
+        let fv =
+            Version::new("f1".into(), "c".into(), "2026-01-02".into(), "unreleased".into(), fuzz(&fuzz_rep).unwrap());
+        let features: Map<String, Value> = ["f", "g"]
+            .map(|f| (f.to_string(), json!({"levels": ["builds", "fuzzed", "beyond"], "checks": {"fuzzed": "fuzz"}})))
+            .into_iter()
+            .collect();
+        let at = |l: &str, by: Value| json!({"state": "supported", "level": l, "fuzzed_by": by});
+        let mut vs = [
+            claims_at("2026-01-01", json!({"f": at("fuzzed", json!(["ok"]))})),
+            claims_at(
+                "2026-01-03",
+                json!({
+                "f": at("beyond", json!(["ok", "proptest/p"])),
+                "g": at("fuzzed", json!(["idle", "crash", "broken", "nope", "proptest/q", "proptest/r"]))}),
+            ),
+            claims_at("2026-01-04", json!({"f": at("builds", Value::Null), "g": at("fuzzed", Value::Null)})),
+        ];
+        check_levels(&mut vs, &features, Some(std::slice::from_ref(&fv)));
+        let claim = |v: &Version, f: &str| v.norm.shard["subjects"]["r"][f].clone();
+        let why = |c: Value| c["lowered"]["why"].clone();
+        // Before the fuzz source's first version there's nothing to read.
+        assert_eq!(vs[0].norm.shard["evidence"], json!({"fuzz": null}));
+        assert_eq!(claim(&vs[0], "f")["level"], "builds");
+        assert_eq!(why(claim(&vs[0], "f")), json!([{"key": null, "reason": "no version"}]));
+        // A level above a checked one passes through it.
+        assert_eq!(vs[1].norm.shard["evidence"], json!({"fuzz": "f1"}));
+        assert_eq!((&claim(&vs[1], "f")["level"], &claim(&vs[1], "f")["lowered"]), (&json!("beyond"), &Value::Null));
+        assert_eq!(claim(&vs[1], "g")["lowered"]["from"], "fuzzed");
+        assert_eq!(claim(&vs[1], "g")["reported_level"], "fuzzed");
+        assert_eq!(vs[1].norm.rows[&key("r/g", "level")].value, "builds");
+        let reasons: Vec<(Value, Value)> = why(claim(&vs[1], "g"))
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| (w["key"].clone(), w["reason"].clone()))
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                ("broken", "missing"),
+                ("crash", "findings"),
+                ("idle", "not run"),
+                ("nope", "missing"),
+                ("proptest/q", "failing"),
+                ("proptest/r", "missing")
+            ]
+            .map(|(k, r)| (json!(k), json!(r)))
+        );
+        // An unchecked level stands; a checked one needs its targets named.
+        assert_eq!(claim(&vs[2], "f")["lowered"], Value::Null);
+        assert_eq!(why(claim(&vs[2], "g")), json!([{"key": null, "reason": "none named"}]));
+        // Without a fuzz source, every check fails.
+        check_levels(&mut vs[1..2], &features, None);
+        assert_eq!(why(claim(&vs[1], "f")), json!([{"key": null, "reason": "no source"}]));
+        assert_eq!(claim(&vs[1], "f")["level"], "builds");
     }
 
     #[test]
