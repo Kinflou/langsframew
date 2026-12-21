@@ -488,6 +488,7 @@ name = "langsframew-runner"
 version = "0.6.0"
 dependencies = [
  "langsframew",
+ "serde",
  "serde_json",
 ]
 

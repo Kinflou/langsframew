@@ -10,10 +10,12 @@ use std::collections::BTreeMap;
 use crate::Outcome;
 
 //
-use serde_json::{Map, Value as Json, json};
+use serde::Serialize;
+use serde_json::{Value as Json, json};
 
 /// What an implementation says about a feature.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum State {
     Supported,
     Partial,
@@ -34,28 +36,32 @@ impl State {
     }
 }
 
-/// One feature's claim.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One feature's claim; `None`s and empty evidence lists aren't written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Claim {
     pub state: State,
 
-    /// A level of the feature's ladder, as the language defines it; `None`
-    /// writes no `level`.
+    /// A level of the feature's ladder, as the language defines it.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub level: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+
+    /// An issue or pull request.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tracking: Option<String>,
 
     pub proven_by: Vec<String>,
     pub failing: Vec<String>,
 
     /// Keys of the fuzz source that exercise the feature (DATA.md "Evidence").
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fuzzed_by: Vec<String>,
 
     /// Keys of the bench source that measure it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub benched_by: Vec<String>,
-
-    pub note: Option<String>,
-
-    /// An issue or pull request.
-    pub tracking: Option<String>,
 }
 
 impl Claim {
@@ -63,12 +69,12 @@ impl Claim {
         Claim {
             state,
             level: None,
+            note: None,
+            tracking: None,
             proven_by: Vec::new(),
             failing: Vec::new(),
             fuzzed_by: Vec::new(),
             benched_by: Vec::new(),
-            note: None,
-            tracking: None,
         }
     }
 
@@ -101,39 +107,22 @@ impl Claim {
 
         claim
     }
-
-    fn to_json(&self) -> Json {
-        let mut c = Map::new();
-        c.insert("state".into(), json!(self.state.as_str()));
-
-        let optional = [("level", &self.level), ("note", &self.note), ("tracking", &self.tracking)];
-        for (k, v) in optional {
-            if let Some(v) = v {
-                c.insert(k.into(), json!(v));
-            }
-        }
-
-        c.insert("proven_by".into(), json!(self.proven_by));
-        c.insert("failing".into(), json!(self.failing));
-
-        for (k, v) in [("fuzzed_by", &self.fuzzed_by), ("benched_by", &self.benched_by)] {
-            if !v.is_empty() {
-                c.insert(k.into(), json!(v));
-            }
-        }
-
-        Json::Object(c)
-    }
 }
 
 /// Where a case's file is: `path` from its repository's root, and `span`, the
 /// case's `[first, last]` lines (1-based). `repo` names another declared repo
 /// than the report's (a language's shared suite), and `commit` the one that ran.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Location {
     pub path: String,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub span: Option<(u64, u64)>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
 }
 
@@ -141,32 +130,19 @@ impl Location {
     pub fn new(path: impl Into<String>) -> Self {
         Location { path: path.into(), span: None, repo: None, commit: None }
     }
-
-    fn to_json(&self) -> Json {
-        let mut l = json!({ "path": self.path });
-
-        if let Some((a, b)) = self.span {
-            l["span"] = json!([a, b]);
-        }
-
-        for (k, v) in [("repo", &self.repo), ("commit", &self.commit)] {
-            if let Some(v) = v {
-                l[k] = json!(v);
-            }
-        }
-
-        l
-    }
 }
 
 /// One column of the matrix: `name`, then `axes` in key order. Neither may
 /// contain `/`.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Subject {
     pub name: String,
-    pub axes: BTreeMap<String, String>,
+
     /// By feature id.
     pub claims: BTreeMap<String, Claim>,
+
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub axes: BTreeMap<String, String>,
 }
 
 /// The claims report for `subjects`. `commit` is the commit measured, which
@@ -184,22 +160,10 @@ pub fn report(
     subjects: &[Subject],
     sources: &BTreeMap<String, Location>,
 ) -> Json {
-    let subjects: Vec<Json> = subjects
-        .iter()
-        .map(|s| {
-            let claims: Map<String, Json> = s.claims.iter().map(|(f, c)| (f.clone(), c.to_json())).collect();
-            let mut subject = json!({ "name": s.name, "claims": claims });
-            if !s.axes.is_empty() {
-                subject["axes"] = json!(s.axes);
-            }
-            subject
-        })
-        .collect();
-
     let mut report = json!({ "format": 1, "subjects": subjects });
 
     if !sources.is_empty() {
-        report["sources"] = sources.iter().map(|(id, l)| (id.clone(), l.to_json())).collect::<Map<_, _>>().into();
+        report["sources"] = json!(sources);
     }
 
     for (k, v) in [("commit", commit), ("run", run), ("toolchain", toolchain), ("against", against)] {
