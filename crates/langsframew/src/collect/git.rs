@@ -40,6 +40,7 @@ pub fn sync(path: &Path, url: &str, branches: &[&str]) -> Result<(), String> {
     let git = |args: &[&str]| {
         Command::new("git").args(args).env("GIT_TERMINAL_PROMPT", "0").output().map_err(|e| e.to_string())
     };
+
     let dir = path.to_string_lossy();
     if !path.join(".git").exists() && !path.join("HEAD").exists() {
         let p = git(&["clone", "--quiet", "--filter=blob:none", "--no-checkout", url, &dir])?;
@@ -48,23 +49,29 @@ pub fn sync(path: &Path, url: &str, branches: &[&str]) -> Result<(), String> {
             return Err(format!("cannot clone {url}: {}", last_line(&p)));
         }
     }
+
     let spec = |b: &str| format!("+refs/heads/{b}:refs/remotes/origin/{b}");
     let fetch = |specs: Vec<String>| {
         let mut args = vec!["-C", &dir, "fetch", "--quiet", "--force", "--tags", "origin"];
         args.extend(specs.iter().map(String::as_str));
+
         git(&args)
     };
+
     let p = fetch(branches.iter().map(|b| spec(b)).collect())?;
     if p.status.success() {
         return Ok(());
     }
+
     if !String::from_utf8_lossy(&p.stderr).contains("couldn't find remote ref") {
         return Err(format!("git fetch failed for {url}: {}", last_line(&p)));
     }
+
     // One of the branches is missing: fetch them one by one; reading it then says which.
     for b in branches {
         fetch(vec![spec(b)])?;
     }
+
     Ok(())
 }
 
@@ -86,6 +93,7 @@ impl Repo {
     fn cmd(&self) -> Command {
         let mut c = Command::new("git");
         c.arg("-C").arg(&self.path).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0");
+
         c
     }
 
@@ -98,6 +106,7 @@ impl Repo {
         if !p.status.success() {
             return Err(SourceError(format!("git {} failed in {}: {}", args[0], self.name, last_line(&p))));
         }
+
         Ok(String::from_utf8_lossy(&p.stdout).into_owned())
     }
 
@@ -107,6 +116,7 @@ impl Repo {
         if !self.run(&["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")])?.status.success() {
             return Err(SourceError(format!("branch {branch} not found in {}", self.name)));
         }
+
         Ok(r)
     }
 
@@ -115,8 +125,10 @@ impl Repo {
         if self.cycles.borrow().is_some() {
             return Ok(());
         }
+
         let fmt = "%(refname:strip=2)%09%(objectname)%09%(*objectname)%09%(committerdate:iso-strict)%09%(*committerdate:iso-strict)";
         let mut tags = Vec::new();
+
         for line in self.stdout(&["for-each-ref", &format!("--format={fmt}"), "refs/tags"])?.lines() {
             let f: Vec<&str> = line.split('\t').collect();
             let [name, obj, peeled, cdate, pdate] = f[..] else { continue };
@@ -125,14 +137,18 @@ impl Repo {
             let Some(date) = utc(date) else { continue };
             tags.push((Tag { name: name.into(), version: version.as_str().into(), date }, commit.to_string()));
         }
+
         tags.sort_by(|a, b| (&a.0.date, &a.0.name).cmp(&(&b.0.date, &b.0.name)));
+
         // A commit's cycle is the oldest tag among those that reach it: each
         // tag marks its commit, and in topological order (children first)
         // every commit hands its mark down to its parents.
         let mut cycle: HashMap<String, usize> = HashMap::new();
+
         for (i, (_, c)) in tags.iter().enumerate().rev() {
             cycle.insert(c.clone(), i);
         }
+
         if !tags.is_empty() {
             let mut args = vec!["rev-list", "--topo-order", "--parents"];
             args.extend(tags.iter().map(|(_, c)| c.as_str()));
@@ -145,12 +161,15 @@ impl Repo {
                 }
             }
         }
+
         *self.cycles.borrow_mut() = Some((tags.into_iter().map(|(t, _)| t).collect(), cycle));
+
         Ok(())
     }
 
     pub fn tags(&self) -> Result<Vec<Tag>, SourceError> {
         self.load_cycles()?;
+
         Ok(self.cycles.borrow().as_ref().expect("loaded").0.clone())
     }
 
@@ -160,6 +179,7 @@ impl Repo {
         self.load_cycles()?;
         let c = self.cycles.borrow();
         let (tags, cycle) = c.as_ref().expect("loaded");
+
         Ok(cycle.get(commit).map_or(UNRELEASED, |&i| &tags[i].version).to_string())
     }
 
@@ -169,6 +189,7 @@ impl Repo {
         if revs.is_empty() {
             return Ok(Vec::new());
         }
+
         let mode = if check { "--batch-check=%(objectname)" } else { "--batch" };
         let fail = |e: std::io::Error| SourceError(format!("git cat-file in {}: {e}", self.name));
         let mut child =
@@ -178,6 +199,7 @@ impl Repo {
         let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
         let mut out = BufReader::new(child.stdout.take().expect("piped"));
         let mut res = Vec::with_capacity(revs.len());
+
         for _ in revs {
             let mut header = String::new();
             out.read_line(&mut header).map_err(fail)?;
@@ -196,8 +218,10 @@ impl Repo {
                 res.push(Some(body));
             }
         }
+
         writer.join().expect("the writer").map_err(fail)?;
         child.wait().map_err(fail)?;
+
         Ok(res)
     }
 
@@ -236,6 +260,7 @@ impl Repo {
                 false,
             )?;
         }
+
         self.cat_file(oids, false)
     }
 
@@ -246,6 +271,7 @@ impl Repo {
         if local_only {
             cmd.env("GIT_NO_LAZY_FETCH", "1");
         }
+
         let fail = |e: std::io::Error| SourceError(format!("git {} in {}: {e}", args[0], self.name));
         let mut child =
             cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(fail)?;
@@ -257,6 +283,7 @@ impl Repo {
         if !out.status.success() {
             return Err(SourceError(format!("git {} failed in {}: {}", args[0], self.name, last_line(&out))));
         }
+
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
@@ -265,6 +292,7 @@ impl Repo {
         let hex = |r: &str| (7..=64).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_hexdigit());
         let asked: Vec<String> = revs.iter().filter(|r| hex(r)).map(|r| format!("{r}^{{commit}}")).collect();
         let mut found = self.cat_file(&asked, true)?.into_iter();
+
         Ok(revs
             .iter()
             .map(
@@ -285,8 +313,10 @@ impl Repo {
         } else {
             let mut args = vec!["rev-list", "--topo-order", "--reverse", "--parents"];
             args.extend(commits);
+
             self.stdout(&args)?
         };
+
         for line in out.lines() {
             let mut ids = line.split(' ');
             let c = ids.next().unwrap_or("");
@@ -294,8 +324,10 @@ impl Repo {
             for p in ids.filter_map(|p| reach.get(p)) {
                 r.iter_mut().zip(p).for_each(|(x, y)| *x |= *y);
             }
+
             reach.insert(c, r);
         }
+
         Ok((0..ancestors.len()).map(|i| commits.iter().map(|c| reach.get(c).is_some_and(|r| r[i])).collect()).collect())
     }
 
@@ -315,6 +347,7 @@ impl Repo {
             path,
         ])?;
         let mut res: Vec<(String, String, Option<String>)> = Vec::new();
+
         for line in out.lines().filter(|l| !l.is_empty()) {
             if let Some(raw) = line.strip_prefix(':') {
                 // `:<mode> <mode> <old> <new> <status>\t<path>`
@@ -328,6 +361,7 @@ impl Repo {
                 res.push((h.to_string(), d, None));
             }
         }
+
         Ok(res)
     }
 
@@ -335,12 +369,14 @@ impl Repo {
     /// "Merge pull request #N" or a trailing "(#N)" in the subject.
     pub fn pr_commits(&self, r: &str) -> Result<HashMap<i64, String>, SourceError> {
         let mut res = HashMap::new();
+
         for line in self.stdout(&["log", "--first-parent", "--format=%H%x09%s", r])?.lines() {
             let (h, subj) = line.split_once('\t').unwrap_or((line, ""));
             if let Some(n) = PR_RE.captures(subj).and_then(|m| m.get(1).or(m.get(2))?.as_str().parse().ok()) {
                 res.entry(n).or_insert_with(|| h.to_string());
             }
         }
+
         Ok(res)
     }
 }

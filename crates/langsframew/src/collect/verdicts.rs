@@ -34,16 +34,19 @@ pub(crate) fn judge(
     if let Some(releases) = releases {
         applies(versions, features, releases)?;
     }
+
     let ledger = ledger.as_deref();
     check_levels(versions, features, fuzz);
     add_verdicts(versions, features, ledger);
     roll_up(versions, features, ledger);
+
     Ok(())
 }
 
 /// Seconds from `a` to `b` (ISO 8601 dates), or None when one doesn't parse.
 fn seconds(a: &str, b: &str) -> Option<i64> {
     let at = |d: &str| DateTime::parse_from_rfc3339(d).ok();
+
     Some((at(b)? - at(a)?).num_seconds())
 }
 
@@ -58,10 +61,12 @@ fn fuzz_check(fuzz: Option<Option<&Version>>, within: Option<u64>, date: &str, n
     if within.is_some_and(|w| seconds(&fv.date, date).is_none_or(|s| s > w as i64 * 86_400)) {
         return vec![why(None, "stale")];
     }
+
     let named: Vec<&str> = named.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     if named.is_empty() {
         return vec![why(None, "none named")];
     }
+
     let reason = |k: &str| {
         let get = |m: &str| fv.norm.rows.get(&key(k, m)).map(|r| &r.value).filter(|v| !v.is_null());
         if k.starts_with("proptest/") {
@@ -74,6 +79,7 @@ fn fuzz_check(fuzz: Option<Option<&Version>>, within: Option<u64>, date: &str, n
             _ => None,
         }
     };
+
     named.iter().filter_map(|k| reason(k).map(|r| why(Some(k), r))).collect()
 }
 
@@ -83,6 +89,7 @@ fn fuzz_check(fuzz: Option<Option<&Version>>, within: Option<u64>, date: &str, n
 /// unpublished.
 fn check_levels(versions: &mut [Version], features: &Features, fuzz: Option<&[Version]>) {
     let none = Feature::default();
+
     for v in versions.iter_mut() {
         // The fuzz source's newest version on or before this one.
         let fv = fuzz.map(|f| f.iter().rev().find(|x| x.date <= v.date));
@@ -104,6 +111,7 @@ fn check_levels(versions: &mut [Version], features: &Features, fuzz: Option<&[Ve
                                 Some(check) => fuzz_check(fv, check.within, &v.date, &claim["fuzzed_by"]),
                                 None => Vec::new(),
                             };
+
                             (!why.is_empty()).then_some((i, why))
                         });
                         match failed {
@@ -129,14 +137,17 @@ fn check_levels(versions: &mut [Version], features: &Features, fuzz: Option<&[Ve
 /// subject claiming two of a feature's ids in one version is an error.
 fn rename(versions: &mut [Version], features: &mut Features, ledger: Option<&mut [Map<String, Value>]>) -> Result<()> {
     let mut holders: HashMap<&str, Vec<&str>> = HashMap::new();
+
     for (fid, f) in features.iter() {
         for old in f.replaces.iter().flatten() {
             holders.entry(old).or_default().push(fid);
         }
     }
+
     let to: HashMap<String, String> =
         holders.into_iter().filter(|(_, h)| h.len() == 1).map(|(old, h)| (old.into(), h[0].into())).collect();
     let mut claimed = BTreeSet::new();
+
     for v in versions.iter_mut() {
         // The id each claim reads as, and the one it was made under.
         let mut seen: HashMap<String, &str> = HashMap::new();
@@ -149,6 +160,7 @@ fn rename(versions: &mut [Version], features: &mut Features, ledger: Option<&mut
             }
             claimed.insert(now.to_string());
         }
+
         let moved: Vec<Key> = v
             .norm
             .rows
@@ -167,16 +179,19 @@ fn rename(versions: &mut [Version], features: &mut Features, ledger: Option<&mut
             }
         }
     }
+
     for e in ledger.into_iter().flatten() {
         if let Some(now) = e.get("feature").and_then(Value::as_str).and_then(|f| to.get(f)) {
             e.insert("feature".into(), json!(now));
         }
     }
+
     for id in claimed {
         if !features.contains_key(&id) {
             features.insert(id.clone(), Feature { title: json!(id), retired: true, ..Feature::default() });
         }
     }
+
     Ok(())
 }
 
@@ -192,6 +207,7 @@ fn applies(versions: &mut [Version], features: &Features, releases: &[String]) -
         .iter()
         .filter_map(|(fid, f)| f.since.as_deref().map(|s| (fid, s, rank(s).expect("`since` is checked"))))
         .collect();
+
     for v in versions.iter_mut() {
         let checked = std::mem::take(&mut v.norm.shard["against"]);
         for (subject, against) in checked.as_object().into_iter().flatten() {
@@ -210,14 +226,17 @@ fn applies(versions: &mut [Version], features: &Features, releases: &[String]) -
                 }
             }
         }
+
         v.norm.shard["against"] = checked;
     }
+
     Ok(())
 }
 
 /// The `acknowledged` ledger entries, as `(<subject>/<feature>, version)`.
 fn acknowledged(ledger: Option<&[Map<String, Value>]>) -> HashSet<(String, usize)> {
     let mut acks = HashSet::new();
+
     for e in ledger.unwrap_or(&[]) {
         let get = |k: &str| e.get(k).cloned().unwrap_or(Value::Null);
         if let (Some(s), Some(f), Some(v)) = (get("subject").as_str(), get("feature").as_str(), get("version").as_u64())
@@ -225,6 +244,7 @@ fn acknowledged(ledger: Option<&[Map<String, Value>]>) -> HashSet<(String, usize
             acks.insert((format!("{s}/{f}"), v as usize));
         }
     }
+
     acks
 }
 
@@ -241,9 +261,11 @@ fn acknowledged(ledger: Option<&[Map<String, Value>]>) -> HashSet<(String, usize
 fn add_verdicts(versions: &mut [Version], features: &Features, ledger: Option<&[Map<String, Value>]>) {
     let acks = acknowledged(ledger);
     let mut proven: HashSet<String> = HashSet::new();
+
     // Each claim's `proven_by` at the last version that had it.
     let mut before: HashMap<String, Vec<Value>> = HashMap::new();
     let none = Feature::default();
+
     for (vi, v) in versions.iter_mut().enumerate() {
         let (rows, shard) = (&mut v.norm.rows, &mut v.norm.shard);
         let claims: Vec<String> = rows.keys().filter(|(_, m)| m == "state").map(|(k, _)| k.clone()).collect();
@@ -266,6 +288,7 @@ fn add_verdicts(versions: &mut [Version], features: &Features, ledger: Option<&[
             };
             if let Some(c) = claim {
                 let ids = |f: &str| c[f].as_array().cloned().unwrap_or_default();
+
                 // Flags set before verdicts (`premature`), then this one's.
                 let mut flags = c["flags"].as_object().cloned().unwrap_or_default();
                 if state.as_deref() == Some("supported") && !ids("failing").is_empty() {
@@ -274,6 +297,7 @@ fn add_verdicts(versions: &mut [Version], features: &Features, ledger: Option<&[
                 }
                 let now = ids("proven_by");
                 let kept: HashSet<&str> = now.iter().filter_map(Value::as_str).collect();
+
                 // The catalog's tests decide: every one ran, and none failed (`contradicted` above).
                 if let Some(required) = &f.required {
                     let failing = ids("failing");
@@ -315,6 +339,7 @@ fn add_verdicts(versions: &mut [Version], features: &Features, ledger: Option<&[
 /// is `regressed`, unless acknowledged.
 fn roll_up(versions: &mut [Version], features: &Features, ledger: Option<&[Map<String, Value>]>) {
     let mut parts: HashMap<&str, Vec<&str>> = HashMap::new();
+
     for (fid, f) in features {
         if let Some(p) = &f.parent {
             let required = parts.entry(p).or_default();
@@ -323,12 +348,14 @@ fn roll_up(versions: &mut [Version], features: &Features, ledger: Option<&[Map<S
             }
         }
     }
+
     // A part's id extends its parent's, so the deepest parents come first and
     // a part that is a parent is decided before its own parent.
     let mut parents: Vec<&str> = parts.keys().copied().collect();
     parents.sort_by_key(|p| (std::cmp::Reverse(p.matches('/').count()), *p));
     let acks = acknowledged(ledger);
     let mut proven: HashSet<String> = HashSet::new();
+
     for (vi, v) in versions.iter_mut().enumerate() {
         let (rows, shard) = (&mut v.norm.rows, &mut v.norm.shard);
         let subjects: Vec<String> =
@@ -386,6 +413,7 @@ fn roll_up(versions: &mut [Version], features: &Features, ledger: Option<&[Map<S
                 let Some(vd) = verdict else { continue };
                 let vd = if vd == "proven" {
                     proven.insert(k.clone());
+
                     vd
                 } else if proven.contains(&k) {
                     "regressed".into()

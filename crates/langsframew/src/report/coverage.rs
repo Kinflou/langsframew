@@ -52,8 +52,10 @@ pub fn convert(
     if !data["totals"].is_object() {
         return Err("error: no `data[0].totals` in the llvm-cov export".into());
     }
+
     let with_branches = data["totals"]["branches"]["count"].as_u64().is_some_and(|n| n > 0);
     let mut units: BTreeMap<&str, Counts> = BTreeMap::new();
+
     for f in data["files"].as_array().into_iter().flatten() {
         let Some(krate) = crate_of(f["filename"].as_str().unwrap_or(""), packages) else { continue };
         let u = units.entry(krate).or_default();
@@ -62,8 +64,10 @@ pub fn convert(
             *e = (e.0 + c, e.1 + t);
         }
     }
+
     let units: Map<String, Value> = units.iter().map(|(k, c)| (k.to_string(), as_json(c))).collect();
     let tool = or_none(tool).unwrap_or("cargo-llvm-cov");
+
     Ok(json!({"format": 1, "commit": commit, "toolchain": or_none(toolchain), "run": run, "tool": tool,
               "totals": as_json(&counts(&data["totals"], with_branches)), "units": units}))
 }
@@ -72,8 +76,10 @@ fn workspace_packages() -> Result<Vec<(String, String)>> {
     let meta = super::cargo_metadata()?;
     let package = |p: &Value| {
         let dir = Path::new(p["manifest_path"].as_str()?).parent()?.to_string_lossy().into_owned();
+
         Some((p["name"].as_str()?.to_string(), dir))
     };
+
     Ok(meta["packages"].as_array().into_iter().flatten().filter_map(package).collect())
 }
 
@@ -98,6 +104,7 @@ pub fn main(a: &Args) -> Result<()> {
     let lines = &report["totals"]["lines"];
     let n = report["units"].as_object().map_or(0, Map::len);
     println!("wrote {}: {n} crates, lines {}/{}", a.output.display(), lines["covered"], lines["total"]);
+
     Ok(())
 }
 

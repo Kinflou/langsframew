@@ -26,19 +26,24 @@ enum Cmd {
         sources: PathBuf,
         #[arg(long)]
         out: PathBuf,
+
         /// Where to keep blobless clones between runs.
         #[arg(long, default_value = ".cache/repos")]
         cache: PathBuf,
+
         /// Read a checkout you already have instead of cloning the repository NAME.
         #[arg(long = "local", value_name = "NAME=PATH")]
         locals: Vec<String>,
+
         /// Exit 1 when any source is unpublished.
         #[arg(long)]
         strict: bool,
+
         /// Don't call the GitHub API: ci sources are unpublished.
         #[arg(long)]
         no_network: bool,
     },
+
     /// Write a synthetic dataset in the real format, for the site's performance budget.
     Synthetic {
         /// Multiplies both versions and metrics.
@@ -47,18 +52,22 @@ enum Cmd {
         #[arg(long)]
         out: PathBuf,
     },
+
     /// Write a report for `publish`.
     #[command(subcommand)]
     Report(Report),
+
     /// Commit reports to the `reports` branch, where the collector reads them.
     Publish {
         #[arg(required = true)]
         reports: Vec<PathBuf>,
         #[arg(long, default_value = "reports")]
         branch: String,
+
         /// A file to publish as the branch's README.md.
         #[arg(long)]
         readme: Option<PathBuf>,
+
         /// Build the commit and print it, but push nothing.
         #[arg(long)]
         dry_run: bool,
@@ -69,10 +78,13 @@ enum Cmd {
 enum Report {
     /// A `size` report: bytes and gzip -9 bytes per artifact.
     Size(report::size::Args),
+
     /// A `compile` report from cargo's `--timings` report.
     RustCompile(report::compile::Args),
+
     /// A `coverage` report from `cargo llvm-cov --json --summary-only`.
     RustCoverage(report::coverage::Args),
+
     /// A `fuzz` report from cargo-fuzz runs.
     #[command(subcommand)]
     Fuzz(Fuzz),
@@ -82,8 +94,10 @@ enum Report {
 enum Fuzz {
     /// Record one target's run as a fragment.
     Target(report::fuzz::Target),
+
     /// Record the property tests' verdicts as a fragment.
     Proptest(report::fuzz::Proptest),
+
     /// Write the report from the fragments.
     Combine(report::fuzz::Combine),
 }
@@ -93,6 +107,7 @@ fn done(r: Result<(), String>) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");
+
             ExitCode::FAILURE
         }
     }
@@ -100,6 +115,7 @@ fn done(r: Result<(), String>) -> ExitCode {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+
     match cli.command {
         Cmd::Collect { sources, out, cache, locals, strict, no_network } => {
             let mut map = HashMap::new();
@@ -115,6 +131,7 @@ fn main() -> ExitCode {
                 }
             }
             let opts = collect::Options { sources, out, cache, locals: map, strict, network: !no_network };
+
             ExitCode::from(collect::run(&opts, None) as u8)
         }
         Cmd::Synthetic { scale, out } => done(synthetic::build(&out, scale as usize).map_err(|e| e.to_string())),

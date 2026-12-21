@@ -70,6 +70,7 @@ pub struct Target {
     pub wall_seconds: u64,
     #[arg(long)]
     pub toolchain: String,
+
     /// The target's file, from the repository's root; else git's one `**/fuzz_targets/<name>.rs`.
     #[arg(long)]
     pub source: Option<String>,
@@ -87,6 +88,7 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
 /// the repository's root; none when there isn't exactly one (or no git).
 fn tracked(dir: &Path, name: &str) -> Option<String> {
     let text = git(dir, &["ls-files", "--full-name", "-z", "--", &format!(":(glob)**/fuzz_targets/{name}.rs")])?;
+
     match text.split('\0').filter(|p| !p.is_empty()).collect::<Vec<_>>()[..] {
         [one] => Some(one.to_string()),
         _ => None,
@@ -100,10 +102,12 @@ fn declared(dir: &Path, test: &str) -> Option<Value> {
     let name = test.rsplit("::").next()?;
     let pattern = format!("fn[[:space:]]+{}", regex::escape(name));
     let text = git(dir, &["grep", "-n", "-z", "-w", "-E", "--full-name", "-e", &pattern, "--", "*.rs"])?;
+
     match text.lines().collect::<Vec<_>>()[..] {
         [one] => {
             let mut f = one.split('\0');
             let (path, line) = (f.next()?, f.next()?.parse::<u64>().ok()?);
+
             Some(json!({"path": path, "span": [line, line]}))
         }
         _ => None,
@@ -116,9 +120,11 @@ pub fn target(a: &Target) -> Result<()> {
         Some(n) => (Some(n), Some(last(&FORK_EXIT, &log).unwrap_or(a.wall_seconds))),
         None => {
             let n = last(&STAT, &log);
+
             (n, last(&DONE, &log).or(n.map(|_| a.wall_seconds)))
         }
     };
+
     let findings = files(&a.artifacts)
         .iter()
         .filter(|p| p.file_name().is_some_and(|n| FINDING.iter().any(|f| n.to_string_lossy().starts_with(f))))
@@ -128,9 +134,11 @@ pub fn target(a: &Target) -> Result<()> {
     if executions.is_none() {
         fragment["error"] = "libFuzzer printed no final stats: the target didn't run".into();
     }
+
     if let Some(path) = a.source.clone().or_else(|| tracked(Path::new("."), &a.name)) {
         fragment["source"] = path.into();
     }
+
     super::write(&a.out, &fragment)
 }
 
@@ -157,9 +165,11 @@ pub fn proptest(a: &Proptest) -> Result<()> {
     if empty {
         fragment["error"] = "the test harness reported no properties: the tests didn't run".into();
     }
+
     if !sources.is_empty() {
         fragment["sources"] = Value::Object(sources);
     }
+
     super::write(&a.out, &fragment)
 }
 
@@ -167,6 +177,7 @@ pub fn proptest(a: &Proptest) -> Result<()> {
 fn json_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
+
     while let Some(d) = stack.pop() {
         for p in std::fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path()) {
             if p.is_dir() {
@@ -176,7 +187,9 @@ fn json_files(dir: &Path) -> Vec<PathBuf> {
             }
         }
     }
+
     out.sort();
+
     out
 }
 
@@ -186,11 +199,13 @@ pub struct Combine {
     pub commit: String,
     #[arg(long)]
     pub run: String,
+
     /// ISO 8601 UTC; defaults to now.
     #[arg(long)]
     pub date: Option<String>,
     #[arg(long)]
     pub fragments: PathBuf,
+
     /// Targets that must appear; missing ones get an error entry.
     #[arg(long, num_args = 0..)]
     pub expect: Vec<String>,
@@ -198,6 +213,7 @@ pub struct Combine {
     pub report: PathBuf,
     #[arg(long)]
     pub markdown: Option<PathBuf>,
+
     /// The report's `runtime` field (e.g. `rust`); left out when not given.
     #[arg(long)]
     pub subject: Option<String>,
@@ -208,11 +224,13 @@ pub fn combine(a: &Combine) -> Result<()> {
     let mut sources: BTreeMap<String, Value> = BTreeMap::new();
     let mut prop = Value::Null;
     let mut toolchains: Vec<String> = Vec::new();
+
     for path in json_files(&a.fragments) {
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let Ok(Value::Object(mut data)) = serde_json::from_str(&text) else {
             return Err(format!("{}: not a fragment", path.display()));
         };
+
         match data.remove("target") {
             Some(Value::String(name)) => {
                 toolchains.extend(data.remove("toolchain").and_then(|t| t.as_str().map(str::to_string)));
@@ -225,19 +243,23 @@ pub fn combine(a: &Combine) -> Result<()> {
                 if let Some(Value::Object(s)) = data.remove("sources") {
                     sources.extend(s.into_iter().map(|(p, at)| (format!("proptest/{p}"), at)));
                 }
+
                 prop = Value::Object(data)
             }
             _ => {}
         }
     }
+
     if targets.is_empty() {
         return Err(format!("no target fragments under {}", a.fragments.display()));
     }
+
     for name in &a.expect {
         targets.entry(name.clone()).or_insert_with(|| {
             json!({"seconds": null, "executions": null, "corpus": null, "findings": null, "error": "the job left no fragment"})
         });
     }
+
     toolchains.sort();
     toolchains.dedup();
     let date = a.date.clone().unwrap_or_else(|| iso(chrono::Utc::now()));
@@ -246,13 +268,16 @@ pub fn combine(a: &Combine) -> Result<()> {
     if let Some(s) = a.subject.as_deref().filter(|s| !s.is_empty()) {
         report["runtime"] = s.into();
     }
+
     if !sources.is_empty() {
         report["sources"] = json!(sources);
     }
+
     super::write(&a.report, &report)?;
     if let Some(md) = &a.markdown {
         std::fs::write(md, markdown(&report)).map_err(|e| format!("{}: {e}", md.display()))?;
     }
+
     Ok(())
 }
 
@@ -280,11 +305,13 @@ pub fn markdown(report: &Value) -> String {
         "| Target | Seconds | Executions | Corpus | Findings |".into(),
         "|---|---:|---:|---:|---:|".into(),
     ];
+
     for (name, t) in report["targets"].as_object().into_iter().flatten() {
         let error = t["error"].as_str().map_or(String::new(), |e| format!(" ({e})"));
         let row = [&t["seconds"], &t["executions"], &t["corpus"]].map(number).join(" | ");
         lines.push(format!("| `{name}` | {row} | {}{error} |", number(&t["findings"])));
     }
+
     lines.push(String::new());
     let prop = &report["proptest"];
     if prop.is_null() {
@@ -295,6 +322,7 @@ pub fn markdown(report: &Value) -> String {
         lines.extend(prop["properties"].as_object().into_iter().flatten().map(|(n, v)| format!("- `{n}`: {}", s(v))));
         lines.extend(prop["error"].as_str().map(|e| format!("- {e}")));
     }
+
     lines.join("\n") + "\n"
 }
 

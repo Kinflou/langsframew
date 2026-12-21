@@ -34,13 +34,16 @@ fn http_get(url: &str, token: Option<&str>) -> Result<(u16, String), String> {
     if let Some(t) = token {
         req = req.header("Authorization", &format!("Bearer {t}"));
     }
+
     let mut resp = req.call().map_err(|e| e.to_string())?;
+
     Ok((resp.status().as_u16(), resp.body_mut().read_to_string().map_err(|e| e.to_string())?))
 }
 
 /// The runs of the GitHub repository at `url` (a `Runs`).
 pub(crate) fn runs(url: &str, branch: &str, token: Option<&str>) -> Result<Vec<Value>, SourceError> {
     let slug = GITHUB_RE.captures(url).ok_or_else(|| SourceError(format!("not a GitHub url: {url}")))?;
+
     fetch_runs(&http_get, &slug[1], branch, token)
 }
 
@@ -49,6 +52,7 @@ pub(crate) fn runs(url: &str, branch: &str, token: Option<&str>) -> Result<Vec<V
 fn fetch_runs(get: &Get, slug: &str, branch: &str, token: Option<&str>) -> Result<Vec<Value>, SourceError> {
     let unreachable = |e: String| SourceError(format!("GitHub API unreachable for {slug}: {e}"));
     let mut runs: HashMap<i64, Value> = HashMap::new();
+
     for event in CI_EVENTS {
         for page in 1..=CI_LIMIT / 100 {
             let url = format!(
@@ -69,9 +73,11 @@ fn fetch_runs(get: &Get, slug: &str, branch: &str, token: Option<&str>) -> Resul
             }
         }
     }
+
     let mut newest: Vec<(i64, Value)> = runs.into_iter().collect();
     newest.sort_by_key(|(id, r)| std::cmp::Reverse((r["created_at"].as_str().unwrap_or("").to_string(), *id)));
     newest.truncate(CI_LIMIT);
+
     Ok(newest.into_iter().map(|(_, r)| r).collect())
 }
 

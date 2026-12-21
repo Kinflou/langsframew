@@ -132,6 +132,7 @@ pub(crate) struct Collector<'a> {
     network: bool,
     runs: Box<Runs>,
     repos: HashMap<String, Result<Repo, String>>,
+
     /// Each published fuzz source's versions, for the conformance sources' checks.
     fuzz: HashMap<String, Vec<Version>>,
 }
@@ -158,37 +159,45 @@ impl<'a> Collector<'a> {
     /// read, with the branches they read.
     pub fn sync(&mut self, sources: &[Source]) {
         let mut branches: IndexMap<&str, Vec<&str>> = IndexMap::new();
+
         for s in sources {
             let repos = [
                 Some(s.repo.as_str()),
                 s.features.as_ref().map(|f| f.repo.as_str()),
                 s.locate.as_ref().map(|l| l.repo.as_str()),
             ];
+
             for r in repos.into_iter().flatten().filter(|r| !self.locals.contains_key(*r)) {
                 let bs = branches.entry(r).or_insert_with(|| vec![self.cfgs[r].default_branch.as_str()]);
+
                 if r == s.repo && !bs.contains(&s.branch.as_str()) {
                     bs.push(&s.branch);
                 }
             }
         }
+
         let synced: Vec<(String, Result<Repo, String>)> = std::thread::scope(|scope| {
             let jobs: Vec<_> = branches
                 .iter()
                 .map(|(name, bs)| {
                     let (cfg, path) = (&self.cfgs[*name], self.cache.join(name));
+
                     scope.spawn(move || {
                         (name.to_string(), git::sync(&path, &cfg.url, bs).map(|()| Repo::new(cfg, &path)))
                     })
                 })
                 .collect();
+
             jobs.into_iter().map(|j| j.join().expect("a sync thread")).collect()
         });
+
         self.repos.extend(synced);
     }
 
     /// Read `ci` sources' runs with `runs` instead of the GitHub API.
     pub fn with_runs(mut self, runs: Box<Runs>) -> Self {
         self.runs = runs;
+
         self
     }
 
@@ -199,9 +208,11 @@ impl<'a> Collector<'a> {
             Some(path) => Ok(Repo::new(&cfgs[name], path)),
             None => {
                 let path = cache.join(name);
+
                 git::sync(&path, &cfgs[name].url, &[&cfgs[name].default_branch]).map(|()| Repo::new(&cfgs[name], &path))
             }
         });
+
         repo.as_ref().map_err(|e| SourceError(e.clone()))
     }
 
@@ -209,6 +220,7 @@ impl<'a> Collector<'a> {
     fn read_default(&mut self, repo: &str, path: &str) -> Result<Option<Vec<u8>>, SourceError> {
         let branch = self.cfgs[repo].default_branch.clone();
         let repo = self.repo(repo)?;
+
         repo.file(&repo.branch(&branch)?, path)
     }
 
@@ -219,21 +231,26 @@ impl<'a> Collector<'a> {
             let branch = &self.cfgs[&spec.repo].default_branch;
             return Err(SourceError(format!("features file {} not found on {branch}", spec.path)));
         };
+
         let json = spec.path.ends_with(".json");
         let doc = if json {
             serde_json::from_slice(&raw).map_err(|e| e.to_string())
         } else {
             String::from_utf8(raw).map_err(|e| e.to_string()).and_then(|t| parse_config(&spec.path, &t))
         };
+
         let bad = |e: String| SourceError(format!("features file doesn't parse: {e}"));
         let doc = doc.map_err(bad)?;
         let project = src.project.as_deref().expect("a conformance source's project");
+
         match doc.get("project") {
             Some(Value::String(p)) if p == project => {}
             None => return Err(bad(format!("it names no `project`; it should be {project}"))),
             Some(p) => return Err(SourceError(format!("features file is project {p}'s, not {project}'s"))),
         }
+
         let mut features = if json { catalog::feature_map(&doc) } else { catalog::catalog_map(&doc) }.map_err(bad)?;
+
         // The suite is in the catalog's repository, at the same tip.
         let suite = match doc.get("suite") {
             None => None,
@@ -248,10 +265,14 @@ impl<'a> Collector<'a> {
             },
             Some(_) => return Err(bad("`suite` must be a path".into())),
         };
+
         catalog::expand_tests(&mut features, suite.as_deref()).map_err(bad)?;
+
         // `since` names a release: a tag of the project's repo, where the catalog is.
         let releases: Vec<String> = self.repo(&spec.repo)?.tags()?.into_iter().map(|t| t.version).collect();
+
         catalog::check_since(&features, &releases).map_err(bad)?;
+
         Ok((features, Some(releases)))
     }
 
@@ -264,11 +285,13 @@ impl<'a> Collector<'a> {
         versions: &[Version],
     ) -> Result<Option<Vec<Map<String, Value>>>, SourceError> {
         let Some(path) = &src.ledger else { return Ok(None) };
+
         let parsed = match self.read_default(&src.repo, path)? {
             None => Err(format!("ledger {path} not found on {}", self.cfgs[&src.repo].default_branch)),
             Some(raw) => {
                 let norm =
                     if src.kind == "bench" { catalog::normalise_ledger } else { catalog::normalise_acknowledged };
+
                 String::from_utf8(raw)
                     .map_err(|e| e.to_string())
                     .and_then(|t| parse_config(path, &t))
@@ -276,6 +299,7 @@ impl<'a> Collector<'a> {
                     .map_err(|e| format!("ledger doesn't parse: {e}"))
             }
         };
+
         let mut entries = match parsed {
             Ok(e) => e,
             Err(e) => {
@@ -283,11 +307,13 @@ impl<'a> Collector<'a> {
                 return Ok(Some(Vec::new()));
             }
         };
+
         let branch = self.cfgs[&src.repo].default_branch.clone();
         let repo = self.repo(&src.repo)?;
         let prs = repo.pr_commits(&repo.branch(&branch)?)?;
         let commits: Vec<&str> = entries.iter().filter_map(|e| e.get("commit")?.as_str()).collect();
         let mut resolved = repo.resolve(&commits)?.into_iter();
+
         let merged: Vec<String> = entries
             .iter()
             .map(|e| match e.get("pr").and_then(Value::as_i64) {
@@ -296,19 +322,23 @@ impl<'a> Collector<'a> {
             })
             .map(Option::unwrap_or_default)
             .collect();
+
         // Versions whose measured commit isn't in the repository contain nothing.
         let known: Vec<String> = repo
             .resolve(&versions.iter().map(|v| v.commit.as_str()).collect::<Vec<_>>())?
             .into_iter()
             .flatten()
             .collect();
+
         let known: Vec<&str> = known.iter().map(String::as_str).collect();
         let contains = repo.containing(&known, &merged.iter().map(String::as_str).collect::<Vec<_>>())?;
+
         for (e, contains) in entries.iter_mut().zip(contains) {
             let first = known.iter().zip(contains).find_map(|(c, yes)| yes.then_some(*c));
             let version = first.and_then(|c| versions.iter().position(|v| v.commit == c));
             e.insert("version".into(), version.into());
         }
+
         Ok(Some(entries))
     }
 
@@ -334,17 +364,23 @@ impl<'a> Collector<'a> {
         if !self.network {
             return Err(SourceError("ci needs the network (--no-network)".into()));
         }
+
         let cfg = &self.cfgs[&src.repo];
         let token = ["GITHUB_TOKEN", "GH_TOKEN"].iter().find_map(|k| std::env::var(k).ok().filter(|t| !t.is_empty()));
         let runs = (self.runs)(&cfg.url, &cfg.default_branch, token.as_deref())?;
+
         if runs.is_empty() {
             return Err(SourceError("no completed runs on the default branch".into()));
         }
+
         let repo = self.repo(&src.repo)?;
+
         repo.branch(&src.branch)?; // fetches tags and the branch in a cache clone
+
         let shas: Vec<&str> = runs.iter().map(|r| r["head_sha"].as_str().unwrap_or("")).collect();
         let resolved = repo.resolve(&shas)?;
         let (mut versions, mut missing) = (Vec::new(), 0);
+
         // the API is newest first; walk oldest first
         for (r, full) in runs.iter().zip(resolved).rev() {
             let mut norm = normalise::run(r);
@@ -352,20 +388,28 @@ impl<'a> Collector<'a> {
                 Some(full) => repo.cycle(full)?,
                 None => {
                     missing += 1;
+
                     UNRELEASED.to_string()
                 }
             };
+
             norm.commit = full.or(norm.commit.take());
+
             let started = r["run_started_at"].as_str().filter(|s| !s.is_empty()).or(r["created_at"].as_str());
             let date = started.and_then(utc).ok_or_else(|| SourceError("a run without a start time".into()))?;
             let commit = norm.commit.clone().unwrap_or_default();
+
             versions.push(Version::new(format!("run-{}", r["id"]), commit, date, cycle, norm));
         }
+
         if missing > 0 {
             warn(&format!("{}: {missing} runs measured commits not in {}; counted as unreleased", src.id, src.repo));
         }
+
         versions.sort_by(|a, b| a.date.cmp(&b.date));
+
         let tags = tag_map(repo.tags()?);
+
         Ok(publish_source(out, &self.meta(src), &mut versions, &tags, None, None)?)
     }
 
@@ -374,11 +418,14 @@ impl<'a> Collector<'a> {
         if src.kind == "ci" {
             return self.collect_ci(src, out);
         }
+
         let path = src.path.as_deref().expect("a path on every source but ci");
         let repo = self.repo(&src.repo)?;
         let commits = repo.history(&repo.branch(&src.branch)?, path)?;
         let blobs: Vec<String> = commits.iter().filter_map(|c| c.2.clone()).collect();
+
         let mut contents = repo.blobs(&blobs)?.into_iter();
+
         let read = |raw: &[u8]| -> Result<Norm, String> {
             let report: Value = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
             let mut norm = normalise::normaliser(&src.kind)(&report)?;
@@ -387,22 +434,29 @@ impl<'a> Collector<'a> {
                 Some(Value::Object(m)) => m.clone(),
                 Some(_) => return Err("`sources` is not an object".into()),
             };
+
             Ok(norm)
         };
+
         let mut parsed = Vec::new();
+
         for (h, date, blob) in commits {
             let Some(raw) = blob.and_then(|_| contents.next().flatten()) else { continue }; // the commit deleted the file
             let norm =
                 read(&raw).map_err(|e| SourceError(format!("report at {} doesn't parse: {e}", prefix(&h, 10))))?;
             parsed.push((h, date, norm));
         }
+
         if parsed.is_empty() {
             return Err(SourceError(format!("path not found on branch {}", src.branch)));
         }
+
         parsed.sort_by(|a, b| a.1.cmp(&b.1)); // by date, stable
         let measured: Vec<&str> = parsed.iter().map(|(h, _, n)| n.commit.as_deref().unwrap_or(h)).collect();
         let resolved = repo.resolve(&measured)?;
+
         let mut versions = Vec::new();
+
         for ((h, date, norm), full) in parsed.into_iter().zip(resolved) {
             let measured = norm.commit.clone().unwrap_or_else(|| h.clone());
             let (commit, cycle) = match full {
@@ -413,32 +467,41 @@ impl<'a> Collector<'a> {
                         "{}: measured commit {m} (version {v}) is not in {}; counted as unreleased",
                         src.id, src.repo
                     ));
+
                     (measured, UNRELEASED.to_string())
                 }
             };
+
             versions.push(Version::new(h, commit, date, cycle, norm));
         }
+
         self.locate(src, &mut versions)?;
         let repo = self.repo(&src.repo)?;
         let tags = tag_map(repo.tags()?);
+
         let (mut features, releases) =
             if src.kind == "conformance" { self.features_for(src).map(|(f, r)| (Some(f), r))? } else { (None, None) };
+
         let mut ledger =
             if matches!(src.kind.as_str(), "bench" | "conformance") { self.ledger_for(src, &versions)? } else { None };
+
         if let Some(fs) = features.as_mut() {
             let checked = fs.values().any(|f| f.checks.as_ref().is_some_and(|c| !c.is_empty()));
             if checked && src.evidence.fuzz.is_none() {
                 warn(&format!("{}: its catalog checks levels by fuzz, but it names no `evidence.fuzz`", src.id));
             }
+
             let fuzz = src.evidence.fuzz.as_ref().and_then(|id| self.fuzz.get(id)).map(Vec::as_slice);
             verdicts::judge(&mut versions, fs, ledger.as_deref_mut(), releases.as_deref(), fuzz)
                 .map_err(SourceError)?;
         }
+
         let meta = self.meta(src);
         let index = publish_source(out, &meta, &mut versions, &tags, features.as_ref(), ledger.as_deref())?;
         if src.kind == "fuzz" {
             self.fuzz.insert(src.id.clone(), versions);
         }
+
         Ok(index)
     }
 }
@@ -461,6 +524,7 @@ pub struct Options {
 pub fn run(opts: &Options, runs: Option<Box<Runs>>) -> i32 {
     run_inner(opts, runs).unwrap_or_else(|e| {
         eprintln!("error: {}", e.0);
+
         2
     })
 }
@@ -468,27 +532,37 @@ pub fn run(opts: &Options, runs: Option<Box<Runs>>) -> i32 {
 fn run_inner(opts: &Options, runs: Option<Box<Runs>>) -> Result<i32, ConfigError> {
     let Config { site, projects, matrices, repos, sources, components } = load_config(&opts.sources)?;
     let io = |e: std::io::Error| ConfigError(format!("{}: {e}", opts.out.display()));
+
     reset_out(&opts.out).map_err(io)?;
+
     let mut col = Collector::new(&repos, opts.cache.clone(), opts.locals.clone(), opts.network);
+
     if let Some(runs) = runs {
         col = col.with_runs(runs);
     }
+
     col.sync(&sources);
     let mut entries = vec![Value::Null; sources.len()];
     let mut bad = false;
+
     // Conformance sources last: their checks read the fuzz sources' versions.
     let mut order: Vec<usize> = (0..sources.len()).collect();
     order.sort_by_key(|&i| sources[i].kind == "conformance");
+
     for i in order {
         let src = &sources[i];
         let index = col.collect(src, &opts.out).map_err(|e| {
             bad = true;
             warn(&format!("{}: unpublished: {}", src.id, e.0));
+
             e.0
         });
+
         entries[i] = manifest_entry(&col.meta(src), index);
     }
+
     write_manifest(&opts.out, &entries, &site, &projects, &matrices, &components).map_err(io)?;
+
     Ok(if opts.strict && bad { 1 } else { 0 })
 }
 

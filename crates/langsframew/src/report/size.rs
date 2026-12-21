@@ -17,29 +17,36 @@ use serde_json::{Map, Value, json};
 /// matching exactly one file: `[(id, path)]`.
 pub fn parse_artifacts(text: &str) -> Result<Vec<(String, String)>> {
     let mut out: Vec<(String, String)> = Vec::new();
+
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let (aid, pattern) = line.split_once('=').map(|(a, p)| (a.trim(), p.trim())).unwrap_or_default();
         if aid.is_empty() || pattern.is_empty() {
             return Err(format!("error: expected `id=path`, got {line:?}"));
         }
+
         if out.iter().any(|(a, _)| a == aid) {
             return Err(format!("error: duplicate artifact id {aid}"));
         }
+
         let opts = glob::MatchOptions {
             case_sensitive: true,
             require_literal_separator: true,
             require_literal_leading_dot: true,
         };
+
         let matches: Vec<_> =
             glob::glob_with(pattern, opts).map_err(|e| format!("error: {aid}: {e}"))?.flatten().collect();
         let [one] = &matches[..] else {
             return Err(format!("error: {aid}: {pattern:?} matches {} files, expected exactly one", matches.len()));
         };
+
         out.push((aid.to_string(), one.to_string_lossy().into_owned()));
     }
+
     if out.is_empty() {
         return Err("error: no artifacts given".into());
     }
+
     Ok(out)
 }
 
@@ -50,6 +57,7 @@ pub fn build(
     toolchain: &str,
 ) -> Result<Value> {
     let mut sizes = Map::new();
+
     for (aid, path) in artifacts {
         let data = std::fs::read(path).map_err(|e| format!("error: {aid}: {path}: {e}"))?;
         let mut gz = GzEncoder::new(Vec::new(), Compression::best());
@@ -57,6 +65,7 @@ pub fn build(
         let gzip_bytes = gz.finish().expect("writing to memory").len();
         sizes.insert(aid.clone(), json!({"bytes": data.len(), "gzip_bytes": gzip_bytes}));
     }
+
     Ok(json!({"format": 1, "commit": commit, "toolchain": or_none(toolchain), "run": run, "artifacts": sizes}))
 }
 
@@ -64,6 +73,7 @@ pub fn build(
 pub struct Args {
     #[arg(long)]
     pub output: PathBuf,
+
     /// One `id=path` per line; a path may be a glob matching exactly one file.
     #[arg(long)]
     pub artifacts: String,
@@ -77,6 +87,7 @@ pub fn main(a: &Args) -> Result<()> {
     let sizes: Vec<String> =
         report["artifacts"].as_object().into_iter().flatten().map(|(k, v)| format!("{k} {}B", v["bytes"])).collect();
     println!("wrote {}: {}", a.output.display(), sizes.join(", "));
+
     Ok(())
 }
 

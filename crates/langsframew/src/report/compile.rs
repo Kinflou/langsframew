@@ -21,6 +21,7 @@ static UNIT_DATA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?sm)^const UN
 
 pub fn unit_data(html: &str) -> Result<Vec<Value>> {
     let m = UNIT_DATA.captures(html).ok_or("error: no UNIT_DATA in the timing report; has cargo's format changed?")?;
+
     serde_json::from_str(&m[1]).map_err(|e| format!("error: UNIT_DATA doesn't parse: {e}"))
 }
 
@@ -37,15 +38,19 @@ pub fn convert(units: &[Value], members: &HashSet<String>, meta: Meta) -> Result
     let round = |x: f64| (x * 100.0).round() / 100.0;
     let mut secs: BTreeMap<&str, f64> = BTreeMap::new();
     let mut total = None::<f64>;
+
     for u in units {
         if let Some(name) = u["name"].as_str().filter(|n| members.contains(*n)) {
             *secs.entry(name).or_default() += num(u, "duration")?;
         }
+
         total = Some(total.unwrap_or(0.0).max(num(u, "start")? + num(u, "duration")?));
     }
+
     let total = total.ok_or("error: the timing report has no units (nothing was rebuilt?)")?;
     let units: Map<String, Value> =
         secs.into_iter().map(|(k, v)| (k.to_string(), json!({"seconds": round(v)}))).collect();
+
     Ok(json!({"format": 1, "commit": meta.commit, "toolchain": or_none(meta.toolchain), "run": meta.run,
               "runner": meta.runner, "profile": meta.profile, "total_seconds": round(total), "units": units}))
 }
@@ -53,6 +58,7 @@ pub fn convert(units: &[Value], members: &HashSet<String>, meta: Meta) -> Result
 /// The cargo profile that `cargo build` arguments select.
 pub fn profile_of(args: &str) -> String {
     let toks: Vec<&str> = args.split_whitespace().collect();
+
     for (i, t) in toks.iter().enumerate() {
         match *t {
             "--release" => return "release".into(),
@@ -64,6 +70,7 @@ pub fn profile_of(args: &str) -> String {
             }
         }
     }
+
     "dev".into()
 }
 
@@ -73,11 +80,13 @@ pub struct Args {
     pub output: PathBuf,
     #[arg(long, default_value = "github-hosted")]
     pub runner: String,
+
     /// The cargo build arguments, which name the profile.
     #[arg(long, default_value = "--release", allow_hyphen_values = true)]
     pub profile: String,
     #[arg(long, default_value = "")]
     pub toolchain: String,
+
     /// The timing report to read (default: the target directory's latest).
     #[arg(long)]
     pub timings: Option<PathBuf>,
@@ -99,10 +108,12 @@ pub fn main(a: &Args) -> Result<()> {
         runner: &a.runner,
         profile: profile_of(&a.profile),
     };
+
     let report = convert(&unit_data(&html)?, &members, meta)?;
     super::write(&a.output, &report)?;
     let n = report["units"].as_object().map_or(0, Map::len);
     println!("wrote {}: {n} crates, {}s total", a.output.display(), report["total_seconds"]);
+
     Ok(())
 }
 

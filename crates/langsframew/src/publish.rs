@@ -41,6 +41,7 @@ use crate::Result;
 pub struct Git {
     /// Where to run, the current directory by default.
     pub dir: Option<PathBuf>,
+
     /// GitHub Actions' variables (`GITHUB_*`) this publish reads.
     pub vars: HashMap<String, String>,
 }
@@ -65,6 +66,7 @@ impl Git {
         if let Some(d) = &self.dir {
             cmd.current_dir(d);
         }
+
         cmd.args(args)
             .env("GIT_AUTHOR_NAME", NAME)
             .env("GIT_AUTHOR_EMAIL", EMAIL)
@@ -77,7 +79,9 @@ impl Git {
         if let Some(text) = input {
             child.stdin.take().expect("piped").write_all(text.as_bytes()).map_err(|e| e.to_string())?;
         }
+
         let o = child.wait_with_output().map_err(|e| e.to_string())?;
+
         Ok(Out {
             code: o.status.code().unwrap_or(-1),
             stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
@@ -90,6 +94,7 @@ impl Git {
         if o.code != 0 {
             return Err(format!("git {} failed:\n{}", args.join(" "), o.stderr));
         }
+
         Ok(o.stdout)
     }
 
@@ -103,6 +108,7 @@ impl Git {
             }
             return Err(format!("fetching {branch} failed:\n{}", fetched.stderr));
         }
+
         Ok(Some(self.ok(&["rev-parse", &r], None)?.trim().to_string()))
     }
 
@@ -113,6 +119,7 @@ impl Git {
         if shown.code != 0 {
             return Ok(None);
         }
+
         Ok(serde_json::from_str::<Value>(&shown.stdout).ok().and_then(|v| v.get("commit").cloned()))
     }
 
@@ -122,6 +129,7 @@ impl Git {
         if ours == theirs {
             return Ok(false);
         }
+
         Ok(self.run(&["merge-base", "--is-ancestor", ours, theirs], None)?.code == 0)
     }
 
@@ -135,7 +143,9 @@ impl Git {
         {
             return Ok(name.to_string());
         }
+
         let b = self.run(&["rev-parse", "--abbrev-ref", "HEAD"], None)?.stdout.trim().to_string();
+
         Ok(if b.is_empty() { "HEAD".into() } else { b })
     }
 
@@ -155,7 +165,9 @@ impl Git {
                 }
             }
         }
+
         let (mut published, mut commits) = (Vec::new(), Vec::new());
+
         for report in reports {
             let text = std::fs::read_to_string(report).map_err(|e| format!("{}: {e}", report.display()))?;
             let ours = serde_json::from_str::<Value>(&text)
@@ -174,18 +186,22 @@ impl Git {
                 );
                 continue;
             }
+
             let blob = self.ok(&["hash-object", "-w", &report.to_string_lossy()], None)?.trim().to_string();
             entries.insert(name.clone(), format!("100644 blob {blob}"));
             published.push(name);
             commits.push(ours);
         }
+
         if published.is_empty() {
             return Ok((None, Vec::new()));
         }
+
         if let Some(r) = readme {
             let blob = self.ok(&["hash-object", "-w", &r.to_string_lossy()], None)?.trim().to_string();
             entries.insert("README.md".into(), format!("100644 blob {blob}"));
         }
+
         let listing: String = entries.iter().map(|(n, m)| format!("{m}\t{n}\n")).collect();
         let tree = self.ok(&["mktree"], Some(&listing))?.trim().to_string();
         if let Some(p) = parent
@@ -194,11 +210,13 @@ impl Git {
             println!("The branch already has these reports.");
             return Ok((None, Vec::new()));
         }
+
         let var = |k: &str| self.var(k).unwrap_or("None");
         let url = match self.var("GITHUB_RUN_ID").filter(|r| !r.is_empty()) {
             Some(run) => format!("{}/{}/actions/runs/{run}", var("GITHUB_SERVER_URL"), var("GITHUB_REPOSITORY")),
             None => "a local run".into(),
         };
+
         let mut measured: Vec<&String> = commits.iter().collect();
         measured.sort();
         measured.dedup();
@@ -214,12 +232,14 @@ impl Git {
         if let Some(p) = parent {
             args.extend(["-p", p]);
         }
+
         Ok((Some(self.ok(&args, Some(&message))?.trim().to_string()), published))
     }
 }
 
 pub fn main(reports: &[PathBuf], branch: &str, readme: Option<&Path>, dry_run: bool) -> Result<()> {
     let git = Git::from_env();
+
     for attempt in 1..=ATTEMPTS {
         let parent = git.fetch(branch)?;
         println!("{branch}: {}", parent.as_deref().unwrap_or("not created yet; this publish creates it"));
@@ -231,13 +251,16 @@ pub fn main(reports: &[PathBuf], branch: &str, readme: Option<&Path>, dry_run: b
             println!("Dry run: not pushing {commit} to {branch}.");
             return Ok(());
         }
+
         let pushed = git.run(&["push", REMOTE, &format!("{commit}:refs/heads/{branch}")], None)?;
         if pushed.code == 0 {
             println!("Pushed {commit} to {branch}.");
             return Ok(());
         }
+
         println!("Push attempt {attempt} failed, retrying on the new head:\n{}", pushed.stderr);
         std::thread::sleep(std::time::Duration::from_secs(attempt * 3));
     }
+
     Err(format!("couldn't push to {branch} after {ATTEMPTS} attempts"))
 }

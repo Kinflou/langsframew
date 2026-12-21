@@ -20,14 +20,17 @@ pub fn lttb(ys: &[Option<f64>], n: usize) -> Vec<Option<f64>> {
     if ys.len() <= n {
         return ys.to_vec();
     }
+
     let pts: Vec<(f64, f64)> = ys.iter().enumerate().filter_map(|(i, y)| Some((i as f64, (*y)?))).collect();
     if pts.len() <= n {
         return pts.into_iter().map(|p| Some(p.1)).collect();
     }
+
     let every = (pts.len() - 2) as f64 / (n - 2) as f64;
     let bucket = |i: usize| ((i as f64 * every) as usize + 1).min(pts.len() - 1);
     let mut out = vec![pts[0]];
     let mut a = pts[0];
+
     for i in 0..n - 2 {
         // the next bucket's average, and the point here making the largest triangle with it and `a`
         let next = &pts[bucket(i + 1)..bucket(i + 2).max(bucket(i + 1) + 1)];
@@ -38,7 +41,9 @@ pub fn lttb(ys: &[Option<f64>], n: usize) -> Vec<Option<f64>> {
         a = *here.reduce(|best, p| if area(p) > area(best) { p } else { best }).expect("a point");
         out.push(a);
     }
+
     out.push(pts[pts.len() - 1]);
+
     out.into_iter().map(|p| Some(p.1)).collect()
 }
 
@@ -47,23 +52,29 @@ pub(crate) fn number(x: f64) -> String {
     let s = format!("{:.2}", x.abs());
     let (int, frac) = s.split_once('.').expect("two decimals");
     let mut grouped = String::new();
+
     for (i, c) in int.chars().enumerate() {
         if i > 0 && (int.len() - i).is_multiple_of(3) {
             grouped.push(',');
         }
+
         grouped.push(c);
     }
+
     let frac = frac.trim_end_matches('0');
+
     format!("{}{grouped}{}{frac}", if x < 0.0 { "-" } else { "" }, if frac.is_empty() { "" } else { "." })
 }
 
 /// A value with its unit, for the card badges.
 pub fn fmt_unit(v: Option<f64>, unit: &str) -> String {
     let Some(v) = v else { return "\u{2013}".into() };
+
     match unit {
         "bytes" => {
             let (d, u) =
                 [(1e9, "GB"), (1e6, "MB"), (1e3, "KB")].into_iter().find(|(d, _)| v.abs() >= *d).unwrap_or((1.0, "B"));
+
             format!("{} {u}", number(v / d))
         }
         "s" => format!("{} s", number(v)),
@@ -88,8 +99,10 @@ pub fn card_summary(index: &Value, cols: &Cols) -> Value {
     let rows = |pick: &dyn Fn(&Value) -> bool| -> Vec<usize> { (0..ms.len()).filter(|&i| pick(&ms[i])).collect() };
     let total = |rs: &[usize], v: u64| -> Option<f64> {
         let xs: Vec<f64> = rs.iter().filter_map(|&i| num(i, v)).collect();
+
         (!xs.is_empty()).then(|| xs.iter().sum())
     };
+
     let badge = |text: String, cls: &str| json!({"text": text, "cls": cls});
 
     let (label, spark, badge): (String, Vec<Option<f64>>, Value) = match index["kind"].as_str().unwrap_or("") {
@@ -102,9 +115,11 @@ pub fn card_summary(index: &Value, cols: &Cols) -> Value {
                         .filter(|(x, b)| *x > 0.0 && *b > 0.0)
                         .map(|(x, b)| (x / b).ln())
                         .collect();
+
                     (!logs.is_empty()).then(|| (logs.iter().sum::<f64>() / logs.len() as f64).exp())
                 })
                 .collect();
+
             ("geometric mean, relative to the newest version".into(), spark, Value::Null)
         }
         "fuzz" => {
@@ -116,12 +131,14 @@ pub fn card_summary(index: &Value, cols: &Cols) -> Value {
             } else {
                 badge("no findings, all properties pass".into(), "s-pass")
             };
+
             ("total executions".into(), vs.iter().map(|&v| total(&execs, v)).collect(), b)
         }
         "size" => {
             let bytes = rows(&|m| m["metric"] == "bytes");
             let artifacts = ms.iter().map(|m| m["key"].as_str()).collect::<HashSet<_>>().len();
             let b = badge(format!("{} in {artifacts} artifacts", fmt_unit(total(&bytes, last), "bytes")), "");
+
             ("total bytes, all artifacts".into(), vs.iter().map(|&v| total(&bytes, v)).collect(), b)
         }
         kind @ ("compile" | "coverage") => {
@@ -133,6 +150,7 @@ pub fn card_summary(index: &Value, cols: &Cols) -> Value {
             let r = ms.iter().position(|m| m["key"] == "total" && metric.is_none_or(|x| m["metric"] == x));
             let spark = vs.iter().map(|&v| r.and_then(|r| num(r, v))).collect();
             let b = r.map_or(Value::Null, |r| badge(format!("{} {text}", fmt_unit(num(r, last), unit)), ""));
+
             (label.into(), spark, b)
         }
         "ci" => {
@@ -148,6 +166,7 @@ pub fn card_summary(index: &Value, cols: &Cols) -> Value {
                 .collect();
             let rate = |w: &[Option<bool>]| {
                 let judged: Vec<bool> = w.iter().flatten().copied().collect();
+
                 (!judged.is_empty()).then(|| judged.iter().filter(|p| **p).count() as f64 / judged.len() as f64 * 100.0)
             };
             let spark = (0..seq.len()).map(|k| rate(&seq[(k + 1).saturating_sub(W)..=k])).collect();
@@ -155,6 +174,7 @@ pub fn card_summary(index: &Value, cols: &Cols) -> Value {
             let judged = seq.iter().flatten().count();
             let text = format!("{}% of {judged} runs passed", all.map_or("\u{2013}".into(), |r| r.round().to_string()));
             let cls = if all.is_some_and(|r| r < 90.0) { "s-fail" } else { "s-pass" };
+
             (format!("pass rate, last {W} runs"), spark, badge(text, cls))
         }
         _ => {
@@ -180,6 +200,7 @@ pub fn card_summary(index: &Value, cols: &Cols) -> Value {
                 (_, 1..) => "s-partial",
                 _ => "s-proven",
             };
+
             ("proven cells".into(), spark, badge(text.join(", "), cls))
         }
     };
@@ -187,6 +208,7 @@ pub fn card_summary(index: &Value, cols: &Cols) -> Value {
     let lv = &vers[last as usize];
     let round = |y: f64| (y * 1e6).round() / 1e6;
     let spark: Vec<Option<f64>> = lttb(&spark, SPARK_POINTS).into_iter().map(|y| y.map(round)).collect();
+
     json!({"label": lv["label"], "date": lv["date"], "release": lv["release"],
            "spark": spark, "sparkLabel": label, "badge": badge})
 }
@@ -198,6 +220,7 @@ pub fn read_json(path: &Path) -> std::io::Result<Value> {
 /// One small file with every ok source's card; returns its relative path.
 pub fn write_summary(out: &Path, entries: &[Value]) -> std::io::Result<String> {
     let mut cards = Map::new();
+
     for e in entries.iter().filter(|e| e["status"] == "ok") {
         let index = read_json(&out.join(e["index"].as_str().expect("an index path")))?;
         let newest = index["cycles"].as_array().and_then(|c| c.last()).expect("a cycle");
@@ -211,6 +234,7 @@ pub fn write_summary(out: &Path, entries: &[Value]) -> std::io::Result<String> {
             .collect();
         cards.insert(e["id"].as_str().expect("an id").to_string(), card_summary(&index, &cols));
     }
+
     put(out, "sources", "summary", &json!({ "sources": cards }))
 }
 

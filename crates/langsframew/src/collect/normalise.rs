@@ -22,6 +22,7 @@ impl Norm {
     fn envelope(mut self, rep: &Map<String, Value>) -> Self {
         let s = |k: &str| rep.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
         (self.commit, self.toolchain, self.run) = (s("commit"), s("toolchain"), s("run"));
+
         self
     }
 }
@@ -69,6 +70,7 @@ pub fn bench(rep: &Value) -> Result<Norm> {
     let benches_in = rep.get("benches").and_then(Value::as_object).ok_or("no `benches` object")?;
     let mut norm = Norm::default();
     let mut benches = Map::new();
+
     for (bid, entry) in benches_in {
         let entry = entry.as_object().ok_or(format!("bench {bid} is not an object"))?;
         let mut out = Map::new();
@@ -80,26 +82,32 @@ pub fn bench(rep: &Value) -> Result<Norm> {
                     if let Some(s) = v.get("spread").filter(|s| s.is_number()) {
                         norm.spread.insert(key(bid, &metric), s.clone());
                     }
+
                     (metric, num(v.get("value")), name.clone())
                 }
                 // format 1: {"ir": N}
                 None => {
                     let metric = if name == "ir" { "instructions".to_string() } else { name.clone() };
+
                     (metric.clone(), num(Some(v)), metric)
                 }
             };
             out.insert(metric.clone(), value.clone());
             norm.row(key(bid, metric), value, Some(&unit), "number");
         }
+
         benches.insert(bid.clone(), Value::Object(out));
     }
+
     norm.shard = json!({ "benches": benches });
+
     Ok(norm.envelope(rep))
 }
 
 pub fn fuzz(rep: &Value) -> Result<Norm> {
     let rep = object(rep)?;
     let mut norm = Norm::default();
+
     for (target, t) in entries(rep.get("targets"), "targets")? {
         let broken = t.as_object().is_none_or(|t| t.contains_key("error"));
         for (metric, unit) in FUZZ_METRICS {
@@ -107,6 +115,7 @@ pub fn fuzz(rep: &Value) -> Result<Norm> {
             norm.row(key(target, metric), v, Some(unit), "number");
         }
     }
+
     if let Some(pt) = rep.get("proptest").and_then(Value::as_object) {
         for (prop, verdict) in entries(pt.get("properties"), "properties")? {
             let v = verdict.as_str().filter(|s| matches!(*s, "pass" | "fail")).map_or(Value::Null, Value::from);
@@ -114,7 +123,9 @@ pub fn fuzz(rep: &Value) -> Result<Norm> {
         }
         norm.row(key("proptest", "cases"), num(pt.get("cases")), Some("cases"), "number");
     }
+
     norm.shard = without(rep, &["commit", "toolchain", "date", "run", "sources"]);
+
     Ok(norm.envelope(rep))
 }
 
@@ -131,9 +142,11 @@ pub fn claims_column(name: Option<&Value>, axes: Option<&Value>) -> Result<Strin
         }
         Some(_) => return Err(format!("subject {name}: `axes` is an object")),
     };
+
     if col.contains('/') {
         return Err(format!("subject {col}: no `/` in a name or an axis"));
     }
+
     Ok(col)
 }
 
@@ -145,6 +158,7 @@ fn sorted_list(v: Option<&Value>) -> Result<Value> {
             let mut s: Vec<&str> =
                 a.iter().map(|x| x.as_str().ok_or_else(|| "a list of strings".to_string())).collect::<Result<_>>()?;
             s.sort_unstable();
+
             Ok(json!(s))
         }
         Some(_) => Err("a list of strings".into()),
@@ -159,10 +173,13 @@ pub fn conformance(rep: &Value) -> Result<Norm> {
         Some(Value::String(v)) if !v.is_empty() => Ok(Some(v.clone())),
         Some(_) => Err(format!("{what} is a version")),
     };
+
     let against = version(rep.get("against"), "`against`")?;
+
     // Each subject's `against`: its axis, else the report's.
     let mut checked = Map::new();
     let mut subjects: Vec<(String, Option<&Value>)> = Vec::new();
+
     for x in list {
         let x = object(x)?;
         let col = claims_column(x.get("name"), x.get("axes"))?;
@@ -170,10 +187,13 @@ pub fn conformance(rep: &Value) -> Result<Norm> {
         {
             checked.insert(col.clone(), json!(v));
         }
+
         subjects.push((col, x.get("claims")));
     }
+
     let mut norm = Norm::default().envelope(rep);
     let mut shard = Map::new();
+
     for (subject, claims) in subjects {
         let mut sh = Map::new();
         for (feat, s) in entries(claims, "claims")? {
@@ -199,9 +219,12 @@ pub fn conformance(rep: &Value) -> Result<Norm> {
                        "absent": null}),
             );
         }
+
         shard.insert(subject, Value::Object(sh));
     }
+
     norm.shard = json!({ "subjects": shard, "against": checked, "evidence": {"fuzz": null} });
+
     Ok(norm)
 }
 
@@ -210,6 +233,7 @@ pub fn size(rep: &Value) -> Result<Norm> {
     let arts = rep.get("artifacts").and_then(Value::as_object).ok_or("no `artifacts` object")?;
     let mut norm = Norm::default();
     let mut shard = Map::new();
+
     for (aid, a) in arts {
         let a = a.as_object().ok_or(format!("artifact {aid} is not an object"))?;
         let (b, g) = (num(a.get("bytes")), num(a.get("gzip_bytes")));
@@ -219,7 +243,9 @@ pub fn size(rep: &Value) -> Result<Norm> {
             norm.row(key(aid, "gzip_bytes"), g, Some("bytes"), "number");
         }
     }
+
     norm.shard = json!({ "artifacts": shard });
+
     Ok(norm.envelope(rep))
 }
 
@@ -228,11 +254,14 @@ pub fn compile(rep: &Value) -> Result<Norm> {
     let units = rep.get("units").and_then(Value::as_object).ok_or("no `units` object")?;
     let metric = at_runner("seconds", rep.get("runner"));
     let mut norm = Norm::default();
+
     for (krate, u) in units {
         norm.row(key(krate, &metric), num(u.get("seconds")), Some("s"), "number");
     }
+
     norm.row(key("total", &metric), num(rep.get("total_seconds")), Some("s"), "number");
     norm.shard = without(rep, &["format", "commit", "toolchain", "run", "sources"]);
+
     Ok(norm.envelope(rep))
 }
 
@@ -242,12 +271,14 @@ fn counts(c: &Value) -> Result<Map<String, Value>> {
         .iter()
         .filter_map(|m| {
             let v = c.get(*m)?.as_object()?;
+
             Some((m.to_string(), json!({"covered": num(v.get("covered")), "total": num(v.get("total"))})))
         })
         .collect();
     if out.is_empty() {
         return Err("coverage entry has no counts".into());
     }
+
     Ok(out)
 }
 
@@ -255,12 +286,15 @@ pub fn coverage(rep: &Value) -> Result<Norm> {
     let rep = object(rep)?;
     let totals = counts(rep.get("totals").filter(|t| t.is_object()).ok_or("no `totals` object")?)?;
     let mut units = Map::new();
+
     for (u, c) in entries(rep.get("units"), "units")? {
         units.insert(u.clone(), Value::Object(counts(c)?));
     }
+
     let mut norm = Norm::default();
     let all = std::iter::once(("total", &totals))
         .chain(units.iter().map(|(u, c)| (u.as_str(), c.as_object().expect("counts"))));
+
     for (k, c) in all {
         for (m, v) in c {
             let pct = match (v["covered"].as_f64(), v["total"].as_f64()) {
@@ -270,7 +304,9 @@ pub fn coverage(rep: &Value) -> Result<Norm> {
             norm.row(key(k, m), pct, Some("%"), "number");
         }
     }
+
     norm.shard = json!({"totals": totals, "units": units});
+
     Ok(norm.envelope(rep))
 }
 
@@ -297,6 +333,7 @@ pub fn run(r: &Value) -> Norm {
         Some("failure" | "timed_out") => Some("fail"),
         _ => None,
     };
+
     let mut norm = Norm::default();
     norm.row(key(name, "duration_s"), json!(dur), Some("s"), "number");
     norm.row(key(name, "attempts"), r["run_attempt"].clone(), None, "number");
@@ -305,6 +342,7 @@ pub fn run(r: &Value) -> Norm {
                         "run_attempt": r["run_attempt"], "duration_s": dur, "html_url": r["html_url"]});
     norm.commit = r["head_sha"].as_str().map(str::to_string);
     norm.run = r["html_url"].as_str().map(str::to_string);
+
     norm
 }
 
