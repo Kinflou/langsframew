@@ -446,9 +446,12 @@ impl<'a> Collector<'a> {
         self.locate(src, &mut versions)?;
         let repo = self.repo(&src.repo)?;
         let tags = tag_map(repo.tags()?);
-        let features = if src.kind == "conformance" { Some(self.features_for(src)?) } else { None };
-        let ledger =
+        let mut features = if src.kind == "conformance" { Some(self.features_for(src)?) } else { None };
+        let mut ledger =
             if matches!(src.kind.as_str(), "bench" | "conformance") { self.ledger_for(src, &versions)? } else { None };
+        if let Some(fs) = features.as_mut() {
+            normalise::rename(&mut versions, fs, ledger.as_deref_mut()).map_err(SourceError)?;
+        }
         let checked =
             features.iter().flat_map(|f| f.values()).any(|f| f["checks"].as_object().is_some_and(|c| !c.is_empty()));
         if checked && src.evidence.fuzz.is_none() {

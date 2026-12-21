@@ -87,14 +87,17 @@
 	let features = $derived.by(() => {
 		const seen = new Map<string, Feature>();
 		for (const s of srcs) for (const [id, f] of Object.entries(s.index.features ?? {})) if (!seen.has(id)) seen.set(id, f);
-		for (const c of columns) for (const f of c.rows.keys()) if (!seen.has(f)) seen.set(f, { title: f, description: null, requires: null, levels: null, checks: null, tests: null, since: null, replaces: null });
+		for (const c of columns) for (const f of c.rows.keys()) if (!seen.has(f)) seen.set(f, { title: f, description: null, requires: null, levels: null, checks: null, tests: null, since: null, replaces: null, retired: true });
 		// Titles may carry Markdown code spans; show them as plain text.
-		const listed = new Set(srcs.flatMap((s) => Object.keys(s.index.features ?? {})));
-		return [...seen.entries()].map(([id, f]) => ({
+		const listed = new Set(srcs.flatMap((s) => Object.entries(s.index.features ?? {}).filter(([, f]) => !f.retired).map(([id]) => id)));
+		// A retired feature (no longer in the catalog) comes after the catalog's.
+		const all = [...seen.entries()].sort(([a], [b]) => Number(!listed.has(a)) - Number(!listed.has(b)));
+		return all.map(([id, f]) => ({
 			id,
 			listed: listed.has(id),
+			retired: !listed.has(id),
 			title: (f.title ?? id).replaceAll('`', ''),
-			description: [f.description, f.requires && `proven at "${f.requires}" or above (${f.levels!.join(' < ')})`].filter(Boolean).join('\n'),
+			description: [f.description, f.requires && `proven at "${f.requires}" or above (${f.levels!.join(' < ')})`, !listed.has(id) && 'retired: no longer in the catalog'].filter(Boolean).join('\n'),
 			requires: f.requires,
 			tests: f.tests
 		}));
@@ -184,12 +187,15 @@
 		return [...by].map(([name, feats]) => ({ name, feats }));
 	});
 	let grouped = $derived(groups.length > 1);
+	/** How many of `feats` the rollups count: the catalog's, not the retired. */
+	const live = (feats: { retired: boolean }[]) => feats.filter((f) => !f.retired).length;
 	const folded = new SvelteSet<string>();
 	const GLYPH: Record<string, string> = { proven: '✓', supported: '✓', unproven: '○', regressed: '↓', partial: '◐', ignored: '–', unsupported: '✕', none: '' };
-	/** How many of `feats` column `c` has at each verdict at version `vi`. */
-	function tally(c: Column, feats: { id: string }[], vi: number | null) {
+	/** How many of `feats` column `c` has at each verdict at version `vi`; retired features don't count. */
+	function tally(c: Column, feats: { id: string; retired: boolean }[], vi: number | null) {
 		const n = new Map<string, number>();
 		for (const f of feats) {
+			if (f.retired) continue;
 			const st = String(stateOf(c, f.id, vi) ?? 'none');
 			n.set(st, (n.get(st) ?? 0) + 1);
 		}
@@ -418,7 +424,7 @@
 							<th>
 								<span class="colhead">
 									{#each c.axes as [k, v] (k)}<span class="axis" title="{k}: {v}">{v}</span>{/each}
-									{@render rollup(tally(c, atFeatures, atVs[c.k]), atFeatures.length)}
+									{@render rollup(tally(c, atFeatures, atVs[c.k]), live(atFeatures))}
 								</span>
 							</th>
 						{/each}
@@ -426,7 +432,7 @@
 				{:else}
 					<tr>
 						<th class="feat">feature</th>
-						{#each columns as c (c.k + c.subject)}<th><span class="colhead">{c.name}{@render rollup(tally(c, atFeatures, atVs[c.k]), atFeatures.length)}</span></th>{/each}
+						{#each columns as c (c.k + c.subject)}<th><span class="colhead">{c.name}{@render rollup(tally(c, atFeatures, atVs[c.k]), live(atFeatures))}</span></th>{/each}
 					</tr>
 				{/if}
 			</thead>
@@ -437,15 +443,15 @@
 						<tr class="grp">
 							<th>
 								<button class="grpbtn" aria-expanded={open} onclick={() => (open ? folded.add(g.name) : folded.delete(g.name))}>
-									<span class="caret">▾</span>{g.name || 'other'}<span class="muted">{g.feats.length}</span>
+									<span class="caret">▾</span>{g.name || 'other'}<span class="muted">{live(g.feats)}</span>
 								</button>
 							</th>
-							{#each columns as c (c.k + c.subject)}<td>{@render rollup(tally(c, g.feats, atVs[c.k]), g.feats.length)}</td>{/each}
+							{#each columns as c (c.k + c.subject)}<td>{@render rollup(tally(c, g.feats, atVs[c.k]), live(g.feats))}</td>{/each}
 						</tr>
 					{/if}
 					{#if open}
 						{#each g.feats as f (f.id)}
-							<tr>
+							<tr class:retired={f.retired}>
 								<th class:sub={grouped} title={f.description}><a class="flink" href={featureHref(matrix, f.id)}>{f.title}</a></th>
 								{#each columns as c (c.k + c.subject)}
 									{@const st = stateOf(c, f.id, atVs[c.k])}
@@ -663,6 +669,10 @@
 	}
 	.matrix th.sub {
 		padding-left: 24px;
+	}
+	/* No longer in the catalog: shown while a version has a claim on it. */
+	.matrix tr.retired {
+		opacity: 0.55;
 	}
 	.matrix .grp th,
 	.matrix .grp td {

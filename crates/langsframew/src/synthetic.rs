@@ -135,8 +135,11 @@ impl Emitter<'_> {
             matrix: json!(matrix),
             evidence,
         };
-        let (features, ledger) = ledger.unzip();
-        let index = publish_source(self.out, &meta, &mut versions, tags, features, ledger, fuzz)?;
+        let (mut features, mut ledger) = ledger.map(|(f, l)| (f.clone(), l.to_vec())).unzip();
+        if let Some(fs) = features.as_mut() {
+            normalise::rename(&mut versions, fs, ledger.as_deref_mut()).expect("synthetic claims rename");
+        }
+        let index = publish_source(self.out, &meta, &mut versions, tags, features.as_ref(), ledger.as_deref(), fuzz)?;
         self.entries.push(manifest_entry(&meta, Ok(index)));
         Ok(versions)
     }
@@ -282,11 +285,13 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
             };
             (f.clone(), json!({"title": f.rsplit('/').next().unwrap().replace('-', " "), "description": format!("synthetic {f}"),
                                "requires": requires, "levels": ladder, "checks": {"fuzzed": {"by": "fuzz", "within": 3}},
-                               "tests": tests, "required": required, "since": null, "replaces": null}))
+                               "tests": tests, "required": required, "since": null,
+                               "replaces": (k == 1).then(|| json!([format!("{f}-old")]))}))
         })
         .collect();
     // Runtime A's claims name its fuzz targets (0-3) and benchmarks; runtime B has no fuzz source, so
-    // its `fuzzed` claims are lowered; the generators' name targets 4-6.
+    // its `fuzzed` claims are lowered; the generators' name targets 4-6. Every source renames the second
+    // feature and retires `group-0/dropped`.
     let (targets_a, targets_gen): (Vec<String>, Vec<String>) =
         (0..7 * scale).map(|t| format!("target_{t}")).partition(|t| t[7..].parse::<usize>().unwrap() % 7 < 4);
     let benches_ts: Vec<String> = ts.iter().map(|(k, _, _)| k.clone()).collect();
@@ -392,7 +397,13 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                         if !benches.is_empty() && k % 3 == 0 {
                             claim["benched_by"] = json!([benches[k * 7 % benches.len()]]);
                         }
-                        claims.insert(f.clone(), claim);
+                        // The second feature was called `<id>-old` for the first third (a rename).
+                        let id = if k == 1 && (i as f64) < n / 3.0 { format!("{f}-old") } else { f.clone() };
+                        claims.insert(id, claim);
+                    }
+                    // A feature the catalog dropped, claimed for the first half (retired).
+                    if (i as f64) < n / 2.0 {
+                        claims.insert("group-0/dropped".into(), json!({"state": "supported"}));
                     }
                     subs.push(match &axes {
                         Some(axes) => json!({"name": s, "axes": axes, "claims": claims}),

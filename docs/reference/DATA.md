@@ -361,12 +361,14 @@ sources file's order, and `members` is the file's path.
   metric's unit is its metric name.
 
 - `features` (conformance only): `{ "<feature id>": { "title", "description",
-  "requires", "levels", "checks", "tests", "since", "replaces" } }` from the source's catalog (see
+  "requires", "levels", "checks", "tests", "since", "replaces", "retired" } }` from the source's catalog (see
   "Catalogs"); `levels` is the feature's ladder, weakest first; `checks` maps
   each of its levels that has a `by` to it and its `within`
   (`{ "fuzzed": { "by": "fuzz", "within": 30 } }`, `within` `null` when
   absent; `{}` when no level has a `by`); `requires`, `levels` and `checks` are `null` when it has no
-  ladder; `tests`, `since` and `replaces` are as written, `null` when absent. `null` for other kinds.
+  ladder; `tests`, `since` and `replaces` are as written, `null` when absent; `retired` is
+  `false` for the catalog's features and `true` for a claimed id that isn't one (see "Renames").
+  `null` for other kinds.
 
 - `evidence` (conformance only): the sources file's `evidence`, as
   `{ "fuzz": "<source id>" | null, "bench": "<source id>" | null }` (both
@@ -594,7 +596,8 @@ cycles), or `unreleased` for a feature no release has yet. Anything else
 is an error. A feature's `replaces` lists the ids it had before (a rename),
 or the id it was split out of (each part lists it): a non-empty list of
 distinct ids, none of them still in the catalog, or it's an error. Both are
-carried to `index.features` as written; nothing reads them yet
+carried to `index.features` as written; `replaces` renames claims (see
+"Renames"), and nothing reads `since` yet
 ([#25](https://github.com/Kinflou/langsframew/issues/25)).
 
 A catalog that doesn't parse, breaks a rule above, or names no `project` or
@@ -645,6 +648,27 @@ it finds in the `evidence.bench` source.
 A version's checks read the fuzz source's history, which doesn't change, so
 they only regrade when the catalog does (a level gains or loses its `by`, or
 its `within` changes).
+
+#### Renames
+
+Before levels and verdicts, claims under a feature's former ids are read as
+the feature:
+
+- **An id in one feature's `replaces`** is renamed to it, at every version:
+  its rows (`<subject>/<old>` becomes `<subject>/<new>`), its shard entry,
+  and `acknowledged` ledger entries naming it (the index's `ledger` shows
+  the new id). Its history carries over, so a claim proven under the old id
+  and dropped under the new one is `regressed`.
+- **An id in several features' `replaces`** (a split) isn't renamed: no
+  single feature is the old one.
+- **A subject claiming two ids that read as one feature** (the old and the
+  new, or two old ones) at one version unpublishes the source, since neither
+  claim can be picked.
+- **A claimed id not in the catalog** after renaming (a split's old id, or a
+  feature removed with no replacement) is **retired**: it joins
+  `index.features` with `retired: true`, its `title` the id and every other
+  field `null`. The site shows it greyed out, after the catalog's features,
+  at versions with a claim on it, and leaves it out of rollups.
 
 #### Verdicts
 

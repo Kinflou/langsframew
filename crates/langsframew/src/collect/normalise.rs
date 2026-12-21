@@ -1,9 +1,9 @@
 //! Each kind's report, normalised to rows (DATA.md, per kind).
 
-use super::{Key, Norm, Row, Version};
+use super::{Key, Norm, Row, Version, prefix};
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub const STATES: [&str; 4] = ["supported", "partial", "ignored", "unsupported"];
 pub const VERDICTS: [&str; 6] = ["proven", "unproven", "regressed", "partial", "ignored", "unsupported"];
@@ -276,6 +276,73 @@ pub fn check_levels(versions: &mut [Version], features: &Map<String, Value>, fuz
             v.norm.rows.insert(key(&k, "level"), Row { value: level, unit: None, typ: "state" });
         }
     }
+}
+
+/// Claims under a feature's former ids read as it (DATA.md "Renames"): an
+/// id in one feature's `replaces` is renamed to it, in each version's rows
+/// and shard and in `acknowledged` ledger entries; an id in several (a split)
+/// isn't. Every other claimed id not in the catalog joins it as retired. A
+/// subject claiming two of a feature's ids in one version is an error.
+pub fn rename(
+    versions: &mut [Version],
+    features: &mut Map<String, Value>,
+    ledger: Option<&mut [Map<String, Value>]>,
+) -> Result<()> {
+    let mut holders: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (fid, f) in features.iter() {
+        for old in f["replaces"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            holders.entry(old).or_default().push(fid);
+        }
+    }
+    let to: HashMap<String, String> =
+        holders.into_iter().filter(|(_, h)| h.len() == 1).map(|(old, h)| (old.into(), h[0].into())).collect();
+    let mut claimed = BTreeSet::new();
+    for v in versions.iter_mut() {
+        // The id each claim reads as, and the one it was made under.
+        let mut seen: HashMap<String, &str> = HashMap::new();
+        for (k, _) in v.norm.rows.keys().filter(|(_, m)| m == "state") {
+            let (subject, feat) = k.split_once('/').expect("a claim's key is <subject>/<feature>");
+            let now = to.get(feat).map_or(feat, String::as_str);
+            if let Some(other) = seen.insert(format!("{subject}/{now}"), feat) {
+                let at = prefix(&v.id, 10);
+                return Err(format!("version {at}: {subject} claims both {other} and {feat}, which are {now}"));
+            }
+            claimed.insert(now.to_string());
+        }
+        let moved: Vec<Key> = v
+            .norm
+            .rows
+            .keys()
+            .filter(|(k, _)| k.split_once('/').is_some_and(|(_, f)| to.contains_key(f)))
+            .cloned()
+            .collect();
+        for (k, m) in moved {
+            let (subject, feat) = k.split_once('/').expect("a claim's key");
+            let row = v.norm.rows.swap_remove(&(k.clone(), m.clone())).expect("a row");
+            v.norm.rows.insert((format!("{subject}/{}", to[feat]), m), row);
+            if let Some(claims) = v.norm.shard["subjects"].get_mut(subject).and_then(Value::as_object_mut)
+                && let Some(c) = claims.remove(feat)
+            {
+                claims.insert(to[feat].clone(), c);
+            }
+        }
+    }
+    for e in ledger.into_iter().flatten() {
+        if let Some(now) = e.get("feature").and_then(Value::as_str).and_then(|f| to.get(f)) {
+            e.insert("feature".into(), json!(now));
+        }
+    }
+    for f in features.values_mut() {
+        f["retired"] = json!(false);
+    }
+    for id in claimed {
+        if !features.contains_key(&id) {
+            let f = json!({"title": id, "description": null, "requires": null, "levels": null, "checks": null,
+                           "tests": null, "required": null, "since": null, "replaces": null, "retired": true});
+            features.insert(id, f);
+        }
+    }
+    Ok(())
 }
 
 /// A `verdict` row beside every `state` row (DATA.md "Verdicts"). `versions`
@@ -624,6 +691,45 @@ mod tests {
         assert_eq!(vals(&n), map(&[(("rust/f", "state"), json!("supported")), (("ts/f", "state"), Value::Null)]));
         assert_eq!(n.shard["subjects"]["rust"]["f"]["proven_by"], json!(["a", "b"]));
         assert_eq!(n.commit.as_deref(), Some("c"));
+    }
+
+    #[test]
+    fn renames_and_retired() {
+        let mut features = crate::collect::catalog::catalog_map(&json!({"feature": [
+            {"id": "new", "replaces": ["old"]}, {"id": "a", "replaces": ["split"]}, {"id": "b", "replaces": ["split"]},
+            {"id": "keep"}]}))
+        .unwrap();
+        let at = |id: &str, claims: Value| {
+            let n = conformance(&json!({"subjects": [{"name": "r", "claims": claims}]})).unwrap();
+            Version::new(id.into(), id.into(), id.into(), "unreleased".into(), n)
+        };
+        let sup = json!({"state": "supported"});
+        let mut vs = [
+            at("v1", json!({"old": sup, "split": sup, "gone": sup})),
+            at("v2", json!({"new": {"state": "partial"}, "keep": sup})),
+        ];
+        let ack = json!({"kind": "acknowledged", "subject": "r", "feature": "old", "pr": 1, "commit": null,
+                         "reason": null, "version": null});
+        let mut ledger = vec![ack.as_object().unwrap().clone()];
+        rename(&mut vs, &mut features, Some(&mut ledger)).unwrap();
+        assert!(
+            vs[0].norm.rows.contains_key(&key("r/new", "state"))
+                && !vs[0].norm.rows.contains_key(&key("r/old", "state"))
+        );
+        assert_eq!(vs[0].norm.shard["subjects"]["r"]["new"]["state"], "supported");
+        assert!(vs[0].norm.shard["subjects"]["r"].get("old").is_none());
+        assert_eq!(ledger[0]["feature"], "new");
+        let retired: Vec<&str> =
+            features.iter().filter(|(_, f)| f["retired"] == true).map(|(id, _)| id.as_str()).collect();
+        assert_eq!(retired, ["gone", "split"]);
+        assert_eq!(features["new"]["retired"], false);
+        // The history carries over the rename: proven under `old`, partial under `new`.
+        add_verdicts(&mut vs, &features, None);
+        assert_eq!(vs[1].norm.rows[&key("r/new", "verdict")].value, "regressed");
+
+        let mut clash = [at("v3", json!({"old": sup, "new": sup}))];
+        let err = rename(&mut clash, &mut features, None).unwrap_err();
+        assert!(err.contains("r claims both new and old, which are new"), "{err}");
     }
 
     #[test]
