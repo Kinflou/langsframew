@@ -169,6 +169,8 @@ export interface Claim {
 }
 export interface ConfShard {
 	subjects: Record<string, Record<string, Claim>>;
+	/** The version of the project each subject was checked against, when it says (DATA.md "Catalog versions"). */
+	against: Record<string, string>;
 	/** The evidence source's version the checks read. */
 	evidence: { fuzz: string | null };
 	locations: Record<string, Location>;
@@ -193,7 +195,8 @@ export const whyText = (l: Lowered) => l.why.map((w) => (w.key ? `${w.key}: ${w.
 /** A claim's flags (DATA.md "Verdicts"), in legend order: the mark beside its verdict, and what it says. */
 export const FLAGS = {
 	contradicted: { glyph: '!', text: 'claimed supported, but tests fail' },
-	weakened: { glyph: '−', text: 'still proven, by fewer tests than the version before' }
+	weakened: { glyph: '−', text: 'still proven, by fewer tests than the version before' },
+	premature: { glyph: '»', text: 'claimed for a feature newer than the version it was checked against' }
 } as const;
 export type Flag = keyof typeof FLAGS;
 export const FLAG_NAMES = Object.keys(FLAGS) as Flag[];
@@ -220,7 +223,7 @@ export function testMatches(pattern: string, id: string): boolean {
 	return new RegExp(`^${re}$`).test(id);
 }
 /** A claim's verdict (DATA.md "Verdicts"), in legend order. */
-export const VERDICTS = ['proven', 'unproven', 'regressed', 'partial', 'ignored', 'unsupported'] as const;
+export const VERDICTS = ['proven', 'unproven', 'regressed', 'partial', 'ignored', 'unsupported', 'n/a'] as const;
 export interface AckEntry {
 	kind: 'acknowledged';
 	subject: string;

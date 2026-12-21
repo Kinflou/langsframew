@@ -172,6 +172,13 @@
             "type": "string",
             "description": "The JSON Schema editors check it against."
         },
+        "against": {
+            "type": "string",
+            "description": "The release of the project the claims were checked against, or\n`unreleased` (DATA.md \"Catalog versions\"). A subject's `against` axis\noverrides it.",
+            "not": {
+                "const": ""
+            }
+        },
         "commit": {
             "type": "string"
         },

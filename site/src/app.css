@@ -180,6 +180,11 @@ button.on {
 	background: transparent;
 	border: 1px dashed var(--text-muted);
 }
+/* A feature newer than the version the column was checked against: greyed, not empty. */
+.s-n\/a {
+	background: var(--surface-2);
+	border: 1px solid var(--border);
+}
 /* A claim's flag beside its verdict (DATA.md "Verdicts"): a glyph on a colour, so neither is told by colour alone. */
 .flag {
 	display: inline-grid;
@@ -199,6 +204,9 @@ button.on {
 .f-weakened {
 	background: var(--warning);
 	color: #0b0b0b;
+}
+.f-premature {
+	background: var(--neutral);
 }
 .up-bad {
 	color: var(--delta-bad);

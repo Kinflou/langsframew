@@ -1,12 +1,14 @@
 //! Each kind's report, normalised to rows (DATA.md, per kind).
 
-use super::{Key, Norm, Row, Version, prefix};
+use super::{Key, Norm, Row, UNRELEASED, Version, prefix};
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub const STATES: [&str; 4] = ["supported", "partial", "ignored", "unsupported"];
 pub const VERDICTS: [&str; 6] = ["proven", "unproven", "regressed", "partial", "ignored", "unsupported"];
+/// The verdict of a feature newer than the version a subject was checked against.
+pub const NA: &str = "n/a";
 const FUZZ_METRICS: [(&str, &str); 4] =
     [("executions", "executions"), ("corpus", "inputs"), ("findings", "findings"), ("seconds", "s")];
 const COVERAGE_METRICS: [&str; 3] = ["lines", "functions", "branches"];
@@ -158,10 +160,23 @@ fn sorted_list(v: Option<&Value>) -> Result<Value> {
 pub fn conformance(rep: &Value) -> Result<Norm> {
     let rep = object(rep)?;
     let list = rep.get("subjects").and_then(Value::as_array).ok_or("no `subjects` list")?;
+    let version = |v: Option<&Value>, what: &str| match v {
+        None => Ok(None),
+        Some(Value::String(v)) if !v.is_empty() => Ok(Some(v.clone())),
+        Some(_) => Err(format!("{what} is a version")),
+    };
+    let against = version(rep.get("against"), "`against`")?;
+    // Each subject's `against`: its axis, else the report's.
+    let mut checked = Map::new();
     let mut subjects: Vec<(String, Option<&Value>)> = Vec::new();
     for x in list {
         let x = object(x)?;
-        subjects.push((claims_column(x.get("name"), x.get("axes"))?, x.get("claims")));
+        let col = claims_column(x.get("name"), x.get("axes"))?;
+        if let Some(v) = version(x.get("axes").and_then(|a| a.get("against")), "an `against` axis")?.or(against.clone())
+        {
+            checked.insert(col.clone(), json!(v));
+        }
+        subjects.push((col, x.get("claims")));
     }
     let mut norm = Norm::default().envelope(rep);
     let mut shard = Map::new();
@@ -192,7 +207,7 @@ pub fn conformance(rep: &Value) -> Result<Norm> {
         }
         shard.insert(subject, Value::Object(sh));
     }
-    norm.shard = json!({ "subjects": shard, "evidence": {"fuzz": null} });
+    norm.shard = json!({ "subjects": shard, "against": checked, "evidence": {"fuzz": null} });
     Ok(norm)
 }
 
@@ -345,6 +360,41 @@ pub fn rename(
     Ok(())
 }
 
+/// Which features apply to each subject (DATA.md "Catalog versions"): one
+/// whose `since` is later than the version the subject was checked against
+/// (the shard's `against`) is `n/a` when the subject doesn't claim it, a
+/// `verdict` row with no `state`, and flagged `premature` when it does.
+/// `releases` are the project's, oldest first; `unreleased` is newer than
+/// all of them. An `against` naming neither is an error.
+pub fn applies(versions: &mut [Version], features: &Map<String, Value>, releases: &[String]) -> Result<()> {
+    let rank = |v: &str| if v == UNRELEASED { Some(releases.len()) } else { releases.iter().position(|r| r == v) };
+    let since: Vec<(&String, &str, usize)> = features
+        .iter()
+        .filter_map(|(fid, f)| f["since"].as_str().map(|s| (fid, s, rank(s).expect("`since` is checked"))))
+        .collect();
+    for v in versions.iter_mut() {
+        let checked = std::mem::take(&mut v.norm.shard["against"]);
+        for (subject, against) in checked.as_object().into_iter().flatten() {
+            let against = against.as_str().expect("a version");
+            let Some(at) = rank(against) else {
+                let at = prefix(&v.id, 10);
+                return Err(format!(
+                    "version {at}: {subject} is checked against {against}, not a release of the project nor `{UNRELEASED}`"
+                ));
+            };
+            for &(fid, s, _) in since.iter().filter(|(_, _, from)| *from > at) {
+                let k = format!("{subject}/{fid}");
+                match v.norm.shard["subjects"][subject].get_mut(fid.as_str()) {
+                    Some(c) => c["flags"] = json!({"premature": [s]}),
+                    None => v.norm.row(key(&k, "verdict"), json!(NA), None, "state"),
+                }
+            }
+        }
+        v.norm.shard["against"] = checked;
+    }
+    Ok(())
+}
+
 /// A `verdict` row beside every `state` row (DATA.md "Verdicts"). `versions`
 /// are in order, since a verdict depends on the ones before it. An
 /// acknowledged entry in `ledger` forgets that its claim was proven. A
@@ -390,7 +440,8 @@ pub fn add_verdicts(versions: &mut [Version], features: &Map<String, Value>, led
             };
             if let Some(c) = claim {
                 let ids = |f: &str| c[f].as_array().cloned().unwrap_or_default();
-                let mut flags = Map::new();
+                // Flags set before verdicts (`premature`), then this one's.
+                let mut flags = c["flags"].as_object().cloned().unwrap_or_default();
                 if state.as_deref() == Some("supported") && !ids("failing").is_empty() {
                     verdict = Some("unproven".into());
                     flags.insert("contradicted".into(), json!(ids("failing")));
@@ -730,6 +781,52 @@ mod tests {
         let mut clash = [at("v3", json!({"old": sup, "new": sup}))];
         let err = rename(&mut clash, &mut features, None).unwrap_err();
         assert!(err.contains("r claims both new and old, which are new"), "{err}");
+    }
+
+    #[test]
+    fn against_and_na() {
+        let features = crate::collect::catalog::catalog_map(&json!({"feature": [
+            {"id": "old"}, {"id": "mid", "since": "1.0"}, {"id": "new", "since": "unreleased"}]}))
+        .unwrap();
+        let releases = ["0.9".to_string(), "1.0".to_string()];
+        let at = |id: &str, rep: Value| {
+            Version::new(id.into(), id.into(), id.into(), "unreleased".into(), conformance(&rep).unwrap())
+        };
+        let sup = json!({"state": "supported"});
+        let mut vs = [
+            // `r` against 0.9 claims `new` (premature) but not `mid` (n/a); `s`'s axis overrides.
+            at(
+                "v1",
+                json!({"against": "0.9", "subjects": [{"name": "r", "claims": {"old": sup, "new": sup}},
+                                                            {"name": "s", "axes": {"against": "1.0"}, "claims": {"mid": sup}}]}),
+            ),
+            // `r` moves back to 0.9 after proving `mid` against 1.0: `n/a`, not `regressed`.
+            at("v2", json!({"against": "1.0", "subjects": [{"name": "r", "claims": {"mid": sup}}]})),
+            at("v3", json!({"against": "0.9", "subjects": [{"name": "r", "claims": {}}]})),
+            at("v4", json!({"subjects": [{"name": "r", "claims": {"mid": {"state": "partial"}}}]})),
+        ];
+        assert_eq!(vs[0].norm.shard["against"], json!({"r": "0.9", "s[against=1.0]": "1.0"}));
+        applies(&mut vs, &features, &releases).unwrap();
+        add_verdicts(&mut vs, &features, None);
+        let verdict = |v: &Version, k: &str| v.norm.rows.get(&key(k, "verdict")).map(|r| r.value.clone());
+        assert_eq!(verdict(&vs[0], "r/mid"), Some(json!(NA)));
+        assert_eq!(verdict(&vs[0], "r/new"), Some(json!("proven")));
+        assert_eq!(vs[0].norm.rows[&key("r/new", "premature")].value, true);
+        assert_eq!(vs[0].norm.shard["subjects"]["r"]["new"]["flags"], json!({"premature": ["unreleased"]}));
+        assert_eq!(verdict(&vs[0], "s[against=1.0]/new"), Some(json!(NA)));
+        assert_eq!(verdict(&vs[0], "s[against=1.0]/mid"), Some(json!("proven")));
+        assert_eq!(verdict(&vs[2], "r/mid"), Some(json!(NA)));
+        // Without `against` every feature applies: the drop from `proven` is a regression.
+        assert_eq!(verdict(&vs[3], "r/mid"), Some(json!("regressed")));
+        assert_eq!(verdict(&vs[3], "r/new"), None);
+
+        let mut bad = [at("v5", json!({"against": "2.0", "subjects": [{"name": "r"}]}))];
+        assert!(applies(&mut bad, &features, &releases).unwrap_err().contains("r is checked against 2.0"));
+        for rep in
+            [json!({"against": 1, "subjects": []}), json!({"subjects": [{"name": "r", "axes": {"against": ""}}]})]
+        {
+            assert!(conformance(&rep).is_err(), "{rep}");
+        }
     }
 
     #[test]

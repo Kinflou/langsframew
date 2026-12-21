@@ -491,7 +491,7 @@ Input: a claims report (`<name>.claims.json`):
 
 ```json
 {
-  "format": 1, "commit": "…", "run": "…", "toolchain": "…",
+  "format": 1, "commit": "…", "run": "…", "toolchain": "…", "against"?: "1.0",
   "subjects": [
     { "name": "clox", "axes": { "target": "x86_64-unknown-linux-gnu" },
       "claims": { "<feature>": { "state", "level"?, "proven_by"?, "failing"?,
@@ -506,7 +506,9 @@ may contain `/`. `commit`, `run` and `toolchain` are the version's, as for
 the other kinds. A claim may also name the rest of its evidence: `fuzzed_by`,
 keys of the source's `evidence.fuzz` source (a target, or
 `proptest/<property>`), and `benched_by`, keys of its `evidence.bench`
-source. Both are lists of strings; see "Evidence". A report without a
+source. Both are lists of strings; see "Evidence". `against` is the
+version of the project the claims were checked against; a subject's
+`against` axis overrides it (see "Catalog versions"). A report without a
 `subjects` list doesn't parse.
 
 - Metric rows, `key` = `<subject>/<feature>` (subject = the column), all
@@ -519,7 +521,7 @@ source. Both are lists of strings; see "Evidence". A report without a
     (see "Evidence"), or `null`. Only when the claim has a `level` field. A
     level that isn't on the feature's ladder is `null`.
   - `metric` = `"verdict"`: computed by the collector, see "Verdicts".
-  - `metric` = `"contradicted"`, `"weakened"`: `true` when the claim is
+  - `metric` = `"contradicted"`, `"weakened"`, `"premature"`: `true` when the claim is
     flagged (see "Verdicts"). Only at the versions where it is.
 
 - `index.features`: the source's catalog: `features` in the sources file, else
@@ -534,9 +536,11 @@ source. Both are lists of strings; see "Evidence". A report without a
   `{ "<flag>": [ids] }` for each flag the claim carries: for `contradicted`,
   its `failing` ids; for `weakened`, the ids that left `proven_by` (see
   "Verdicts"). `absent` is `null` when the feature has no `tests`, else the
-  feature's tests (expanded) in neither `proven_by` nor `failing`. A shard also carries
-  `"evidence": { "fuzz": "<version id>" | null }`: the evidence source's
-  version the checks read.
+  feature's tests (expanded) in neither `proven_by` nor `failing`; for
+  `premature`, the feature's `since`. A shard also carries
+  `"against": { "<subject>": "<version>" }`, each subject's `against` (`{}`
+  when none says), and `"evidence": { "fuzz": "<version id>" | null }`: the
+  evidence source's version the checks read.
 
 #### Catalogs
 
@@ -596,9 +600,9 @@ cycles), or `unreleased` for a feature no release has yet. Anything else
 is an error. A feature's `replaces` lists the ids it had before (a rename),
 or the id it was split out of (each part lists it): a non-empty list of
 distinct ids, none of them still in the catalog, or it's an error. Both are
-carried to `index.features` as written; `replaces` renames claims (see
-"Renames"), and nothing reads `since` yet
-([#25](https://github.com/Kinflou/langsframew/issues/25)).
+carried to `index.features` as written; `since` decides which features
+apply to a claims report (see "Catalog versions"), and `replaces` renames
+claims (see "Renames").
 
 A catalog that doesn't parse, breaks a rule above, or names no `project` or
 another project than its source's matrix's, unpublishes the source.
@@ -649,6 +653,30 @@ A version's checks read the fuzz source's history, which doesn't change, so
 they only regrade when the catalog does (a level gains or loses its `by`, or
 its `within` changes).
 
+#### Catalog versions
+
+A feature's `since` says when it entered the project; a report's `against`
+says which version its claims were checked against. Both name a release of
+the project (a tag of its `repo`, as for cycles, oldest first) or
+`unreleased`, newer than every release.
+
+- **A feature whose `since` is later than a subject's `against`** doesn't
+  apply to it. Unclaimed, it's `n/a`: a `verdict` row with no `state` row,
+  shown greyed out and left out of rollups. Claimed, it keeps its verdict
+  and is flagged **`premature`**: the report says one version, its claims
+  another.
+- **A subject without `against`** (none on the report, no axis) is checked
+  against every feature, as before.
+- **`n/a` isn't a drop:** a claim `proven` before and `n/a` now (a report
+  moved to an older version) isn't `regressed`, and a later claim is
+  compared with the last one that applied.
+- **An `against` that names no release of the project** unpublishes the
+  source, as a report that doesn't parse does. A source without a catalog
+  has no `since`, so its `against` isn't read.
+- **Several versions in one run** use an axis, `axes: { against: "1.0" }`,
+  which names the column as any axis does. The report's `against` never
+  enters the column, so adding it keeps a column's history.
+
 #### Renames
 
 Before levels and verdicts, claims under a feature's former ids are read as
@@ -680,6 +708,7 @@ Per claim (a column and a feature) per version, in version order:
 | `"unproven"` | `state` is `supported`, and `level` is below `requires` or `null`, `failing` isn't empty, or some of the feature's `tests` are `absent` |
 | `"partial"` / `"ignored"` / `"unsupported"` | the `state` |
 | `"regressed"` | any of the above but `proven`, when an earlier version of the same source had it `proven` |
+| `"n/a"` | no claim, and the feature's `since` is later than the subject's `against` (see "Catalog versions") |
 | `null` | `state` is `null` |
 
 An `acknowledged` entry in the source's ledger (see "Ledgers") forgets,

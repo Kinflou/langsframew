@@ -138,6 +138,10 @@ impl Emitter<'_> {
         let (mut features, mut ledger) = ledger.map(|(f, l)| (f.clone(), l.to_vec())).unzip();
         if let Some(fs) = features.as_mut() {
             normalise::rename(&mut versions, fs, ledger.as_deref_mut()).expect("synthetic claims rename");
+            let mut releases: Vec<&Tag> = tags.values().collect();
+            releases.sort_by(|a, b| a.date.cmp(&b.date));
+            let releases: Vec<String> = releases.into_iter().map(|t| t.version.clone()).collect();
+            normalise::applies(&mut versions, fs, &releases).expect("synthetic `against` is a release");
         }
         let index = publish_source(self.out, &meta, &mut versions, tags, features.as_ref(), ledger.as_deref(), fuzz)?;
         self.entries.push(manifest_entry(&meta, Ok(index)));
@@ -283,9 +287,16 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                 true => (json!([format!("{f}/*")]), json!(["a", "b", "c"].map(|t| format!("{f}/{t}")))),
                 false => (Value::Null, Value::Null),
             };
+            // Two features are newer than the first releases.
+            let since = match k {
+                17 => Some(RELEASES[2]),
+                18 => Some(UNRELEASED),
+                _ => None,
+            };
             (f.clone(), json!({"title": f.rsplit('/').next().unwrap().replace('-', " "), "description": format!("synthetic {f}"),
                                "requires": requires, "levels": ladder, "checks": {"fuzzed": {"by": "fuzz", "within": 3}},
-                               "tests": tests, "required": required, "since": null,
+                               "tests": tests, "required": required,
+                               "since": since,
                                "replaces": (k == 1).then(|| json!([format!("{f}-old")]))}))
         })
         .collect();
@@ -359,11 +370,19 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
             Some((&features, &ack)),
             (ev, fuzz),
             |i, commit, _| {
+                // The wasm runtime is checked against the release before its cycle's: it leaves out the
+                // features added since, but for one claimed early (premature).
+                let cycle = RELEASES.iter().position(|r| *r == tl.0[i].3).unwrap_or(RELEASES.len());
+                let against = (sid == "syn-wire-b-wasm" && cycle > 0).then(|| RELEASES[cycle - 1]);
+                let newer = |k: usize| match against {
+                    Some(a) => features[&feats[k]]["since"].as_str().is_some_and(|s| s == UNRELEASED || s > a),
+                    None => false,
+                };
                 let mut subs = Vec::new();
                 for (s, cs) in subjects.iter().zip(claims.iter_mut()) {
                     let mut claims = Map::new();
-                    for (f, (state, level, from)) in feats.iter().zip(cs.iter_mut()) {
-                        if i < *from {
+                    for (k, (f, (state, level, from))) in feats.iter().zip(cs.iter_mut()).enumerate() {
+                        if i < *from || newer(k) && k != 17 {
                             continue;
                         }
                         if rng.chance(0.5 / n) {
@@ -375,7 +394,6 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                             *level = Some(level.map_or(0, |l| l + 1));
                         }
                         let level = level.map(|l| ladder[l]);
-                        let k = feats.iter().position(|x| x == f).expect("a feature");
                         // A feature with tests runs its third some time after it's listed; every seventh,
                         // from k = 2, now and then fails one (contradicted); from k = 4, drops one late on (weakened).
                         let mut proven_by = vec![format!("{f}/a"), format!("{f}/b")];
@@ -410,7 +428,11 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                         None => json!({"name": s, "claims": claims}),
                     });
                 }
-                json!({"format": 1, "commit": commit, "subjects": subs})
+                let mut rep = json!({"format": 1, "commit": commit, "subjects": subs});
+                if let Some(a) = against {
+                    rep["against"] = json!(a);
+                }
+                rep
             },
         )?;
     }

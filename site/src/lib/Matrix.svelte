@@ -190,13 +190,14 @@
 	/** How many of `feats` the rollups count: the catalog's, not the retired. */
 	const live = (feats: { retired: boolean }[]) => feats.filter((f) => !f.retired).length;
 	const folded = new SvelteSet<string>();
-	const GLYPH: Record<string, string> = { proven: '✓', supported: '✓', unproven: '○', regressed: '↓', partial: '◐', ignored: '–', unsupported: '✕', none: '' };
-	/** How many of `feats` column `c` has at each verdict at version `vi`; retired features don't count. */
+	const GLYPH: Record<string, string> = { proven: '✓', supported: '✓', unproven: '○', regressed: '↓', partial: '◐', ignored: '–', unsupported: '✕', 'n/a': '·', none: '' };
+	/** How many of `feats` column `c` has at each verdict at version `vi`; retired and `n/a` features don't count. */
 	function tally(c: Column, feats: { id: string; retired: boolean }[], vi: number | null) {
 		const n = new Map<string, number>();
 		for (const f of feats) {
 			if (f.retired) continue;
 			const st = String(stateOf(c, f.id, vi) ?? 'none');
+			if (st === 'n/a') continue;
 			n.set(st, (n.get(st) ?? 0) + 1);
 		}
 		return n;
@@ -224,6 +225,8 @@
 		url.set({ cell: `${srcs[c.k].index.id}.${c.subject}/${feat}` });
 	}
 	let cellShard = $state<Claim | null>(null);
+	/** The version the cell's column was checked against, when it says. */
+	let cellAgainst = $state<string | null>(null);
 	let cellLocs = $state<Record<string, Location>>({});
 	/** The cell's fuzz and bench keys' files: fuzz at the version its checks read, bench at the newest. */
 	let cellEvLocs = $state<{ fuzz: Record<string, Location>; bench: Record<string, Location> }>({ fuzz: {}, bench: {} });
@@ -238,6 +241,7 @@
 			feat = cell.feat;
 		s.shard<ConfShard>(vi).then((sh) => {
 			cellShard = sh.subjects?.[subject]?.[feat] ?? null;
+			cellAgainst = sh.against?.[subject] ?? null;
 			cellLocs = sh.locations ?? {};
 			cellShardFor = key;
 			cellEvLocs = { fuzz: {}, bench: {} };
@@ -365,7 +369,8 @@
 	{#each FLAG_NAMES as fl (fl)}<span class="state" title={FLAGS[fl].text}><Flags flags={[fl]} />{fl}</span>{/each}
 </p>
 
-{#snippet rollup(t: Map<string, number>, n: number)}
+{#snippet rollup(t: Map<string, number>)}
+	{@const n = [...t.values()].reduce((a, b) => a + b, 0)}
 	<span class="rollup" title={[...t].map(([k, v]) => `${v} ${k === 'none' ? 'not listed' : k}`).join(', ')}>
 		<span class="bar">{#each Object.entries(VERDICT_FILL) as [k, fill] (k)}{#if t.get(k)}<i style:background={fill} style:flex-grow={t.get(k)}></i>{/if}{/each}</span>
 		{provenOf(t)}/{n}
@@ -424,7 +429,7 @@
 							<th>
 								<span class="colhead">
 									{#each c.axes as [k, v] (k)}<span class="axis" title="{k}: {v}">{v}</span>{/each}
-									{@render rollup(tally(c, atFeatures, atVs[c.k]), live(atFeatures))}
+									{@render rollup(tally(c, atFeatures, atVs[c.k]))}
 								</span>
 							</th>
 						{/each}
@@ -432,7 +437,7 @@
 				{:else}
 					<tr>
 						<th class="feat">feature</th>
-						{#each columns as c (c.k + c.subject)}<th><span class="colhead">{c.name}{@render rollup(tally(c, atFeatures, atVs[c.k]), live(atFeatures))}</span></th>{/each}
+						{#each columns as c (c.k + c.subject)}<th><span class="colhead">{c.name}{@render rollup(tally(c, atFeatures, atVs[c.k]))}</span></th>{/each}
 					</tr>
 				{/if}
 			</thead>
@@ -446,7 +451,7 @@
 									<span class="caret">▾</span>{g.name || 'other'}<span class="muted">{live(g.feats)}</span>
 								</button>
 							</th>
-							{#each columns as c (c.k + c.subject)}<td>{@render rollup(tally(c, g.feats, atVs[c.k]), live(g.feats))}</td>{/each}
+							{#each columns as c (c.k + c.subject)}<td>{@render rollup(tally(c, g.feats, atVs[c.k]))}</td>{/each}
 						</tr>
 					{/if}
 					{#if open}
@@ -487,6 +492,8 @@
 			</div>
 			{#if cellShardFor !== key}
 				<p class="muted">loading…</p>
+			{:else if !cellShard && stateOf(cell.col, cell.feat, vi) === 'n/a'}
+				<p class="muted">n/a: added after {cellAgainst}, the version this column was checked against.</p>
 			{:else if !cellShard}
 				<p class="muted">Not listed at this version.</p>
 			{:else}
@@ -495,6 +502,7 @@
 				{@const req = feat?.requires}
 				<dl>
 					<dt>verdict</dt><dd class="state"><span class="swatch s-{vd ?? 'none'}"></span>{vd ?? '–'}</dd>
+					{#if cellAgainst}<dt>checked against</dt><dd>{cellAgainst}</dd>{/if}
 					{#each Object.entries(cellShard.flags ?? {}) as [fl, ids] (fl)}
 						<dt>{fl}</dt>
 						<dd>

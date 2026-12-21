@@ -348,9 +348,8 @@ now, so the data contract stays `format` 1.
 
 ### Catalog versions
 
-Status: **proposal** ([#25](https://github.com/Kinflou/langsframew/issues/25));
-`since` and `replaces` are read and checked; renames, splits and retired
-rows are built
+Status: **built** ([#25](https://github.com/Kinflou/langsframew/issues/25)),
+but for a split whose old id stays as the parent, which waits for Composition
 
 The catalog is read at the tip, which is right for `requires` (raising the
 bar regrades the history) but wrong for the features themselves: a feature

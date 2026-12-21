@@ -22,6 +22,9 @@ use std::sync::LazyLock;
 pub const FORMAT: i64 = 5;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];
 pub const UNRELEASED: &str = "unreleased";
+
+/// A source's features, and its project's releases when it has a catalog.
+type Catalog = (Map<String, Value>, Option<Vec<String>>);
 const CI_EVENTS: [&str; 3] = ["push", "schedule", "workflow_dispatch"];
 const CI_LIMIT: usize = 1000;
 
@@ -238,8 +241,9 @@ impl<'a> Collector<'a> {
         repo.file(&repo.branch(&branch)?, path)
     }
 
-    fn features_for(&mut self, src: &Source) -> Result<Map<String, Value>, SourceError> {
-        let Some(spec) = &src.features else { return Ok(Map::new()) };
+    /// The source's catalog and its project's releases, oldest first; none without a catalog.
+    fn features_for(&mut self, src: &Source) -> Result<Catalog, SourceError> {
+        let Some(spec) = &src.features else { return Ok((Map::new(), None)) };
         let Some(raw) = self.read_default(&spec.repo, &spec.path)? else {
             let branch = &self.cfgs[&spec.repo].default_branch;
             return Err(SourceError(format!("features file {} not found on {branch}", spec.path)));
@@ -277,7 +281,7 @@ impl<'a> Collector<'a> {
         // `since` names a release: a tag of the project's repo, where the catalog is.
         let releases: Vec<String> = self.repo(&spec.repo)?.tags()?.into_iter().map(|t| t.version).collect();
         catalog::check_since(&features, &releases).map_err(bad)?;
-        Ok(features)
+        Ok((features, Some(releases)))
     }
 
     /// The source's ledger (DATA.md), each entry with the index of the first
@@ -446,11 +450,16 @@ impl<'a> Collector<'a> {
         self.locate(src, &mut versions)?;
         let repo = self.repo(&src.repo)?;
         let tags = tag_map(repo.tags()?);
-        let mut features = if src.kind == "conformance" { Some(self.features_for(src)?) } else { None };
+        let (mut features, releases) =
+            if src.kind == "conformance" { self.features_for(src).map(|(f, r)| (Some(f), r))? } else { (None, None) };
         let mut ledger =
             if matches!(src.kind.as_str(), "bench" | "conformance") { self.ledger_for(src, &versions)? } else { None };
         if let Some(fs) = features.as_mut() {
             normalise::rename(&mut versions, fs, ledger.as_deref_mut()).map_err(SourceError)?;
+            // Without a catalog no feature has a `since`, so every one applies.
+            if let Some(releases) = &releases {
+                normalise::applies(&mut versions, fs, releases).map_err(SourceError)?;
+            }
         }
         let checked =
             features.iter().flat_map(|f| f.values()).any(|f| f["checks"].as_object().is_some_and(|c| !c.is_empty()));

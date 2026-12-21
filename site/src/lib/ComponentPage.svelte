@@ -167,7 +167,7 @@
 			for (const f of feats) {
 				if (f.retired) continue;
 				const v = verdict(c, f.id);
-				if (v === undefined || v === null) continue;
+				if (v === undefined || v === null || v === 'n/a') continue;
 				of++;
 				if (proven(v)) n++;
 			}

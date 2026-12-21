@@ -253,3 +253,31 @@ fuzz targets are good ones, only that the ones named ran clean. The defences are
 it regrades the whole history on the next collection. Raising a bar turns
 past `proven` cells into `unproven`; that's intended, since the history then
 shows which versions would meet today's standard.
+
+
+## When the catalog changes
+
+Raising `requires` should regrade old versions. Adding, renaming or removing
+a feature shouldn't, since old claims were made against an older catalog.
+The catalog says which features changed, and how:
+
+```yaml
+feature:
+  - id: closures/capture
+    since: "1.1"                          # the release that added it, or `unreleased`
+    replaces: [closures/upvalue-capture]  # every id it had before
+```
+
+- **`since`** pairs with the claims report's `against` (the release its
+  cases came from). A feature added after it is `n/a` for that report,
+  greyed out rather than counted as a gap; claimed anyway, it's flagged
+  `premature`. A report without `against` is checked against every feature.
+- **`replaces`** carries a rename's history: claims, regressions and
+  acknowledged ledger entries under the old id read as the new one. When
+  several features list the same old id (a split), none of them inherits
+  it.
+- **A feature removed from the catalog** stays as a greyed-out row, after
+  the others, while any version has a claim on it. Rollups leave it out.
+
+The [data contract](../reference/DATA.md) has the rules ("Catalog versions"
+and "Renames").

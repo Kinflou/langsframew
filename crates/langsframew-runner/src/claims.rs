@@ -151,12 +151,15 @@ pub struct Subject {
 /// The claims report for `subjects`. `commit` is the commit measured, which
 /// `publish` requires; a report committed to the repository it measures has
 /// none, and is read as measuring the commit that changed it. `run` is the CI
-/// run's URL. `sources` says where each case is, by case id
+/// run's URL. `against` is the release of the language the cases were
+/// checked against (or `unreleased`); none checks every feature. A subject's
+/// `against` axis overrides it. `sources` says where each case is, by case id
 /// ([`crate::locations`]); none writes no `sources`.
 pub fn report(
     commit: Option<&str>,
     run: Option<&str>,
     toolchain: Option<&str>,
+    against: Option<&str>,
     subjects: &[Subject],
     sources: &BTreeMap<String, Location>,
 ) -> Json {
@@ -175,7 +178,7 @@ pub fn report(
     if !sources.is_empty() {
         report["sources"] = sources.iter().map(|(id, l)| (id.clone(), l.to_json())).collect::<Map<_, _>>().into();
     }
-    for (k, v) in [("commit", commit), ("run", run), ("toolchain", toolchain)] {
+    for (k, v) in [("commit", commit), ("run", run), ("toolchain", toolchain), ("against", against)] {
         if let Some(v) = v {
             report[k] = json!(v);
         }
@@ -231,7 +234,7 @@ mod tests {
 
         let none = BTreeMap::new();
         let sources = locations(&cases.iter().collect::<Vec<_>>());
-        let rep = report(Some("4be1"), Some("https://ci/1"), None, &[subject.clone()], &sources);
+        let rep = report(Some("4be1"), Some("https://ci/1"), None, Some("1.0"), &[subject.clone()], &sources);
         assert_eq!(
             rep["sources"],
             json!({"len/abc": {"path": "cases/len.txt", "span": [3, 3]},
@@ -249,8 +252,9 @@ mod tests {
         let fz = &n.shard["subjects"][col]["len/fuzzed"];
         assert_eq!((&fz["fuzzed_by"], &fz["benched_by"]), (&json!(["len_target"]), &json!(["len/1024"])));
         assert_eq!(n.shard["subjects"][col]["len/all"]["fuzzed_by"], Json::Null);
-        let committed = report(None, None, None, &[subject], &none);
-        assert!(committed.get("sources").is_none());
+        assert_eq!(n.shard["against"], json!({col: "1.0"}));
+        let committed = report(None, None, None, None, &[subject], &none);
+        assert!(committed.get("sources").is_none() && committed.get("against").is_none());
         assert!(committed.get("commit").is_none());
         assert_eq!(conformance(&committed).unwrap().commit, None);
     }

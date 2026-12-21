@@ -8,7 +8,11 @@ package reports
 	commit?:    string
 	run?:       string
 	toolchain?: string
-	sources?:   #Sources
+	// The release of the project the claims were checked against, or
+	// `unreleased` (DATA.md "Catalog versions"). A subject's `against` axis
+	// overrides it.
+	against?: string & !=""
+	sources?: #Sources
 	subjects!: [...#Subject]
 }
 
