@@ -149,6 +149,92 @@ an `[[acknowledged]]` entry names the claim and the pull request or commit
 that dropped it, with a reason. The verdict is the state from there on, and
 the reason stays on the claim's history.
 
+### Evidence checks
+
+Status: **proposal** ([#24](https://github.com/Kinflou/langsframew/issues/24))
+
+A claim lists its evidence (`proven_by`, `failing`), but nothing checks it:
+the implementation picks which tests prove a feature, and its `level` is
+taken at its word. Three checks, from the strongest to the lightest.
+
+**Tests named by the catalog.** Where a language has a shared suite (test262,
+Crafting Interpreters' tests, conformance vectors), the tests that prove a
+feature belong to the language:
+
+```yaml
+suite: tests.json                                # in the catalog's repository
+
+feature:
+  - id: closures/upvalue-capture
+    ladder: behaviour
+    requires: passes
+    tests: [test/closures/*]                     # ids or globs, expanded against the suite
+```
+
+- **A `supported` claim reaches `requires` only when its `proven_by` covers
+  every test of the feature, and its `failing` has none of them.** Otherwise
+  it's `unproven`, whatever `level` it reports, so an implementation can't
+  prove a feature with its easiest tests. `proven_by` ids outside the suite
+  don't count.
+- **The suite is a JSON array of distinct test ids**, at a path in the
+  catalog's repository, read at the same tip. It is machine-produced (a
+  script lists the suite's files), so it's JSON; the catalog, written by
+  hand, is YAML. Keeping it beside the catalog means the catalog never names
+  a repository of the sources file, and the two can't drift apart.
+- **Globs expand against the suite.** `*` and `?` stay within a `/`
+  segment, `**` crosses them, and an entry without a metacharacter is an
+  exact id. Without the suite's list, a glob couldn't tell "all of them
+  passed" from "the two it ran passed".
+- **Mistakes are errors**, which unpublish the source like any broken
+  catalog: `tests` with a glob and no `suite`, an exact id the suite doesn't
+  have, a glob that matches nothing, a suite that isn't an array of distinct
+  strings. Each of them would otherwise make a feature easier to prove.
+- **A feature without `tests`** keeps today's reading. Configuration
+  matrices ([#22](https://github.com/Kinflou/langsframew/issues/22)) have no
+  shared suite, so their rows are always read that way.
+- **Adding a test regrades the history**, since the catalog is read at the
+  tip. Versions without the new test become `unproven` too, so a later one
+  isn't `regressed`: the bar moved, not the implementation.
+
+**`failing` decides.** A `supported` claim with a non-empty `failing` is
+flagged `contradicted`, and its verdict is `unproven`: the claim says one
+thing, its evidence another. It is the flag Composition uses when a parent's
+claim disagrees with its children's roll-up. `partial` with `failing` is
+fine, since that's how `partial` explains itself.
+
+**`weakened`.** Without `tests`, evidence can still shrink unnoticed: delete
+a failing test and the claim stays `proven` with less behind it. A `proven`
+claim whose `proven_by` lost ids since the subject's previous version is
+flagged `weakened`. The verdict stays; the flag says to look. An
+acknowledged ledger entry clears it (a rename, a deliberate trim), as it
+clears a regression. Features with `tests` aren't checked, since the catalog
+decides those.
+
+**Flags in the data.** A claim can carry several flags at once (`overstated`
+and `contradicted`, say), so each is a row of its own beside the verdict:
+`metric` = the flag's name, value `true` or `null`. The shard says why:
+`flags: { "<flag>": [ids] }`, the `failing` ids for `contradicted`, the ids
+that left for `weakened`, and `absent`: the feature's tests in neither
+`proven_by` nor `failing` (`null` without `tests`). The index keeps a
+feature's `tests` as written, not expanded, so a large suite stays out of
+the file the site loads first; a cell's required, passed, failing and absent
+tests come from its shard.
+
+**Not decided here:**
+
+- **Flaky tests** are the producer's to retry (`report-claims` could retry a
+  failing test before reporting it). langsframew observes, and doesn't decide
+  what's noise.
+- **Several suites per language** wait for a language that needs them: a
+  list of `suite`, with test ids prefixed by suite.
+- **Tests don't weigh more than others.** A smoke test and a stress test that
+  must count differently belong to different features (see Composition).
+
+`suite`, `tests`, `absent` and the flag rows only add, but the `failing` rule
+changes how existing data is read: some claims `proven` today become
+`unproven` and `contradicted`. That is the point of the rule. The claims
+report stays `format` 1; the dataset becomes `format` 3.
+
 ### Absence
 
 Status: **proposal**
