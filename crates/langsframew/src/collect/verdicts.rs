@@ -3,6 +3,7 @@
 //! parents' verdicts from their parts.
 
 use super::{Key, Row, UNRELEASED, Version, key, prefix};
+use crate::Result;
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -10,8 +11,6 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 pub const VERDICTS: [&str; 6] = ["proven", "unproven", "regressed", "partial", "ignored", "unsupported"];
 /// The verdict of a feature newer than the version a subject was checked against.
 pub const NA: &str = "n/a";
-
-type Result<T> = std::result::Result<T, String>;
 
 /// A conformance source's verdicts, in its `versions` (in order): `rename`,
 /// then `applies` when there are `releases` (without a catalog no feature has

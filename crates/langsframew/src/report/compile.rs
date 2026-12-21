@@ -4,7 +4,8 @@
 //! workspace crate (build scripts included) and the total is the end of the
 //! last unit.
 
-use super::{Result, github_sha, or_none, run_url};
+use super::{github_sha, or_none, run_url};
+use crate::Result;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};

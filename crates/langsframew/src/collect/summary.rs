@@ -38,7 +38,7 @@ pub fn lttb(ys: &[Option<f64>], n: usize) -> Vec<Option<f64>> {
 }
 
 /// A number as the site's fmtUnit writes it: en-US, at most 2 decimals.
-fn number(x: f64) -> String {
+pub(crate) fn number(x: f64) -> String {
     let s = format!("{:.2}", x.abs());
     let (int, frac) = s.split_once('.').expect("two decimals");
     let mut grouped = String::new();

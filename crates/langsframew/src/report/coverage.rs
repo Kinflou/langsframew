@@ -2,7 +2,8 @@
 //! report (DATA.md): units are the workspace's crates, found with `cargo
 //! metadata`.
 
-use super::{Result, github_sha, or_none, run_url};
+use super::{github_sha, or_none, run_url};
+use crate::Result;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;

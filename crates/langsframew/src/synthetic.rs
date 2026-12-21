@@ -10,7 +10,7 @@ use crate::collect::locate::keys;
 use crate::collect::normalise::{self, normaliser};
 use crate::collect::publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
 use crate::collect::verdicts;
-use crate::collect::{Norm, UNRELEASED, Version};
+use crate::collect::{Norm, UNRELEASED, Version, iso};
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -61,7 +61,7 @@ impl Rng {
 type Timeline = (Vec<(String, String, String, String)>, HashMap<String, Tag>);
 
 fn fmt(t: i64) -> String {
-    DateTime::from_timestamp(t, 0).expect("in range").format("%Y-%m-%dT%H:%M:%SZ").to_string()
+    iso(DateTime::from_timestamp(t, 0).expect("in range"))
 }
 
 /// `n` versions about `step_hours` apart: three released cycles then unreleased.

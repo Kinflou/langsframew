@@ -1,21 +1,10 @@
 //! Catalogs (DATA.md "Catalogs") and ledgers (DATA.md "Ledgers").
 
-use super::UNRELEASED;
+use super::config::tables;
+use super::{GLOB, UNRELEASED};
+use crate::Result;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashSet};
-
-type Result<T> = std::result::Result<T, String>;
-
-/// `key`: the list of tables, none when absent.
-fn tables<'a>(doc: &'a Value, key: &str) -> Result<Vec<&'a Map<String, Value>>> {
-    match doc.get(key) {
-        None => Ok(Vec::new()),
-        Some(Value::Array(a)) => {
-            a.iter().map(|x| x.as_object().ok_or(format!("`{key}` is not an array of tables"))).collect()
-        }
-        Some(_) => Err(format!("`{key}` is not an array of tables")),
-    }
-}
 
 /// A non-empty string field, or None.
 fn text(t: &Map<String, Value>, k: &str) -> Option<String> {
@@ -192,11 +181,6 @@ pub fn suite(raw: &[u8]) -> Result<Vec<String>> {
 /// `null` without `tests`. A glob's `*` and `?` stay within a `/` segment,
 /// `**` crosses them; an entry without `*`, `?` or `[` is an exact id.
 pub fn expand_tests(features: &mut Map<String, Value>, suite: Option<&[String]>) -> Result<()> {
-    const OPTS: glob::MatchOptions = glob::MatchOptions {
-        case_sensitive: true,
-        require_literal_separator: true,
-        require_literal_leading_dot: false,
-    };
     let listed: HashSet<&str> = suite.into_iter().flatten().map(String::as_str).collect();
     for (fid, f) in features.iter_mut() {
         let mut required = BTreeSet::new();
@@ -210,7 +194,7 @@ pub fn expand_tests(features: &mut Map<String, Value>, suite: Option<&[String]>)
             }
             let Some(suite) = suite else { return Err(format!("feature {fid}: glob {t} without a `suite`")) };
             let pat = glob::Pattern::new(t).map_err(|e| format!("feature {fid}: bad glob {t}: {e}"))?;
-            let matched: Vec<&String> = suite.iter().filter(|id| pat.matches_with(id, OPTS)).collect();
+            let matched: Vec<&String> = suite.iter().filter(|id| pat.matches_with(id, GLOB)).collect();
             if matched.is_empty() {
                 return Err(format!("feature {fid}: glob {t} matches no test in the suite"));
             }

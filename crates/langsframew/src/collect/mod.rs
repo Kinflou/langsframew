@@ -34,6 +34,12 @@ pub struct SourceError(pub String);
 #[derive(Debug)]
 pub struct ConfigError(pub String);
 
+impl From<String> for ConfigError {
+    fn from(e: String) -> Self {
+        ConfigError(e)
+    }
+}
+
 impl From<std::io::Error> for SourceError {
     fn from(e: std::io::Error) -> Self {
         SourceError(e.to_string())
@@ -44,11 +50,20 @@ pub fn warn(msg: &str) {
     eprintln!("warning: {msg}");
 }
 
-/// An ISO 8601 timestamp with an offset as `YYYY-MM-DDTHH:MM:SSZ`.
-pub fn utc(iso: &str) -> Option<String> {
-    let d = chrono::DateTime::parse_from_rfc3339(iso).ok()?;
-    Some(d.with_timezone(&chrono::Utc).format("%Y-%m-%dT%H:%M:%SZ").to_string())
+/// A time as `YYYY-MM-DDTHH:MM:SSZ`.
+pub fn iso(t: chrono::DateTime<chrono::Utc>) -> String {
+    t.format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
+
+/// An ISO 8601 timestamp with an offset as `YYYY-MM-DDTHH:MM:SSZ`.
+pub fn utc(iso_8601: &str) -> Option<String> {
+    Some(iso(chrono::DateTime::parse_from_rfc3339(iso_8601).ok()?.to_utc()))
+}
+
+/// Glob matching for keys and test ids: `*` and `?` stay within a `/`
+/// segment, `**` crosses them.
+pub(crate) const GLOB: glob::MatchOptions =
+    glob::MatchOptions { case_sensitive: true, require_literal_separator: true, require_literal_leading_dot: false };
 
 /// `s`'s first `n` characters.
 pub fn prefix(s: &str, n: usize) -> &str {

@@ -1,6 +1,7 @@
 //! Each kind's report, normalised to rows (DATA.md, per kind).
 
 use super::{Key, Norm, Row, key};
+use crate::Result;
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
 
@@ -8,8 +9,6 @@ pub const STATES: [&str; 4] = ["supported", "partial", "ignored", "unsupported"]
 const FUZZ_METRICS: [(&str, &str); 4] =
     [("executions", "executions"), ("corpus", "inputs"), ("findings", "findings"), ("seconds", "s")];
 const COVERAGE_METRICS: [&str; 3] = ["lines", "functions", "branches"];
-
-type Result<T> = std::result::Result<T, String>;
 
 impl Norm {
     pub(crate) fn row(&mut self, k: Key, value: Value, unit: Option<&str>, typ: &'static str) {

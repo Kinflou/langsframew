@@ -18,7 +18,8 @@
 //! property's is the one line in git's `.rs` files declaring `fn <name>`, its
 //! name's last segment.
 
-use super::Result;
+use crate::Result;
+use crate::collect::iso;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -203,7 +204,7 @@ pub fn combine(a: &Combine) -> Result<()> {
     }
     toolchains.sort();
     toolchains.dedup();
-    let date = a.date.map_or_else(|| chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(), str::to_string);
+    let date = a.date.map_or_else(|| iso(chrono::Utc::now()), str::to_string);
     let mut report = json!({"commit": a.commit, "toolchain": toolchains.join(" / "), "date": date, "run": a.run,
                             "targets": targets, "proptest": prop});
     if let Some(s) = a.subject.filter(|s| !s.is_empty()) {
@@ -221,13 +222,11 @@ pub fn combine(a: &Combine) -> Result<()> {
 
 /// An integer with thousands separators, or a dash for none.
 fn number(n: &Value) -> String {
-    let Some(n) = n.as_u64() else { return if n.is_null() { "—".into() } else { n.to_string() } };
-    let s = n.to_string();
-    s.chars()
-        .enumerate()
-        .flat_map(|(i, c)| [(i > 0 && (s.len() - i).is_multiple_of(3)).then_some(','), Some(c)])
-        .flatten()
-        .collect()
+    match n.as_u64() {
+        Some(n) => crate::collect::summary::number(n as f64),
+        None if n.is_null() => "—".into(),
+        None => n.to_string(),
+    }
 }
 
 pub fn markdown(report: &Value) -> String {

@@ -9,7 +9,7 @@ pub mod size;
 use serde_json::Value;
 use std::path::Path;
 
-pub type Result<T> = std::result::Result<T, String>;
+use crate::Result;
 
 /// The workflow run's URL, from GitHub Actions' environment.
 pub fn run_url() -> Option<String> {

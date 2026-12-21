@@ -127,14 +127,13 @@ pub fn parse_config(path: &str, text: &str) -> Result<Value, String> {
     parse_yaml(text)
 }
 
-fn tables<'a>(doc: &'a Value, key: &str) -> Result<Vec<&'a Map<String, Value>>, ConfigError> {
+/// `key`: the list of tables, none when absent.
+pub(crate) fn tables<'a>(doc: &'a Value, key: &str) -> crate::Result<Vec<&'a Map<String, Value>>> {
+    let bad = || format!("`{key}` is not a list of tables");
     match doc.get(key) {
         None => Ok(Vec::new()),
-        Some(Value::Array(a)) => a
-            .iter()
-            .map(|x| x.as_object().ok_or_else(|| ConfigError(format!("`{key}` is not a list of tables"))))
-            .collect(),
-        Some(_) => Err(ConfigError(format!("`{key}` is not a list of tables"))),
+        Some(Value::Array(a)) => a.iter().map(|x| x.as_object().ok_or_else(bad)).collect(),
+        Some(_) => Err(bad()),
     }
 }
 

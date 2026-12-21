@@ -1,7 +1,8 @@
 //! A `size` report (DATA.md): bytes and gzip -9 bytes per artifact.
 //! `commit` is $GITHUB_SHA, `run` the workflow run's URL.
 
-use super::{Result, github_sha, or_none, run_url};
+use super::{github_sha, or_none, run_url};
+use crate::Result;
 use flate2::{Compression, write::GzEncoder};
 use serde_json::{Map, Value, json};
 use std::io::Write;

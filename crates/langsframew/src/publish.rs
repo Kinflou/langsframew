@@ -33,7 +33,7 @@ const ATTEMPTS: u64 = 5;
 const NAME: &str = "github-actions[bot]";
 const EMAIL: &str = "41898282+github-actions[bot]@users.noreply.github.com";
 
-pub type Result<T> = std::result::Result<T, String>;
+use crate::Result;
 
 pub struct Git {
     /// Where to run, the current directory by default.

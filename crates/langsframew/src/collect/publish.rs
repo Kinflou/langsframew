@@ -161,8 +161,7 @@ pub fn reset_out(out: &Path) -> std::io::Result<()> {
 
 fn now_utc() -> String {
     let epoch = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|e| e.parse::<i64>().ok());
-    let t = epoch.and_then(|e| chrono::DateTime::from_timestamp(e, 0)).unwrap_or_else(chrono::Utc::now);
-    t.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+    super::iso(epoch.and_then(|e| chrono::DateTime::from_timestamp(e, 0)).unwrap_or_else(chrono::Utc::now))
 }
 
 pub fn write_manifest(
@@ -194,11 +193,6 @@ fn matched_part<'a>(kind: &str, key: &'a str) -> &'a str {
 /// Write a component's members file (`sources/component-<id>.<hash>.json`): per
 /// published source, its keys that a pattern matches. Returns its manifest entry.
 fn write_component(out: &Path, entries: &[Value], c: &Component) -> std::io::Result<Value> {
-    const OPTS: glob::MatchOptions = glob::MatchOptions {
-        case_sensitive: true,
-        require_literal_separator: true,
-        require_literal_leading_dot: false,
-    };
     let mut members = Map::new();
     for (sid, pats) in &c.patterns {
         let Some(e) = entries.iter().find(|e| e["id"] == sid.as_str() && e["status"] == "ok") else { continue };
@@ -210,7 +204,7 @@ fn write_component(out: &Path, entries: &[Value], c: &Component) -> std::io::Res
         let mut used = vec![false; pats.len()];
         keys.retain(|k| {
             let part = matched_part(kind, k);
-            let hits: Vec<usize> = (0..pats.len()).filter(|&i| pats[i].matches_with(part, OPTS)).collect();
+            let hits: Vec<usize> = (0..pats.len()).filter(|&i| pats[i].matches_with(part, super::GLOB)).collect();
             hits.iter().for_each(|&i| used[i] = true);
             !hits.is_empty()
         });
