@@ -3,7 +3,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { UrlState } from './url.svelte';
-	import { VERDICTS, loadManifest, loadSource, mark, parseSubject, shortCommit, shortDate, type ManifestSource, type Source, type Value } from './data.svelte';
+	import { VERDICTS, featureHref, loadManifest, loadSource, mark, parseSubject, shortCommit, shortDate, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
 	import type { AckEntry, Feature } from './data.svelte';
 	import VirtualTable from './VirtualTable.svelte';
@@ -427,7 +427,7 @@
 					{#if open}
 						{#each g.feats as f (f.id)}
 							<tr>
-								<th class:sub={grouped} title={f.description}>{f.title}</th>
+								<th class:sub={grouped} title={f.description}><a class="flink" href={featureHref(matrix, f.id)}>{f.title}</a></th>
 								{#each columns as c (c.k + c.subject)}
 									{@const st = stateOf(c, f.id, atVs[c.k])}
 									{@const lv = stateOf(c, f.id, atVs[c.k], 'level')}
@@ -454,7 +454,10 @@
 		<section class="panel" data-testid="cell-detail">
 			<div class="row" style="justify-content: space-between">
 				<h2 style="margin: 0">{cell.feat} · {cell.col.title}{vi !== null ? ` at ${s.index.versions[vi].label}` : ''}</h2>
-				<button onclick={() => url.set({ cell: null })}>close</button>
+				<span class="row">
+					<a href={featureHref(matrix, cell.feat)}>every column →</a>
+					<button onclick={() => url.set({ cell: null })}>close</button>
+				</span>
 			</div>
 			{#if cellShardFor !== key}
 				<p class="muted">loading…</p>
@@ -599,6 +602,14 @@
 	}
 	.matrix tbody td {
 		text-align: center;
+	}
+	.flink {
+		color: inherit;
+		text-decoration: none;
+	}
+	.flink:hover {
+		color: var(--link);
+		text-decoration: underline;
 	}
 	.matrix th.sub {
 		padding-left: 24px;
