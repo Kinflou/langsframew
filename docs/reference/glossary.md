@@ -23,14 +23,15 @@ different columns of the [matrix](#matrix)
 
 The benchmark [source](#source) that the ratio page compares every other
 benchmark source against (for Comline, the Rust runtime). Set once in
-`sources.yaml`'s `project`.
+`sources.yaml`'s `site`.
 
 ### Catalog
 
-The language's own list of its [features](#feature), and for each one how
-much [evidence](#evidence) proves it ([`requires`](#requires) on a
-[ladder](#ladder)). It lives in the language's repository, not in
+The [project](#project)'s own list of its [features](#feature), and for each
+one how much [evidence](#evidence) proves it ([`requires`](#requires) on a
+[ladder](#ladder)). It lives in the project's repository, not in
 langsframew, so no implementation can change the bar it's measured against.
+It names the project it belongs to, which langsframew checks.
 [More](../understanding/proving-features.md) ·
 [format](DATA.md#catalogs)
 
@@ -123,14 +124,24 @@ with [`requires`](#requires) to decide whether the claim is
 
 The table that puts every implementation's [claims](#claim) side by side:
 [features](#feature) as rows, [subjects](#subject) with their
-[axes](#axes) as columns, a [verdict](#verdict) in each cell. Every
-conformance [source](#source) that names the same matrix joins its table.
+[axes](#axes) as columns, a [verdict](#verdict) in each cell. It belongs to
+one [project](#project), whose catalog gives its rows. Every conformance
+[source](#source) that names the same matrix joins its table.
 
 ### Producer
 
 A repository's CI job that writes a [report](#report) and publishes it to
 the [reports branch](#reports-branch). langsframew's `report-*` actions
 are producers; so is a language's own [runner](#runner).
+
+### Project
+
+What the observatory describes: a language, or any other project with
+features to prove (a protocol, a file format, an application). Declared in
+`sources.yaml` with its own repository and its [catalog](#catalog); its
+binaries and libraries are its components.
+[More](../understanding/declaring-projects.md) ·
+[format](DATA.md#projects)
 
 ### Proven
 
