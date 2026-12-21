@@ -73,9 +73,19 @@ fn level(l: &Value) -> Option<(&str, Option<Check>)> {
     }
 }
 
-/// A list of non-empty strings, owned, or None.
-fn owned(v: &Value) -> Option<Vec<String>> {
-    Some(strings(v)?.into_iter().map(str::to_string).collect())
+/// An optional field: `Some(None)` when absent, `Some(parsed)`, or None
+/// when it doesn't parse.
+fn field<T>(v: Option<&Value>, parse: impl FnOnce(&Value) -> Option<T>) -> Option<Option<T>> {
+    match v {
+        None => Some(None),
+        Some(v) => parse(v).map(Some),
+    }
+}
+
+/// The first of `xs` that is one before it.
+fn repeated<'a>(xs: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let mut seen = HashSet::new();
+    xs.into_iter().find(|x| !seen.insert(*x))
 }
 
 /// A catalog's features, `tests` as written (see `expand_tests`) and `since`
@@ -87,7 +97,7 @@ pub fn catalog_map(doc: &Value) -> Result<Features> {
     for lad in tables(doc, "ladder")? {
         let raw = lad.get("levels").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         let levels: Vec<(&str, Option<Check>)> = raw.iter().filter_map(level).collect();
-        let distinct = levels.iter().enumerate().all(|(i, (l, _))| !levels[..i].iter().any(|(x, _)| x == l));
+        let distinct = repeated(levels.iter().map(|(l, _)| *l)).is_none();
         match lad.get("id").and_then(Value::as_str) {
             Some(id) if !raw.is_empty() && levels.len() == raw.len() && distinct => {
                 let ids = levels.iter().map(|(l, _)| l.to_string()).collect();
@@ -107,50 +117,28 @@ pub fn catalog_map(doc: &Value) -> Result<Features> {
         let fid = text(f, "id")
             .filter(|id| !out.contains_key(id))
             .ok_or(format!("feature {:?}: needs a unique `id`", f.get("id")))?;
-        let ladder = match f.get("ladder") {
-            None => None,
-            Some(l) => {
-                Some(l.as_str().and_then(|l| ladders.get(l)).ok_or(format!("feature {fid}: unknown ladder {l}"))?)
-            }
-        };
-        let requires = match f.get("requires") {
-            None | Some(Value::Null) => None,
-            Some(r) => match r.as_str().filter(|r| ladder.is_some_and(|(ls, _)| ls.iter().any(|l| l == r))) {
-                Some(r) => Some(r.to_string()),
-                None => return Err(format!("feature {fid}: `requires` must be a level of its ladder")),
-            },
-        };
-        let tests = match f.get("tests") {
-            None => None,
-            Some(t) => match owned(t) {
-                Some(ts) if !ts.is_empty() => Some(ts),
-                _ => return Err(format!("feature {fid}: `tests` must be a non-empty list of ids or globs")),
-            },
-        };
-        let since = match f.get("since") {
-            None => None,
-            Some(Value::String(v)) if !v.is_empty() => Some(v.clone()),
-            Some(_) => return Err(format!("feature {fid}: `since` must be a release")),
-        };
-        let replaces = match f.get("replaces") {
-            None => None,
-            Some(r) => match owned(r) {
-                Some(ids) if !ids.is_empty() && ids.iter().enumerate().all(|(i, x)| !ids[..i].contains(x)) => Some(ids),
-                _ => return Err(format!("feature {fid}: `replaces` must be a non-empty list of distinct ids")),
-            },
-        };
-        let parent = match f.get("parent") {
-            None => None,
-            Some(Value::String(p)) if fid.strip_prefix(p.as_str()).is_some_and(|r| r.starts_with('/')) => {
-                Some(p.clone())
-            }
-            Some(_) => return Err(format!("feature {fid}: `parent` must be a feature whose id {fid} extends")),
-        };
-        let optional = match f.get("optional") {
-            None => false,
-            Some(Value::Bool(o)) if parent.is_some() || !o => *o,
-            Some(_) => return Err(format!("feature {fid}: `optional` is true or false, on a feature with a `parent`")),
-        };
+        let bad = |why: &str| format!("feature {fid}: {why}");
+        let ladder = field(f.get("ladder"), |l| ladders.get(l.as_str()?))
+            .ok_or_else(|| bad(&format!("unknown ladder {}", f["ladder"])))?;
+        let requires = field(f.get("requires").filter(|r| !r.is_null()), |r| {
+            r.as_str().filter(|r| ladder.is_some_and(|(ls, _)| ls.iter().any(|l| l == r))).map(str::to_string)
+        })
+        .ok_or_else(|| bad("`requires` must be a level of its ladder"))?;
+        let tests = field(f.get("tests"), |t| strings(t).filter(|ts| !ts.is_empty()))
+            .ok_or_else(|| bad("`tests` must be a non-empty list of ids or globs"))?;
+        let since = field(f.get("since"), |v| v.as_str().filter(|v| !v.is_empty()).map(str::to_string))
+            .ok_or_else(|| bad("`since` must be a release"))?;
+        let replaces = field(f.get("replaces"), |r| {
+            strings(r).filter(|ids| !ids.is_empty() && repeated(ids.iter().map(String::as_str)).is_none())
+        })
+        .ok_or_else(|| bad("`replaces` must be a non-empty list of distinct ids"))?;
+        let parent = field(f.get("parent"), |p| {
+            p.as_str().filter(|p| fid.strip_prefix(p).is_some_and(|r| r.starts_with('/'))).map(str::to_string)
+        })
+        .ok_or_else(|| bad(&format!("`parent` must be a feature whose id {fid} extends")))?;
+        let optional = field(f.get("optional"), |o| o.as_bool().filter(|o| parent.is_some() || !o))
+            .ok_or_else(|| bad("`optional` is true or false, on a feature with a `parent`"))?
+            .unwrap_or(false);
         let feature = Feature {
             title: f.get("title").cloned().unwrap_or_else(|| json!(fid)),
             description: f.get("description").cloned().unwrap_or(Value::Null),
@@ -158,23 +146,20 @@ pub fn catalog_map(doc: &Value) -> Result<Features> {
             levels: ladder.map(|(ls, _)| ls.clone()),
             checks: ladder.map(|(_, cs)| cs.clone()),
             tests,
-            required: None,
             since,
             replaces,
             parent,
             optional,
-            retired: false,
+            ..Feature::default()
         };
         out.insert(fid, feature);
     }
-    // A part's parent is in the catalog; since a part's id extends its parent's, there's no cycle.
     for (fid, f) in &out {
+        // A part's parent is in the catalog; since a part's id extends its parent's, there's no cycle.
         if let Some(p) = f.parent.as_ref().filter(|p| !out.contains_key(*p)) {
             return Err(format!("feature {fid}: its parent {p} isn't in the catalog"));
         }
-    }
-    // A feature replaces ids that have left the catalog.
-    for (fid, f) in &out {
+        // A feature replaces ids that have left the catalog.
         if let Some(old) = f.replaces.iter().flatten().find(|x| out.contains_key(*x)) {
             return Err(format!("feature {fid}: replaces {old}, which is still in the catalog"));
         }
@@ -186,16 +171,13 @@ pub fn catalog_map(doc: &Value) -> Result<Features> {
 /// first), or is `unreleased`: newer than every release. A part is no older
 /// than its parent.
 pub fn check_since(features: &Features, releases: &[String]) -> Result<()> {
-    for (fid, f) in features {
-        match f.since.as_deref() {
-            Some(v) if v != UNRELEASED && !releases.iter().any(|r| r == v) => {
-                return Err(format!("feature {fid}: `since` {v} isn't a release of the project, nor `{UNRELEASED}`"));
-            }
-            _ => {}
-        }
-    }
     // A feature without `since` is older than every release.
     let rank = |f: &Feature| f.since.as_ref().map(|v| releases.iter().position(|r| r == v).unwrap_or(releases.len()));
+    for (fid, f) in features {
+        if let Some(v) = f.since.as_ref().filter(|v| *v != UNRELEASED && !releases.contains(v)) {
+            return Err(format!("feature {fid}: `since` {v} isn't a release of the project, nor `{UNRELEASED}`"));
+        }
+    }
     for (fid, f) in features {
         if let Some(p) = &f.parent
             && rank(f) < rank(&features[p])
@@ -207,18 +189,17 @@ pub fn check_since(features: &Features, releases: &[String]) -> Result<()> {
 }
 
 /// A list of non-empty strings, or None.
-fn strings(v: &Value) -> Option<Vec<&str>> {
-    v.as_array()?.iter().map(|x| x.as_str().filter(|s| !s.is_empty())).collect()
+fn strings(v: &Value) -> Option<Vec<String>> {
+    v.as_array()?.iter().map(|x| x.as_str().filter(|s| !s.is_empty()).map(str::to_string)).collect()
 }
 
 /// A suite file (DATA.md "Catalogs"): a JSON array of distinct test ids.
 pub fn suite(raw: &[u8]) -> Result<Vec<String>> {
     let doc: Value = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
     let ids = strings(&doc).ok_or("not an array of test ids")?;
-    let mut seen = HashSet::new();
-    match ids.iter().find(|id| !seen.insert(**id)) {
+    match repeated(ids.iter().map(String::as_str)) {
         Some(id) => Err(format!("{id} is listed twice")),
-        None => Ok(ids.into_iter().map(str::to_string).collect()),
+        None => Ok(ids),
     }
 }
 
@@ -336,6 +317,7 @@ mod tests {
     fn json_catalogs_carry_ladders() {
         let doc = json!({"ladder": [{"id": "l", "levels": ["a", {"id": "b", "by": "fuzz", "within": 7}, {"id": "c"}]}],
                          "features": [{"id": "f", "title": "F", "ladder": "l", "requires": "b"}, {"id": "g"}]});
+
         let m = feature_map(&doc).unwrap();
         assert_eq!(
             json!(m["f"]),
@@ -343,6 +325,7 @@ mod tests {
                    "checks": {"b": {"by": "fuzz", "within": 7}}, "tests": null, "since": null, "replaces": null,
                    "parent": null, "optional": false, "retired": false})
         );
+
         assert!(m["g"].levels.is_none() && m["g"].checks.is_none());
         assert!(feature_map(&json!({"features": [{"id": "f", "ladder": "l"}]})).is_err());
     }
@@ -355,6 +338,7 @@ mod tests {
         let j = |id: &str| json!(m[id]);
         assert_eq!((&j("f")["since"], &j("f")["replaces"]), (&json!("1.0"), &json!(["e", "d"])));
         assert_eq!((&j("h")["since"], &j("g")["replaces"]), (&Value::Null, &Value::Null));
+
         let releases = ["0.9".to_string(), "1.0".to_string()];
         assert_eq!(check_since(&m, &releases), Ok(()));
         assert!(check_since(&m, &releases[..1]).unwrap_err().contains("feature f: `since` 1.0"));
@@ -364,8 +348,10 @@ mod tests {
     fn parents_and_parts() {
         let doc = json!({"feature": [{"id": "c", "since": "1.0"}, {"id": "c/a", "parent": "c"},
                                      {"id": "c/a/x", "parent": "c/a", "optional": true}, {"id": "c/b", "parent": "c", "optional": false}]});
+
         let m = catalog_map(&doc).unwrap();
         let of = |id: &str| (json!(m[id].parent), json!(m[id].optional));
+
         assert_eq!(
             [of("c"), of("c/a"), of("c/a/x"), of("c/b")],
             [
@@ -375,11 +361,15 @@ mod tests {
                 (json!("c"), json!(false))
             ]
         );
+
         let releases = ["0.9".to_string(), "1.0".to_string()];
+
         // `c/a` has no `since`, so it's older than `c`.
         assert!(check_since(&m, &releases).unwrap_err().contains("feature c/a: it is older than its parent c"));
+
         let doc = json!({"feature": [{"id": "c", "since": "0.9"}, {"id": "c/a", "parent": "c", "since": "1.0"},
                                      {"id": "c/b", "parent": "c", "since": "unreleased"}]});
+
         assert_eq!(check_since(&catalog_map(&doc).unwrap(), &releases), Ok(()));
     }
 
@@ -399,6 +389,7 @@ mod tests {
     #[test]
     fn suites() {
         assert_eq!(suite(br#"["a", "b/c"]"#), Ok(vec!["a".to_string(), "b/c".to_string()]));
+
         for raw in [&br#"{"a": 1}"#[..], br#"["a", "a"]"#, br#"["a", ""]"#, br#"[1]"#, b"nope"] {
             assert!(suite(raw).is_err(), "{}", String::from_utf8_lossy(raw));
         }
@@ -411,11 +402,13 @@ mod tests {
             let suite: Option<Vec<String>> = suite.map(|s| s.iter().map(|x| x.to_string()).collect());
             expand_tests(&mut fs, suite.as_deref()).map(|()| (json!(fs["f"].required), json!(fs["g"].required)))
         };
+
         let suite: &[&str] = &["t/a", "t/b", "t/deep/c", "u/d"];
         assert_eq!(expand(json!(["t/*"]), Some(suite)), Ok((json!(["t/a", "t/b"]), Value::Null)));
         assert_eq!(expand(json!(["t/**"]), Some(suite)), Ok((json!(["t/a", "t/b", "t/deep/c"]), Value::Null)));
         assert_eq!(expand(json!(["u/d", "t/?"]), Some(suite)), Ok((json!(["t/a", "t/b", "u/d"]), Value::Null)));
         assert_eq!(expand(json!(["x", "y"]), None), Ok((json!(["x", "y"]), Value::Null)));
+
         for (tests, suite) in [
             (json!(["t/*"]), None),
             (json!(["x"]), Some(suite)),
