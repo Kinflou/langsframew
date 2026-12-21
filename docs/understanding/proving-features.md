@@ -64,7 +64,7 @@ test/classes/inherit_methods.lox
 
 ```yaml
 # lox/features.yaml
-# $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/catalog.schema.json
+# $schema: https://kinflou.github.io/langsframew/schema/catalog.json
 project: lox                    # the project declared in sources.yaml
 
 ladder:
@@ -108,7 +108,7 @@ feature (here, a test directory maps to a feature) and writes:
 
 ```json
 {
-  "$schema": "https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/reports/claims.schema.json",
+  "$schema": "https://kinflou.github.io/langsframew/schema/claims.json",
   "format": 1,
   "run": "https://github.com/…/runs/1234", "commit": "4be1…",
   "subjects": [{
@@ -189,9 +189,10 @@ corrected. The implementation then **acknowledges** it in its ledger, a file
 in its own repository, with the pull request (or commit) that made the
 change and the reason:
 
-```yaml
-# clox/conformance/acknowledged.yaml
-# $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/conformance-ledger.schema.json
+`clox/conformance/acknowledged.yaml`
+
+``` yaml
+# $schema: https://kinflou.github.io/langsframew/schema/conformance-ledger.json
 acknowledged:
   - subject: clox
     feature: closures/upvalue-capture

@@ -64,7 +64,7 @@ contains it.
 
 ```yaml
 # core/benches/accepted-regressions.yaml
-# $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/bench-ledger.schema.json
+# $schema: https://kinflou.github.io/langsframew/schema/bench-ledger.json
 accepted:
   - pr: 76
     bench: framing/decode/jsonrpc@1/16
@@ -94,7 +94,7 @@ never need an entry. See [Benchmarks](../setting-up/benchmarks.md).
 
 ```yaml
 # runtime/conformance/acknowledged.yaml
-# $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/conformance-ledger.schema.json
+# $schema: https://kinflou.github.io/langsframew/schema/conformance-ledger.json
 acknowledged:
   - subject: clox
     feature: closures/upvalue-capture

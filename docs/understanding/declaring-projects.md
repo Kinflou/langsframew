@@ -54,7 +54,7 @@ benchmarks and a fuzz campaign.
 
 ```yaml
 # lox/features.yaml
-# $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/catalog.schema.json
+# $schema: https://kinflou.github.io/langsframew/schema/catalog.json
 project: lox
 
 ladder:
@@ -75,7 +75,7 @@ covered in [How a feature gets proven](proving-features.md).
 
 ```yaml
 # sources.yaml, in the config repository
-# $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/sources.schema.json
+# $schema: https://kinflou.github.io/langsframew/schema/sources.json
 site:
   title: Lox Observatory
 

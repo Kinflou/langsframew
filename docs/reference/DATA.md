@@ -8,7 +8,7 @@ request, and bump `format` when the shape changes.
 ## Inputs: `sources.yaml`
 
 ```yaml
-# $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/sources.schema.json
+# $schema: https://kinflou.github.io/langsframew/schema/sources.json
 site:
   title: Example Observatory                    # the site's name; default "Observatory"
   # The bench source the ratio page compares against, and what to call it
@@ -105,8 +105,10 @@ collector would ignore, but can't check across files (a catalog's project,
 a suite's ids); the collector has the last word.
 
 Each has a JSON Schema beside it, generated from the CUE (`schema/generate.sh`),
-for editors. Name it in the file: a line
-`# $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/sources.schema.json`
+for editors, served with the book as `schema/<name>.json`
+(`schema/inputs/sources.schema.json` as `schema/sources.json`). Name it in
+the file: a line
+`# $schema: https://kinflou.github.io/langsframew/schema/sources.json`
 in YAML (yaml-language-server reads it from 1.24; older versions want
 `# yaml-language-server: $schema=…`), a `"$schema"` key in JSON. The JSON
 Schemas check each entry's shape, not names between entries (an unknown repo,
@@ -563,7 +565,7 @@ Two formats, by extension:
 - `.yaml` (or `.toml`), the general one:
 
   ```yaml
-  # $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/catalog.schema.json
+  # $schema: https://kinflou.github.io/langsframew/schema/catalog.json
   project: example                              # the declared project it belongs to
   suite: tests.json                             # optional: see below
 
