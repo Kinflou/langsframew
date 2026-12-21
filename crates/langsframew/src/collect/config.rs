@@ -145,6 +145,36 @@ fn string(t: &Map<String, Value>, k: &str, what: impl Fn() -> String) -> Result<
     }
 }
 
+/// A table's `id`: `[a-z0-9-]+`, and not `taken`.
+fn id(t: &Map<String, Value>, what: &str, taken: impl Fn(&str) -> bool) -> Result<String, ConfigError> {
+    let id = match t.get("id") {
+        Some(Value::String(s)) if ID_RE.is_match(s) => s.clone(),
+        other => return Err(ConfigError(format!("{what} id {other:?} must match [a-z0-9-]+"))),
+    };
+    if taken(&id) {
+        return Err(ConfigError(format!("duplicate {what} {id}")));
+    }
+    Ok(id)
+}
+
+/// A table's `title`: a non-empty string, else `default`.
+fn title(t: &Map<String, Value>, default: &str) -> crate::Result<Value> {
+    match t.get("title") {
+        None => Ok(default.into()),
+        Some(Value::String(s)) if !s.is_empty() => Ok(s.as_str().into()),
+        Some(_) => Err("`title` is a non-empty string".into()),
+    }
+}
+
+/// A table's `description`: a string, else null.
+fn description(t: &Map<String, Value>) -> crate::Result<Value> {
+    match t.get("description") {
+        None => Ok(Value::Null),
+        Some(d @ (Value::Null | Value::String(_))) => Ok(d.clone()),
+        Some(_) => Err("`description` is a string".into()),
+    }
+}
+
 pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
     let shown = path.display();
     let text = std::fs::read_to_string(path).map_err(|e| ConfigError(format!("{shown}: {e}")))?;
@@ -152,13 +182,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
 
     let mut repos: IndexMap<String, RepoCfg> = IndexMap::new();
     for r in tables(&doc, "repo")? {
-        let name_of = || r.get("name").map_or("?".to_string(), Value::to_string);
-        for k in ["name", "url", "default_branch", "tag"] {
-            if !r.contains_key(k) {
-                return Err(ConfigError(format!("repo {}: missing `{k}`", name_of())));
-            }
-        }
-        let what = || format!("repo {}", name_of());
+        let what = || format!("repo {}", r.get("name").map_or("?".to_string(), Value::to_string));
         let name = string(r, "name", what)?;
         let tag = string(r, "tag", what)?;
         let tag_re = Regex::new(&tag).map_err(|e| ConfigError(format!("repo {name}: bad tag regex: {e}")))?;
@@ -186,23 +210,10 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
     // Project id → its repo and catalog.
     let mut declared: IndexMap<String, (String, Option<FileRef>)> = IndexMap::new();
     for p in tables(&doc, "project")? {
-        let id = match p.get("id") {
-            Some(Value::String(s)) if ID_RE.is_match(s) => s.clone(),
-            other => return Err(ConfigError(format!("project id {other:?} must match [a-z0-9-]+"))),
-        };
-        if declared.contains_key(&id) {
-            return Err(ConfigError(format!("duplicate project {id}")));
-        }
+        let id = id(p, "project", |id| declared.contains_key(id))?;
         let bad = |what: &str| ConfigError(format!("project {id}: {what}"));
-        let title = match p.get("title") {
-            None => Value::from(id.as_str()),
-            Some(Value::String(t)) if !t.is_empty() => Value::from(t.as_str()),
-            Some(_) => return Err(bad("`title` is a non-empty string")),
-        };
-        let description = p.get("description").cloned().unwrap_or(Value::Null);
-        if !(description.is_null() || description.is_string()) {
-            return Err(bad("`description` is a string"));
-        }
+        let title = title(p, &id).map_err(|e| bad(&e))?;
+        let description = description(p).map_err(|e| bad(&e))?;
         let repo = match p.get("repo").and_then(Value::as_str) {
             Some(r) if repos.contains_key(r) => r.to_string(),
             _ => return Err(bad("`repo` must name a declared repo")),
@@ -220,19 +231,8 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
     // Matrix id → its project.
     let mut matrix_projects: IndexMap<String, String> = IndexMap::new();
     for m in tables(&doc, "matrix")? {
-        let id = match m.get("id") {
-            Some(Value::String(s)) if ID_RE.is_match(s) => s.clone(),
-            other => {
-                return Err(ConfigError(format!("matrix id {other:?} must match [a-z0-9-]+")));
-            }
-        };
-        if matrix_projects.contains_key(&id) {
-            return Err(ConfigError(format!("duplicate matrix {id}")));
-        }
-        let description = m.get("description").cloned().unwrap_or(Value::Null);
-        if !(description.is_null() || description.is_string()) {
-            return Err(ConfigError(format!("matrix {id}: `description` is a string")));
-        }
+        let id = id(m, "matrix", |id| matrix_projects.contains_key(id))?;
+        let description = description(m).map_err(|e| ConfigError(format!("matrix {id}: {e}")))?;
         let project = match m.get("project").and_then(Value::as_str) {
             Some(p) if declared.contains_key(p) => p.to_string(),
             _ => return Err(ConfigError(format!("matrix {id}: `project` must name a declared project"))),
@@ -252,13 +252,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
                 return Err(ConfigError(format!("source {}: missing `{k}`", id_of())));
             }
         }
-        let id = match &s["id"] {
-            Value::String(x) if ID_RE.is_match(x) => x.clone(),
-            other => return Err(ConfigError(format!("source id {other} must match [a-z0-9-]+"))),
-        };
-        if sources.iter().any(|x| x.id == id) {
-            return Err(ConfigError(format!("duplicate source id {id}")));
-        }
+        let id = id(s, "source", |id| sources.iter().any(|x| x.id == id))?;
         let kind = match s["kind"].as_str() {
             Some(k) if KINDS.contains(&k) => k.to_string(),
             _ => return Err(ConfigError(format!("source {id}: unknown kind {}", s["kind"]))),
@@ -359,14 +353,10 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
         }
     }
     let site = site_config(doc.get("site"), &sources)?;
-    let components = tables(&doc, "component")?.into_iter().try_fold(Vec::new(), |mut out: Vec<Component>, c| {
-        let c = component_config(c, &sources, &declared)?;
-        if out.iter().any(|x| x.id == c.id) {
-            return Err(ConfigError(format!("duplicate component {}", c.id)));
-        }
-        out.push(c);
-        Ok(out)
-    })?;
+    let mut components: Vec<Component> = Vec::new();
+    for c in tables(&doc, "component")? {
+        components.push(component_config(c, &sources, &declared, &components)?);
+    }
     Ok(Config { site, projects: projects.into(), matrices: matrices.into(), repos, sources, components })
 }
 
@@ -375,25 +365,16 @@ fn component_config<T>(
     c: &Map<String, Value>,
     sources: &[Source],
     projects: &IndexMap<String, T>,
+    components: &[Component],
 ) -> Result<Component, ConfigError> {
-    let id = match c.get("id") {
-        Some(Value::String(s)) if ID_RE.is_match(s) => s.clone(),
-        other => return Err(ConfigError(format!("component id {other:?} must match [a-z0-9-]+"))),
-    };
+    let id = id(c, "component", |id| components.iter().any(|x| x.id == id))?;
     let bad = |what: &str| ConfigError(format!("component {id}: {what}"));
-    let title = match c.get("title") {
-        None => Value::from(id.as_str()),
-        Some(Value::String(t)) if !t.is_empty() => Value::from(t.as_str()),
-        Some(_) => return Err(bad("`title` is a non-empty string")),
-    };
+    let title = title(c, &id).map_err(|e| bad(&e))?;
     let typ = match c.get("type").and_then(Value::as_str) {
         Some(t @ ("binary" | "library")) => t.to_string(),
         _ => return Err(bad("`type` is binary or library")),
     };
-    let description = c.get("description").cloned().unwrap_or(Value::Null);
-    if !(description.is_null() || description.is_string()) {
-        return Err(bad("`description` is a string"));
-    }
+    let description = description(c).map_err(|e| bad(&e))?;
     let project = match c.get("project") {
         None => Value::Null,
         Some(Value::String(p)) if projects.contains_key(p) => Value::from(p.as_str()),
@@ -430,11 +411,7 @@ fn site_config(p: Option<&Value>, sources: &[Source]) -> Result<Value, ConfigErr
         Some(Value::Object(m)) => m,
         Some(_) => return Err(ConfigError("site: `site` is a table".into())),
     };
-    let title = match p.get("title") {
-        None => Value::from("Observatory"),
-        Some(Value::String(t)) if !t.is_empty() => Value::from(t.as_str()),
-        Some(_) => return Err(ConfigError("site: `title` is a non-empty string".into())),
-    };
+    let title = title(p, "Observatory").map_err(|e| ConfigError(format!("site: {e}")))?;
     let baseline = match p.get("baseline") {
         None => Value::Null,
         Some(b) => {
