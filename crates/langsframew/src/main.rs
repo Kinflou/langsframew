@@ -24,6 +24,7 @@ enum Cmd {
         /// YAML or JSON.
         #[arg(long, default_value = "sources.yaml")]
         sources: PathBuf,
+
         #[arg(long)]
         out: PathBuf,
 
@@ -49,6 +50,7 @@ enum Cmd {
         /// Multiplies both versions and metrics.
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
         scale: u32,
+
         #[arg(long)]
         out: PathBuf,
     },
@@ -61,6 +63,7 @@ enum Cmd {
     Publish {
         #[arg(required = true)]
         reports: Vec<PathBuf>,
+
         #[arg(long, default_value = "reports")]
         branch: String,
 
