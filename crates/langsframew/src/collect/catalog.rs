@@ -1,6 +1,7 @@
 //! Catalogs (DATA.md "Catalogs") and ledgers (DATA.md "Ledgers").
 
 use serde_json::{Map, Value, json};
+use std::collections::{BTreeSet, HashSet};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -20,7 +21,7 @@ fn text(t: &Map<String, Value>, k: &str) -> Option<String> {
     t.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// `{id: {title, description, requires, levels, checks}}` from a features list
+/// `{id: {title, description, requires, levels, checks, tests}}` from a features list
 /// or a JSON catalog: a catalog whose features are under `features`.
 pub fn feature_map(doc: &Value) -> Result<Map<String, Value>> {
     let items = doc.get("features").filter(|f| f.is_array()).ok_or("no `features` list")?;
@@ -50,7 +51,8 @@ fn level(l: &Value) -> Option<(&str, Option<Value>)> {
     }
 }
 
-/// `{id: {title, description, requires, levels, checks}}` from a catalog.
+/// `{id: {title, description, requires, levels, checks, tests}}` from a
+/// catalog, `tests` as written (see `expand_tests`).
 pub fn catalog_map(doc: &Value) -> Result<Map<String, Value>> {
     let mut ladders: std::collections::HashMap<String, (Value, Value)> = std::collections::HashMap::new();
     for lad in tables(doc, "ladder")? {
@@ -89,14 +91,70 @@ pub fn catalog_map(doc: &Value) -> Result<Map<String, Value>> {
         if !requires.is_null() && !levels.as_array().is_some_and(|ls| ls.contains(&requires)) {
             return Err(format!("feature {fid}: `requires` must be a level of its ladder"));
         }
+        let tests = match f.get("tests") {
+            None => Value::Null,
+            Some(t) => match strings(t) {
+                Some(ts) if !ts.is_empty() => json!(ts),
+                _ => return Err(format!("feature {fid}: `tests` must be a non-empty list of ids or globs")),
+            },
+        };
         let title = f.get("title").cloned().unwrap_or_else(|| json!(fid));
         out.insert(
             fid,
             json!({"title": title, "description": f.get("description"), "requires": requires, "levels": levels,
-                   "checks": checks}),
+                   "checks": checks, "tests": tests}),
         );
     }
     Ok(out)
+}
+
+/// A list of non-empty strings, or None.
+fn strings(v: &Value) -> Option<Vec<&str>> {
+    v.as_array()?.iter().map(|x| x.as_str().filter(|s| !s.is_empty())).collect()
+}
+
+/// A suite file (DATA.md "Catalogs"): a JSON array of distinct test ids.
+pub fn suite(raw: &[u8]) -> Result<Vec<String>> {
+    let doc: Value = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
+    let ids = strings(&doc).ok_or("not an array of test ids")?;
+    let mut seen = HashSet::new();
+    match ids.iter().find(|id| !seen.insert(**id)) {
+        Some(id) => Err(format!("{id} is listed twice")),
+        None => Ok(ids.into_iter().map(str::to_string).collect()),
+    }
+}
+
+/// Each feature's `required`: its `tests` expanded against `suite`, sorted,
+/// `null` without `tests`. A glob's `*` and `?` stay within a `/` segment,
+/// `**` crosses them; an entry without `*`, `?` or `[` is an exact id.
+pub fn expand_tests(features: &mut Map<String, Value>, suite: Option<&[String]>) -> Result<()> {
+    const OPTS: glob::MatchOptions = glob::MatchOptions {
+        case_sensitive: true,
+        require_literal_separator: true,
+        require_literal_leading_dot: false,
+    };
+    let listed: HashSet<&str> = suite.into_iter().flatten().map(String::as_str).collect();
+    for (fid, f) in features.iter_mut() {
+        let mut required = BTreeSet::new();
+        for t in strings(&f["tests"]).unwrap_or_default() {
+            if !t.contains(['*', '?', '[']) {
+                if suite.is_some() && !listed.contains(t) {
+                    return Err(format!("feature {fid}: test {t} isn't in the suite"));
+                }
+                required.insert(t.to_string());
+                continue;
+            }
+            let Some(suite) = suite else { return Err(format!("feature {fid}: glob {t} without a `suite`")) };
+            let pat = glob::Pattern::new(t).map_err(|e| format!("feature {fid}: bad glob {t}: {e}"))?;
+            let matched: Vec<&String> = suite.iter().filter(|id| pat.matches_with(id, OPTS)).collect();
+            if matched.is_empty() {
+                return Err(format!("feature {fid}: glob {t} matches no test in the suite"));
+            }
+            required.extend(matched.into_iter().cloned());
+        }
+        f["required"] = if f["tests"].is_null() { Value::Null } else { json!(required) };
+    }
+    Ok(())
 }
 
 /// The accepted-regressions ledger's entries, without their version.
@@ -159,6 +217,9 @@ mod tests {
             json!({"ladder": lad, "feature": [{"id": "f", "ladder": "l", "requires": "c"}]}),
             json!({"ladder": lad, "feature": [{"id": "f", "requires": "a"}]}),
             json!({"ladder": lad, "feature": [{"id": "f"}, {"id": "f"}]}),
+            json!({"feature": [{"id": "f", "tests": []}]}),
+            json!({"feature": [{"id": "f", "tests": "a"}]}),
+            json!({"feature": [{"id": "f", "tests": ["a", ""]}]}),
         ] {
             assert!(catalog_map(&doc).is_err(), "{doc}");
         }
@@ -172,7 +233,7 @@ mod tests {
         assert_eq!(
             m["f"],
             json!({"title": "F", "description": null, "requires": "b", "levels": ["a", "b", "c"],
-                   "checks": {"b": {"by": "fuzz", "within": 7}}})
+                   "checks": {"b": {"by": "fuzz", "within": 7}}, "tests": null})
         );
         assert_eq!((&m["g"]["levels"], &m["g"]["checks"]), (&Value::Null, &Value::Null));
         assert!(feature_map(&json!({"features": [{"id": "f", "ladder": "l"}]})).is_err());
@@ -188,6 +249,36 @@ mod tests {
             json!({"acknowledged": {}}),
         ] {
             assert!(normalise_acknowledged(&doc).is_err(), "{doc}");
+        }
+    }
+
+    #[test]
+    fn suites() {
+        assert_eq!(suite(br#"["a", "b/c"]"#), Ok(vec!["a".to_string(), "b/c".to_string()]));
+        for raw in [&br#"{"a": 1}"#[..], br#"["a", "a"]"#, br#"["a", ""]"#, br#"[1]"#, b"nope"] {
+            assert!(suite(raw).is_err(), "{}", String::from_utf8_lossy(raw));
+        }
+    }
+
+    #[test]
+    fn tests_expand_against_the_suite() {
+        let expand = |tests: Value, suite: Option<&[&str]>| {
+            let mut fs = catalog_map(&json!({"feature": [{"id": "f", "tests": tests}, {"id": "g"}]})).unwrap();
+            let suite: Option<Vec<String>> = suite.map(|s| s.iter().map(|x| x.to_string()).collect());
+            expand_tests(&mut fs, suite.as_deref()).map(|()| (fs["f"]["required"].clone(), fs["g"]["required"].clone()))
+        };
+        let suite: &[&str] = &["t/a", "t/b", "t/deep/c", "u/d"];
+        assert_eq!(expand(json!(["t/*"]), Some(suite)), Ok((json!(["t/a", "t/b"]), Value::Null)));
+        assert_eq!(expand(json!(["t/**"]), Some(suite)), Ok((json!(["t/a", "t/b", "t/deep/c"]), Value::Null)));
+        assert_eq!(expand(json!(["u/d", "t/?"]), Some(suite)), Ok((json!(["t/a", "t/b", "u/d"]), Value::Null)));
+        assert_eq!(expand(json!(["x", "y"]), None), Ok((json!(["x", "y"]), Value::Null)));
+        for (tests, suite) in [
+            (json!(["t/*"]), None),
+            (json!(["x"]), Some(suite)),
+            (json!(["v/*"]), Some(suite)),
+            (json!(["t/[a"]), Some(suite)),
+        ] {
+            assert!(expand(tests.clone(), suite).is_err(), "{tests}");
         }
     }
 }

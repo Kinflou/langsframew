@@ -85,7 +85,7 @@
 	let features = $derived.by(() => {
 		const seen = new Map<string, Feature>();
 		for (const s of srcs) for (const [id, f] of Object.entries(s.index.features ?? {})) if (!seen.has(id)) seen.set(id, f);
-		for (const c of columns) for (const f of c.rows.keys()) if (!seen.has(f)) seen.set(f, { title: f, description: null, requires: null, levels: null, checks: null });
+		for (const c of columns) for (const f of c.rows.keys()) if (!seen.has(f)) seen.set(f, { title: f, description: null, requires: null, levels: null, checks: null, tests: null });
 		// Titles may carry Markdown code spans; show them as plain text.
 		const listed = new Set(srcs.flatMap((s) => Object.keys(s.index.features ?? {})));
 		return [...seen.entries()].map(([id, f]) => ({

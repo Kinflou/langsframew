@@ -151,7 +151,12 @@ pub fn publish_source(
         "id": src.id, "kind": src.kind, "title": src.title, "repo": src.repo, "repo_url": src.repo_url,
         "branch": src.branch, "path": src.path, "matrix": src.matrix,
         "versions": index_versions, "cycles": cycles, "releases": chunk("releases", &rel)?, "metrics": metrics,
-        "features": if src.kind == "conformance" { features } else { None },
+        // Each feature's `tests` as written; `required`, expanded, can be a suite's size.
+        "features": features.filter(|_| src.kind == "conformance").map(|fs| fs.iter().map(|(id, f)| {
+            let mut f = f.clone();
+            f.as_object_mut().map(|f| f.remove("required"));
+            (id.clone(), f)
+        }).collect::<Map<_, _>>()),
         "ledger": ledger, "evidence": src.evidence,
     });
     put(out, &base, "index", &index)

@@ -122,6 +122,8 @@ export interface Feature {
 	levels: string[] | null;
 	/** Its levels checked against evidence: by what, and the evidence's greatest age in days. */
 	checks: Record<string, { by: string; within: number | null }> | null;
+	/** The tests that prove it, ids or globs as the catalog wrote them (DATA.md "Catalogs"). */
+	tests: string[] | null;
 }
 /** Why a claim's level is below the one it reported (DATA.md "Evidence"). */
 export interface Lowered {
