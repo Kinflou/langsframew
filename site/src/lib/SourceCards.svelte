@@ -49,8 +49,8 @@
 	{#if ratio}
 		<a class="card" href={under('/ratio/')} data-source="ratio">
 			<div class="kind muted">bench · cross-runtime</div>
-			<div class="title">{ratioTitle(page.data.project)}</div>
-			<div class="secondary">Instruction counts of another runtime over the {page.data.project.baseline?.name ?? 'chosen'} reference, per shared workload.</div>
+			<div class="title">{ratioTitle(page.data.site)}</div>
+			<div class="secondary">Instruction counts of another runtime over the {page.data.site.baseline?.name ?? 'chosen'} reference, per shared workload.</div>
 		</a>
 	{/if}
 </div>

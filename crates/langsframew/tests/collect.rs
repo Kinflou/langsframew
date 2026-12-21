@@ -59,6 +59,8 @@ fn to_yaml(toml: &str) -> String {
 }
 
 const CATALOG: &str = r#"
+project = "lox"
+
 [[ladder]]
 id = "behaviour"
 levels = ["builds", "passes", { id = "fuzzed", by = "fuzz" }]
@@ -144,7 +146,7 @@ fn fixture() -> &'static Fixture {
         let w = root.join("work");
         std::fs::create_dir(&w).unwrap();
         git(&w, &["init", "-q", "-b", "main"], None);
-        let features = json!({"features": [{"id": "envelope", "title": "Envelope", "description": "d1"},
+        let features = json!({"project": "lox", "features": [{"id": "envelope", "title": "Envelope", "description": "d1"},
                                             {"id": "handshake", "title": "Handshake", "description": "d2"}]});
         let c1 = commit(
             &w,
@@ -187,8 +189,10 @@ fn fixture() -> &'static Fixture {
                 ("catalog.toml", CATALOG.into()),
                 ("claims-ledger.toml", claims_ledger),
                 ("suite/tests.json", json!(["t/a", "t/b", "u/c"]).to_string()),
-                ("suite/catalog.yaml", "suite: suite/tests.json\nfeature:\n  - id: strings\n    tests: [t/*]\n".into()),
-                ("suite/no-suite.yaml", "suite: suite/nope.json\nfeature:\n  - id: strings\n".into()),
+                ("suite/catalog.yaml", "project: lox\nsuite: suite/tests.json\nfeature:\n  - id: strings\n    tests: [t/*]\n".into()),
+                ("suite/no-suite.yaml", "project: lox\nsuite: suite/nope.json\nfeature:\n  - id: strings\n".into()),
+                ("suite/other.yaml", "project: other\nfeature:\n  - id: strings\n".into()),
+                ("suite/anonymous.yaml", "feature:\n  - id: strings\n".into()),
             ],
             "Merge pull request #6 from x/ledger",
             "2026-01-06T13:00:00+00:00",
@@ -256,17 +260,24 @@ impl Fixture {
             &p,
             format!(
                 r#"
-[project]
+[site]
 title = "Test Observatory"
 baseline = {{ source = "bench" }}
+
+[[project]]
+id = "lox"
+title = "Lox"
+repo = "r"
+catalog = "catalog.toml"
 
 [[matrix]]
 id = "wire"
 description = "Wire features × runtimes."
+project = "lox"
 
 [[matrix]]
 id = "lang"
-catalog = {{ repo = "r", path = "catalog.toml" }}
+project = "lox"
 
 [[repo]]
 name = "r"
@@ -297,7 +308,7 @@ title = "Wire"
 repo = "r"
 branch = "main"
 path = "wire.json"
-features = {{ repo = "r", path = "features.json" }}
+features = "features.json"
 locate = {{ path = "tests/{{key}}.lox" }}
 
 [[source]]
@@ -331,6 +342,7 @@ path = "nope.json"
 [[component]]
 id = "core"
 type = "library"
+project = "lox"
 match = {{ bench = ["a/*/16", "a/b", "solo"], claims = ["clox"], wire = ["rust"], gone = ["**"] }}
 {extra}
 "#,
@@ -626,7 +638,7 @@ fn unpublished_path_missing() {
 #[test]
 fn manifest() {
     let m = read(&out().join("manifest.json"));
-    assert_eq!(m["format"], 3);
+    assert_eq!(m["format"], 4);
     assert_eq!(
         strs(&m["sources"], "id"),
         json!(["bench", "wire", "claims", "fuzz", "gone"]).as_array().unwrap().clone()
@@ -639,10 +651,12 @@ fn manifest() {
     assert!(
         regex::Regex::new(r"^sources/bench/index\.[0-9a-f]{12}\.json$").unwrap().is_match(e["index"].as_str().unwrap())
     );
-    assert_eq!(m["project"], json!({"title": "Test Observatory", "baseline": {"source": "bench", "name": "Bench"}}));
+    assert_eq!(m["site"], json!({"title": "Test Observatory", "baseline": {"source": "bench", "name": "Bench"}}));
+    assert_eq!(m["projects"], json!([{"id": "lox", "title": "Lox", "description": null, "repo": "r"}]));
     assert_eq!(
         m["matrices"],
-        json!([{"id": "wire", "description": "Wire features × runtimes."}, {"id": "lang", "description": null}])
+        json!([{"id": "wire", "description": "Wire features × runtimes.", "project": "lox"},
+               {"id": "lang", "description": null, "project": "lox"}])
     );
 }
 
@@ -653,8 +667,15 @@ fn components() {
     let m = read(&out.join("manifest.json"));
     let c = &m["components"][0];
     assert_eq!(
-        (&c["id"], &c["title"], &c["type"], &c["description"], &c["sources"]),
-        (&json!("core"), &json!("core"), &json!("library"), &Value::Null, &json!(["bench", "claims", "wire"]))
+        (&c["id"], &c["title"], &c["type"], &c["description"], &c["project"], &c["sources"]),
+        (
+            &json!("core"),
+            &json!("core"),
+            &json!("library"),
+            &Value::Null,
+            &json!("lox"),
+            &json!(["bench", "claims", "wire"])
+        )
     );
     assert!(
         regex::Regex::new(r"^sources/component-core\.[0-9a-f]{12}\.json$")
@@ -1161,22 +1182,33 @@ fn yaml_rules() {
 }
 
 #[test]
-fn project_defaults() {
+fn site_defaults() {
     let c = config("").unwrap();
-    assert_eq!(c.project, json!({"title": "Observatory", "baseline": null}));
-    assert_eq!(c.matrices, json!([]));
+    assert_eq!(c.site, json!({"title": "Observatory", "baseline": null}));
+    assert_eq!((c.projects, c.matrices), (json!([]), json!([])));
 }
 
 #[test]
-fn bad_project_and_matrix() {
+fn bad_site_project_and_matrix() {
     let repo = format!("[[repo]]\nname = \"r\"\nurl = \"u\"\ndefault_branch = \"main\"\ntag = '{TAG}'\n");
+    let lox = "[[project]]\nid = \"lox\"\nrepo = \"r\"\n";
+    let matrix = "[[matrix]]\nid = \"wire\"\nproject = \"lox\"\n";
     let wire = "[[source]]\nid = \"w\"\nkind = \"conformance\"\nmatrix = \"wire\"\ntitle = \"t\"\nrepo = \"r\"\nbranch = \"b\"\npath = \"p\"\n";
+    assert!(config(&format!("{repo}{lox}{matrix}{wire}features = \"f.yaml\"\n")).is_ok());
     for doc in [
-        format!("{repo}{wire}"),                                              // undeclared matrix
-        "[[matrix]]\nid = \"Wire\"\n".to_string(),                            // bad id
-        "[[matrix]]\nid = \"wire\"\n[[matrix]]\nid = \"wire\"\n".to_string(), // duplicate
-        "[project]\ntitle = \"\"\n".to_string(),
-        format!("[project]\nbaseline = {{ source = \"w\" }}\n[[matrix]]\nid = \"wire\"\n{repo}{wire}"), // not bench
+        format!("{repo}{lox}{wire}"),                                            // undeclared matrix
+        format!("{repo}{lox}{}", matrix.replace("wire", "Wire")),                // bad id
+        format!("{repo}{lox}{matrix}{matrix}"),                                  // duplicate
+        "[[matrix]]\nid = \"wire\"\n".to_string(),                               // no project
+        format!("{repo}{lox}{}", matrix.replace("\"lox\"", "\"rox\"")),          // undeclared project
+        format!("{repo}{}", lox.replace("lox", "Lox")),                          // bad project id
+        format!("{repo}{lox}{lox}"),                                             // duplicate project
+        lox.to_string(),                                                         // undeclared repo
+        format!("{repo}{lox}catalog = {{ repo = \"r\", path = \"c.yaml\" }}\n"), // a catalog is a path
+        format!("{repo}{lox}{matrix}{wire}features = {{ repo = \"r\", path = \"f.yaml\" }}\n"),
+        format!("{repo}[project]\ntitle = \"T\"\n"), // moved to `site`
+        "[site]\ntitle = \"\"\n".to_string(),
+        format!("[site]\nbaseline = {{ source = \"w\" }}\n{repo}{lox}{matrix}{wire}"), // not bench
     ] {
         assert!(config(&doc).is_err(), "{doc}");
     }
@@ -1198,7 +1230,8 @@ fn bad_component() {
         ok.replace("[\"**\"]", "[]"),
         ok.replace("[\"**\"]", "[\"a**\"]"), // `**` is a whole segment
         ok.replace("match = { s = [\"**\"] }\n", ""),
-        format!("{ok}{ok}"), // duplicate
+        format!("{ok}project = \"lox\"\n"), // no such project
+        format!("{ok}{ok}"),                // duplicate
     ] {
         assert!(config(&format!("{src}{c}")).is_err(), "{c}");
     }
@@ -1209,14 +1242,20 @@ fn catalog_tests_decide() {
     let f = fixture();
     let src = |id: &str, catalog: &str| {
         format!(
-            "[[source]]\nid = \"{id}\"\nkind = \"conformance\"\nmatrix = \"wire\"\ntitle = \"S\"\nrepo = \"r\"\nbranch = \"reports\"\npath = \"claims.json\"\nfeatures = {{ repo = \"r\", path = \"suite/{catalog}\" }}\n"
+            "[[source]]\nid = \"{id}\"\nkind = \"conformance\"\nmatrix = \"wire\"\ntitle = \"S\"\nrepo = \"r\"\nbranch = \"reports\"\npath = \"claims.json\"\nfeatures = \"suite/{catalog}\"\n"
         )
     };
-    let o = f.opts("out-suite", &(src("suite", "catalog.yaml") + &src("nosuite", "no-suite.yaml")), "suite.toml");
+    let srcs =
+        [("suite", "catalog.yaml"), ("nosuite", "no-suite.yaml"), ("other", "other.yaml"), ("anon", "anonymous.yaml")];
+    let o = f.opts("out-suite", &srcs.map(|(id, c)| src(id, c)).concat(), "suite.toml");
     assert_eq!(collect::run(&o, None), 0);
-    let (entry, _) = load(&o.out, "nosuite");
-    assert_eq!(entry["status"], "unpublished");
-    assert!(entry["reason"].as_str().unwrap().contains("suite/nope.json"), "{entry}");
+    for (id, reason) in
+        [("nosuite", "suite/nope.json"), ("other", "project \"other\"'s, not lox's"), ("anon", "no `project`")]
+    {
+        let (entry, _) = load(&o.out, id);
+        assert_eq!(entry["status"], "unpublished");
+        assert!(entry["reason"].as_str().unwrap().contains(reason), "{entry}");
+    }
     let idx = load(&o.out, "suite").1.unwrap();
     // The index keeps `tests` as written.
     assert_eq!(idx["features"]["strings"]["tests"], json!(["t/*"]));

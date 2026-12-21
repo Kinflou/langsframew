@@ -253,7 +253,7 @@
 	);
 </script>
 
-<svelte:head><title>{title} · {matrix} conformance · {page.data.project.title}</title></svelte:head>
+<svelte:head><title>{title} · {matrix} conformance · {page.data.site.title}</title></svelte:head>
 
 <p class="muted crumbs">
 	<a href={under('/conformance/')}>Conformance</a> / <a href={under(`/conformance/${matrix}/`)}>{matrix}</a>{#if group}{' '}/ {group}{/if}

@@ -24,6 +24,7 @@
 
 	let { matrix }: { matrix: string } = $props();
 	const url = new UrlState(['at', 'a', 'b', 'v', 'cell']);
+	const project = $derived(page.data.projects.find((p) => p.id === page.data.matrices.find((m) => m.id === matrix)?.project));
 	let srcs = $state<Source[]>([]);
 	let unpublished = $state<ManifestSource[]>([]);
 	let err = $state('');
@@ -333,8 +334,9 @@
 	const isUrl = (s: string) => /^https?:\/\//.test(s);
 </script>
 
-<svelte:head><title>{matrix} conformance · {page.data.project.title}</title></svelte:head>
+<svelte:head><title>{matrix} conformance · {page.data.site.title}</title></svelte:head>
 
+{#if project}<p class="muted crumbs">{project.title}</p>{/if}
 <h1>Conformance: {matrix}</h1>
 <p class="secondary">
 	{page.data.matrices.find((m) => m.id === matrix)?.description ?? ''}

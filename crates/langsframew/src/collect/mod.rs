@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-pub const FORMAT: i64 = 3;
+pub const FORMAT: i64 = 4;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];
 pub const UNRELEASED: &str = "unreleased";
 const CI_EVENTS: [&str; 3] = ["push", "schedule", "workflow_dispatch"];
@@ -254,6 +254,12 @@ impl<'a> Collector<'a> {
         };
         let bad = |e: String| SourceError(format!("features file doesn't parse: {e}"));
         let doc = doc.map_err(bad)?;
+        let project = src.project.as_deref().expect("a conformance source's project");
+        match doc.get("project") {
+            Some(Value::String(p)) if p == project => {}
+            None => return Err(bad(format!("it names no `project`; it should be {project}"))),
+            Some(p) => return Err(SourceError(format!("features file is project {p}'s, not {project}'s"))),
+        }
         let mut features = if json { catalog::feature_map(&doc) } else { catalog::catalog_map(&doc) }.map_err(bad)?;
         // The suite is in the catalog's repository, at the same tip.
         let suite = match doc.get("suite") {
@@ -482,7 +488,7 @@ pub fn run(opts: &Options, runs: Option<Box<Runs>>) -> i32 {
 }
 
 fn run_inner(opts: &Options, runs: Option<Box<Runs>>) -> Result<i32, ConfigError> {
-    let Config { project, matrices, repos, sources, components } = load_config(&opts.sources)?;
+    let Config { site, projects, matrices, repos, sources, components } = load_config(&opts.sources)?;
     let io = |e: std::io::Error| ConfigError(format!("{}: {e}", opts.out.display()));
     reset_out(&opts.out).map_err(io)?;
     let mut col = Collector::new(&repos, opts.cache.clone(), opts.locals.clone(), opts.network);
@@ -504,7 +510,7 @@ fn run_inner(opts: &Options, runs: Option<Box<Runs>>) -> Result<i32, ConfigError
         });
         entries[i] = manifest_entry(&col.meta(src), index);
     }
-    write_manifest(&opts.out, &entries, &project, &matrices, &components).map_err(io)?;
+    write_manifest(&opts.out, &entries, &site, &projects, &matrices, &components).map_err(io)?;
     Ok(if opts.strict && bad { 1 } else { 0 })
 }
 

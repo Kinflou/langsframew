@@ -8,18 +8,26 @@ request, and bump `format` when the shape changes.
 ## Inputs: `sources.yaml`
 
 ```yaml
-project:
+site:
   title: Example Observatory                    # the site's name; default "Observatory"
   # The bench source the ratio page compares against, and what to call it
   # (default: the source's title). Optional.
   baseline: { source: runtime-bench, name: Rust }
 
+project:                                        # optional; see "Projects"
+  - id: example                                 # [a-z0-9-]+, unique
+    title: Example protocol                     # default: the id
+    description: A wire protocol.               # optional
+    repo: specification                         # a declared repo: the project's own
+    # Its catalog (see "Catalogs"), a path in `repo`, read at the default
+    # branch's tip, for every conformance source that names no `features` of
+    # its own. Optional.
+    catalog: features.json
+
 matrix:
   - id: wire                                    # [a-z0-9-]+, unique; conformance sources name it
     description: Wire features × runtimes.      # shown under the matrix's heading; optional
-    # The matrix's catalog (see "Catalogs"), read at the default branch's tip, for
-    # every source on it that names no `features` of its own. Optional.
-    catalog: { repo: specification, path: features.json }
+    project: example                            # a declared project: its features are the rows
 
 repo:
   - name: runtime                               # used in source ids and links
@@ -54,8 +62,9 @@ source:
     repo: runtime
     branch: main
     path: runtime/conformance/reports/rust.json
-    # conformance only: this source's catalog (the default branch's tip), over the matrix's
-    features: { repo: specification, path: features.json }
+    # conformance only, optional: this source's catalog instead of its project's,
+    # a path in the matrix's project's repo (the default branch's tip)
+    features: generators/rust/features.json
     # conformance only, optional: the sources its claims' `fuzzed_by` and
     # `benched_by` keys are in (a declared source of that kind); see "Evidence"
     evidence: { fuzz: runtime-fuzz, bench: runtime-bench }
@@ -67,19 +76,37 @@ component:                                      # optional; see "Components"
     title: Rust runtime                         # default: the id
     type: library                               # library | binary
     description: The runtime crate.             # optional
+    project: example                            # optional: a declared project it is part of
     match:                                      # source id → patterns over its keys
       runtime-bench: ['rpc/**', 'framing/**']
       wire-rust: [rust]                         # conformance: the subjects' names
 ```
 
 **TOML.** The sources file, ledgers and catalogs are YAML, or TOML when the
-file name ends `.toml`, with the same keys: `[project]` for `project:`,
+file name ends `.toml`, with the same keys: `[site]` for `site:`,
 `[[source]]` entries for the `source:` list. `--sources` defaults to
 `sources.yaml`, else `sources.toml`. YAML keys are strings, values untagged
 and finite; a key twice is an error, and `<<` merges apply.
 
 A source's **branch** is walked first-parent, oldest first; each commit that
 changed `path` is one **version**.
+
+### Projects
+
+A project is what the rest describes: a language, a protocol, a file format,
+an application. It has its own repository, and it may own a catalog: which
+features it has and how much evidence proves each. Its implementations,
+binaries and libraries are its components.
+
+Every matrix belongs to one project, and its rows are that project's
+features. A conformance source reads its matrix's project's catalog, or the
+catalog its `features` names, which must be in the same repository. Either
+way the catalog states the project it belongs to (see "Catalogs"), so a source
+pointed at another project's catalog is unpublished, not judged against the
+wrong features. A component may name the project it is part of.
+
+A site with no matrix needs no project. A `project` that's a table, not a
+list, is a bad sources file: the site's title and baseline are under `site`.
 
 
 ## Versions
@@ -170,14 +197,17 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 3,
+  "format": 4,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
-  "project": { "title": "Example Observatory",
-               "baseline": { "source": "runtime-bench", "name": "Rust" } },
-  "matrices": [ { "id": "wire", "description": "Wire features × runtimes." } ],
+  "site": { "title": "Example Observatory",
+            "baseline": { "source": "runtime-bench", "name": "Rust" } },
+  "projects": [ { "id": "example", "title": "Example protocol", "description": "A wire protocol.",
+                  "repo": "specification" } ],
+  "matrices": [ { "id": "wire", "description": "Wire features × runtimes.", "project": "example" } ],
   "components": [ { "id": "runtime", "title": "Rust runtime", "type": "library",
-                    "description": "The runtime crate.", "sources": ["runtime-bench", "wire-rust"],
+                    "description": "The runtime crate.", "project": "example",
+                    "sources": ["runtime-bench", "wire-rust"],
                     "members": "sources/component-runtime.5b0e….json" } ],
   "sources": [
     { "id": "runtime-bench", "kind": "bench", "title": "Rust runtime",
@@ -190,9 +220,9 @@ byte-identical output and the same names. Paths inside files are relative to
 }
 ```
 
-`project` and `matrices` are `project` and `matrix` as configured, with
-the defaults filled in (`baseline` is `null` when not set, as is a missing
-`description`). The site reads them at build time, and falls back to the
+`site`, `projects` and `matrices` are `site`, `project` and `matrix` as
+configured, with the defaults filled in (`baseline` is `null` when not set, as
+is a missing `description`; a project's `catalog` is left out). The site reads them at build time, and falls back to the
 defaults for a manifest that doesn't have them.
 
 A source that fails for any reason (unreachable, no versions, a report that
@@ -235,7 +265,8 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
 
 ### Components
 
-A component is a binary or a library, and which rows of the sources are its.
+A component is a binary or a library, the project it is part of if any, and
+which rows of the sources are its.
 It doesn't change any source's files: the site shows a page per component that
 collects its rows from every source.
 
@@ -501,13 +532,14 @@ Input, any of three shapes:
 
 #### Catalogs
 
-A catalog lists a language's features and how strong the evidence for each
-must be. It lives in the language's repository; the sources file points at it.
+A catalog lists a project's features and how strong the evidence for each
+must be. It lives in the project's repository; the sources file points at it.
 Two formats, by extension:
 
 - `.yaml` (or `.toml`), the general one:
 
   ```yaml
+  project: example                              # the declared project it belongs to
   suite: tests.json                             # optional: see below
 
   ladder:
@@ -527,7 +559,7 @@ Two formats, by extension:
   ```
 
 - `.json`: the same, with the features under `features` instead of
-  `feature`: `{ "suite"?, "ladder"?: [...], "features": [{ id, title,
+  `feature`: `{ "project", "suite"?, "ladder"?: [...], "features": [{ id, title,
   description, ladder?, requires?, tests? }] }` (as the specification's
   `features.json`). Without `ladder`, it's a plain features list.
 
@@ -547,7 +579,8 @@ or `[` is an exact id. These are errors:
 
 `index.features` carries each feature's `tests` as written.
 
-A catalog that doesn't parse, or breaks a rule above, unpublishes the source.
+A catalog that doesn't parse, breaks a rule above, or names no `project` or
+another project than its source's matrix's, unpublishes the source.
 
 #### Evidence
 

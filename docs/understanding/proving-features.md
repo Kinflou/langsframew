@@ -64,6 +64,8 @@ test/classes/inherit_methods.lox
 
 ```yaml
 # lox/features.yaml
+project: lox                    # the project declared in sources.yaml
+
 ladder:
   - id: behaviour
     levels: [builds, passes, { id: fuzzed, by: fuzz }]     # weakest first

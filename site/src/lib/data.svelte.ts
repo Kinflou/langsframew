@@ -1,4 +1,4 @@
-// Reads the dataset described in DATA.md (format 3) and nothing else.
+// Reads the dataset described in DATA.md (format 4) and nothing else.
 // Every file is fetched at most once and kept in memory.
 import { resolve } from '$app/paths';
 
@@ -27,16 +27,25 @@ export interface ManifestSource {
 	index?: string;
 	reason?: string;
 }
-/** `project` in the sources file (DATA.md). */
-export interface Project {
+/** `site` in the sources file (DATA.md). */
+export interface Site {
 	title: string;
 	/** The bench source the ratio page compares against. */
 	baseline: { source: string; name: string } | null;
+}
+/** A declared `project`: what owns a catalog, and what components are part of (DATA.md "Projects"). */
+export interface ProjectInfo {
+	id: string;
+	title: string;
+	description: string | null;
+	repo: string;
 }
 /** A declared `matrix`. */
 export interface MatrixInfo {
 	id: string;
 	description: string | null;
+	/** The project whose features are its rows. */
+	project: string;
 }
 /** A declared `component`: a binary or library (DATA.md "Components"). */
 export interface ComponentInfo {
@@ -44,16 +53,19 @@ export interface ComponentInfo {
 	title: string;
 	type: 'binary' | 'library';
 	description: string | null;
+	/** The project it is part of. */
+	project: string | null;
 	/** The sources with any row of it, in the sources file's order. */
 	sources: string[];
 	/** Its members file: per source, its keys. */
 	members: string;
 }
-export const ratioTitle = (p: Project) => (p.baseline ? `Benchmarks: ratio to ${p.baseline.name}` : 'Benchmarks: ratio');
+export const ratioTitle = (p: Site) => (p.baseline ? `Benchmarks: ratio to ${p.baseline.name}` : 'Benchmarks: ratio');
 export interface Manifest {
 	format: number;
 	generated: string;
-	project: Project;
+	site: Site;
+	projects: ProjectInfo[];
 	matrices: MatrixInfo[];
 	sources: ManifestSource[];
 	components: ComponentInfo[];
@@ -228,7 +240,7 @@ interface Chunk {
 	spread?: ((number | null)[] | null)[];
 }
 
-export const FORMAT = 3;
+export const FORMAT = 4;
 
 const files = new Map<string, Promise<unknown>>();
 

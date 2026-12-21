@@ -4,6 +4,7 @@
 
 # Understanding it
 
+- [Declaring a project](understanding/declaring-projects.md)
 - [Feature proving](understanding/proving-features.md)
 - [Ledgers](understanding/ledgers.md)
 - [Collector](understanding/collector.md)

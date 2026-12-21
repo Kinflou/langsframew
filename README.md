@@ -15,8 +15,9 @@ repository's own CI, and blocking a pull request stays that CI's decision.
 ## How it fits together
 
 - **A config repository** holds a [`sources.yaml`](sources.yaml) (format:
-  [`docs/reference/DATA.md`](docs/reference/DATA.md)): the project's title, its repositories, every report
-  to read, and the conformance matrices with their catalogs.
+  [`docs/reference/DATA.md`](docs/reference/DATA.md)): the site's title, the
+  projects it describes with their catalogs, its repositories, every report
+  to read, and the conformance matrices.
 - **Producers** are the language's repositories' CI. Each commits a JSON report
   to its own `reports` branch; every commit that changes a report is one
   version. Conformance results are claims reports: what each implementation

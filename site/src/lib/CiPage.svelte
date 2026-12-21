@@ -133,7 +133,7 @@
 	}
 </script>
 
-<svelte:head><title>CI{src ? `: ${src.index.title}` : ''} · {page.data.project.title}</title></svelte:head>
+<svelte:head><title>CI{src ? `: ${src.index.title}` : ''} · {page.data.site.title}</title></svelte:head>
 
 <h1>CI{src ? `: ${src.index.title}` : ''}</h1>
 {#if src}

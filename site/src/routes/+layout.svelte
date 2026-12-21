@@ -35,7 +35,7 @@
 			items = sources.map((s) => ({ href: `/${kind}/${s.id}/`, label: s.title, note: s.status === 'ok' ? undefined : s.status }));
 		}
 		if (kind === 'bench' && sources.filter((s) => s.status === 'ok').length >= 2)
-			items.push({ href: '/ratio/', label: ratioTitle(m.project) });
+			items.push({ href: '/ratio/', label: ratioTitle(m.site) });
 		return { label: kindLabel(kind), href: `/${kind}/`, items };
 	}
 
@@ -107,7 +107,7 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && (open = null)} onclick={outside} />
 
 <header>
-	<a class="brand" href={under('/')}>{page.data.project.title}</a>
+	<a class="brand" href={under('/')}>{page.data.site.title}</a>
 	<nav>
 		{#each nav as e (e.label)}
 			{@const menu = e.sections.some((s) => s.items.length)}

@@ -16,7 +16,7 @@
 	});
 </script>
 
-<svelte:head><title>Components · {page.data.project.title}</title></svelte:head>
+<svelte:head><title>Components · {page.data.site.title}</title></svelte:head>
 
 <h1>Components</h1>
 <p class="secondary">Each binary and library, with the features, tests, benchmarks, fuzz targets and measurements that are its own.</p>

@@ -3,7 +3,7 @@
 # langsframew observing itself: its own CI runs. CI builds the site from this
 # with the build-site action, as a consumer would.
 
-project:
+site:
   title: langsframew
 
 repo:

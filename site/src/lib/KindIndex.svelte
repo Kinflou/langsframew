@@ -17,7 +17,7 @@
 	let ratio = $derived(kind === 'bench' && (sources ?? []).filter((s) => s.status === 'ok').length >= 2);
 </script>
 
-<svelte:head><title>{kindLabel(kind)} · {page.data.project.title}</title></svelte:head>
+<svelte:head><title>{kindLabel(kind)} · {page.data.site.title}</title></svelte:head>
 
 <h1>{kindLabel(kind)}</h1>
 {#if err}<p class="error">{err}</p>{/if}

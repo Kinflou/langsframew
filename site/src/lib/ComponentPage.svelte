@@ -37,6 +37,7 @@
 	let { id }: { id: string } = $props();
 	let info = $state<ComponentInfo | null>(null);
 	let members = $state<Record<string, string[]>>({});
+	const project = $derived(page.data.projects.find((p) => p.id === info?.project));
 	let srcs = $state<Source[]>([]);
 	let shards = $state<Record<string, ConfShard>>({});
 	let problems = $state<string[]>([]);
@@ -191,9 +192,11 @@
 	const metricOf = (s: Source, i: number | undefined): Metric | undefined => (i === undefined ? undefined : s.index.metrics[i]);
 </script>
 
-<svelte:head><title>{info?.title ?? id} · {page.data.project.title}</title></svelte:head>
+<svelte:head><title>{info?.title ?? id} · {page.data.site.title}</title></svelte:head>
 
-<p class="muted crumbs"><a href={under('/component/')}>Components</a> / {info?.type ?? ''}</p>
+<p class="muted crumbs">
+	<a href={under('/component/')}>Components</a> / {info?.type ?? ''}{#if project}{' · '}part of {project.title}{/if}
+</p>
 <h1>{info?.title ?? id}</h1>
 {#if info?.description}<p class="secondary">{info.description}</p>{/if}
 {#if err}<p class="error">{err}</p>{/if}
