@@ -1,26 +1,94 @@
 <script lang="ts">
 	import '../app.css';
 	import { page } from '$app/state';
+	import { afterNavigate } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { KINDS, loadManifest, type ManifestSource, under } from '#lib/data.svelte.ts';
+	import { KINDS, type Kind, loadManifest, type Manifest, ratioTitle, under } from '#lib/data.svelte.ts';
 
 	let { children } = $props();
-	let sources = $state<ManifestSource[]>([]);
+	let manifest = $state<Manifest | null>(null);
 	onMount(() => {
-		loadManifest().then((m) => (sources = m.sources), () => {});
+		loadManifest().then((m) => (manifest = m), () => {});
 	});
 
-	// One link per kind the manifest has a source of.
-	let nav = $derived([
-		{ href: '/', label: 'Overview' },
-		...KINDS.filter((k) => sources.some((s) => s.kind === k.kind)).map((k) => ({ href: `/${k.kind}/`, label: k.label }))
-	]);
-	function active(href: string) {
-		if (href === '/') return path === '/';
-		return path.startsWith(href) || (href === '/bench/' && path.startsWith('/ratio/'));
+	type Item = { href: string; label: string; note?: string };
+	type Section = { label?: string; href?: string; items: Item[] };
+	/** A header entry: a link, a menu, or both. `prefixes` are the routes it is active on. */
+	type Entry = { label: string; href?: string; prefixes: string[]; sections: Section[] };
+
+	// Kinds that read together share a menu; a group with one kind present is that kind.
+	const GROUPS: { label: string; kinds: Kind[] }[] = [
+		{ label: 'Performance', kinds: ['bench', 'size', 'compile'] },
+		{ label: 'Testing', kinds: ['conformance', 'fuzz', 'coverage'] },
+		{ label: 'CI', kinds: ['ci'] }
+	];
+	const kindLabel = (k: Kind) => KINDS.find((x) => x.kind === k)!.label;
+
+	// A kind's menu section: its index, then each source (conformance: each matrix).
+	function section(m: Manifest, kind: Kind): Section {
+		const sources = m.sources.filter((s) => s.kind === kind);
+		let items: Item[];
+		if (kind === 'conformance') {
+			const matrices = [...new Set(sources.map((s) => s.matrix).filter((x) => x !== null))];
+			items = matrices.map((x) => ({ href: `/conformance/${x}/`, label: x }));
+		} else {
+			items = sources.map((s) => ({ href: `/${kind}/${s.id}/`, label: s.title, note: s.status === 'ok' ? undefined : s.status }));
+		}
+		if (kind === 'bench' && sources.filter((s) => s.status === 'ok').length >= 2)
+			items.push({ href: '/ratio/', label: ratioTitle(m.project) });
+		return { label: kindLabel(kind), href: `/${kind}/`, items };
 	}
+
+	let nav = $derived.by(() => {
+		const entries: Entry[] = [{ label: 'Overview', href: '/', prefixes: [], sections: [] }];
+		const m = manifest;
+		if (!m) return entries;
+		if (m.components.length)
+			entries.push({
+				label: 'Components',
+				href: '/component/',
+				prefixes: ['/component/'],
+				sections: [{ items: m.components.map((c) => ({ href: `/component/${c.id}/`, label: c.title, note: c.type })) }]
+			});
+		for (const g of GROUPS) {
+			const kinds = g.kinds.filter((k) => m.sources.some((s) => s.kind === k));
+			const prefixes = kinds.flatMap((k) => (k === 'bench' ? ['/bench/', '/ratio/'] : [`/${k}/`]));
+			if (kinds.length === 1) {
+				const { label, href, items } = section(m, kinds[0]);
+				entries.push({ label: label!, href, prefixes, sections: [{ items }] });
+			} else if (kinds.length) {
+				entries.push({ label: g.label, prefixes, sections: kinds.map((k) => section(m, k)) });
+			}
+		}
+		return entries;
+	});
+
 	// The route, without the base path: `/bench/[source]` → `/bench/[source]/`.
 	let path = $derived(!page.route.id || page.route.id === '/' ? '/' : `${page.route.id}/`);
+	const active = (e: Entry) => (e.href === '/' ? path === '/' : e.prefixes.some((p) => path.startsWith(p)));
+
+	// The open menu: hover opens it where there is hover, the caret toggles it, Escape,
+	// a click outside, leaving it by keyboard, or navigating closes it.
+	let open = $state<string | null>(null);
+	// Opened by hover: the click that usually follows keeps it open rather than closing it.
+	let hovered = false;
+	afterNavigate(() => (open = null));
+	function hover(e: PointerEvent, label: string | null) {
+		if (e.pointerType !== 'mouse') return;
+		open = label;
+		hovered = label !== null;
+	}
+	function toggle(label: string) {
+		open = open === label && !hovered ? null : label;
+		hovered = false;
+	}
+	function leave(e: FocusEvent, label: string) {
+		const to = e.relatedTarget as Node | null;
+		if (open === label && !(e.currentTarget as Node).contains(to)) open = null;
+	}
+	function outside(e: MouseEvent) {
+		if (open && !(e.target as Element).closest?.('.entry')) open = null;
+	}
 
 	// Dark unless the viewer chose light (app.html applies it before paint).
 	let light = $state(false);
@@ -36,11 +104,49 @@
 	}
 </script>
 
+<svelte:window onkeydown={(e) => e.key === 'Escape' && (open = null)} onclick={outside} />
+
 <header>
 	<a class="brand" href={under('/')}>{page.data.project.title}</a>
 	<nav>
-		{#each nav as n (n.href)}
-			<a href={under(n.href)} class:active={active(n.href)}>{n.label}</a>
+		{#each nav as e (e.label)}
+			{@const menu = e.sections.some((s) => s.items.length)}
+			<div
+				class="entry"
+				role="none"
+				class:active={active(e)}
+				class:open={open === e.label}
+				onpointerenter={(ev) => menu && hover(ev, e.label)}
+				onpointerleave={(ev) => menu && hover(ev, null)}
+				onfocusout={(ev) => leave(ev, e.label)}
+			>
+				{#if e.href}<a href={under(e.href)}>{e.label}</a>{/if}
+				{#if menu}
+					<button
+						class="toggle"
+						class:labelled={!e.href}
+						aria-expanded={open === e.label}
+						aria-label={e.href ? `${e.label} menu` : undefined}
+						onclick={() => toggle(e.label)}
+					>
+						{#if !e.href}{e.label}{/if}<span class="caret" aria-hidden="true">▾</span>
+					</button>
+					{#if open === e.label}
+						<div class="menu">
+							{#each e.sections as s, i (i)}
+								<div class="section">
+									{#if s.label}<a class="heading" href={under(s.href!)}>{s.label}</a>{/if}
+									{#each s.items as it (it.href)}
+										<a href={under(it.href)} class:current={page.url.pathname === under(it.href)}>
+											{it.label}{#if it.note}<span class="note">{it.note}</span>{/if}
+										</a>
+									{/each}
+								</div>
+							{/each}
+						</div>
+					{/if}
+				{/if}
+			</div>
 		{/each}
 	</nav>
 	<button class="theme" onclick={toggleTheme} aria-label={light ? 'Switch to dark theme' : 'Switch to light theme'}>
@@ -71,15 +177,113 @@
 		flex-wrap: wrap;
 		gap: 4px 14px;
 	}
-	nav a {
+	.entry {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		border-bottom: 2px solid transparent;
+	}
+	.entry.active {
+		border-bottom-color: var(--series-1);
+	}
+	.entry > a,
+	.toggle {
 		color: var(--text-secondary);
 		text-decoration: none;
 		padding: 2px 0;
-		border-bottom: 2px solid transparent;
 	}
-	nav a.active {
+	.entry.active > a,
+	.entry.active .toggle.labelled,
+	.entry.open > a,
+	.entry.open .toggle {
 		color: var(--text-primary);
-		border-bottom-color: var(--series-1);
+	}
+	.toggle {
+		font: inherit;
+		background: none;
+		border: none;
+		cursor: pointer;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+	.caret {
+		font-size: 0.75em;
+		color: var(--text-muted);
+		transition: transform 0.15s;
+	}
+	.entry.open .caret {
+		transform: rotate(180deg);
+	}
+	/* Below the entry, with no gap, so the pointer can cross into it. */
+	.menu {
+		position: absolute;
+		top: 100%;
+		left: -12px;
+		z-index: 10;
+		display: flex;
+		gap: 4px 24px;
+		min-width: 200px;
+		max-width: calc(100vw - 32px);
+		max-height: 70vh;
+		overflow: auto;
+		margin-top: 2px;
+		padding: 8px;
+		background: var(--surface-1);
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+	}
+	.section {
+		display: flex;
+		flex-direction: column;
+		min-width: 160px;
+	}
+	.menu a {
+		display: flex;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 4px 8px;
+		border-radius: 4px;
+		color: var(--text-secondary);
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	.menu a:hover,
+	.menu a:focus-visible {
+		background: var(--surface-2);
+		color: var(--text-primary);
+	}
+	.menu a.current {
+		color: var(--text-primary);
+		box-shadow: inset 2px 0 var(--series-1);
+	}
+	.menu a.heading {
+		font-size: 0.8em;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: var(--text-muted);
+	}
+	.note {
+		font-size: 0.85em;
+		color: var(--text-muted);
+	}
+	/* Narrow: the menu spans the header's width, its sections stacked. */
+	@media (max-width: 640px) {
+		header {
+			position: relative;
+		}
+		.entry {
+			position: static;
+		}
+		.menu {
+			flex-direction: column;
+			left: 16px;
+			right: 16px;
+			max-width: none;
+		}
 	}
 	.theme {
 		margin-left: auto;

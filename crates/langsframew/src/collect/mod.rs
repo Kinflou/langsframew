@@ -432,7 +432,7 @@ pub fn run(opts: &Options, runs: Option<Box<Runs>>) -> i32 {
 }
 
 fn run_inner(opts: &Options, runs: Option<Box<Runs>>) -> Result<i32, ConfigError> {
-    let Config { project, matrices, repos, sources } = load_config(&opts.sources)?;
+    let Config { project, matrices, repos, sources, components } = load_config(&opts.sources)?;
     let io = |e: std::io::Error| ConfigError(format!("{}: {e}", opts.out.display()));
     reset_out(&opts.out).map_err(io)?;
     let mut col = Collector::new(&repos, opts.cache.clone(), opts.locals.clone(), opts.network);
@@ -450,7 +450,7 @@ fn run_inner(opts: &Options, runs: Option<Box<Runs>>) -> Result<i32, ConfigError
         });
         entries.push(manifest_entry(&col.meta(src), index));
     }
-    write_manifest(&opts.out, &entries, &project, &matrices).map_err(io)?;
+    write_manifest(&opts.out, &entries, &project, &matrices, &components).map_err(io)?;
     Ok(if opts.strict && bad { 1 } else { 0 })
 }
 

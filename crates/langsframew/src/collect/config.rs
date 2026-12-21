@@ -37,11 +37,23 @@ pub struct Source {
     pub features: Option<FileRef>,
 }
 
+/// A binary or library, and what of the sources' rows is its.
+pub struct Component {
+    pub id: String,
+    pub title: Value,
+    /// `binary` or `library`.
+    pub typ: String,
+    pub description: Value,
+    /// Source id → patterns over its keys (a conformance source's: its subjects' names).
+    pub patterns: IndexMap<String, Vec<glob::Pattern>>,
+}
+
 pub struct Config {
     pub project: Value,
     pub matrices: Value,
     pub repos: IndexMap<String, RepoCfg>,
     pub sources: Vec<Source>,
+    pub components: Vec<Component>,
 }
 
 /// A TOML value as the JSON value `tomllib` and `json.dumps` made of it.
@@ -252,7 +264,58 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
         sources.push(Source { id, kind, title: s["title"].clone(), repo, branch, path, matrix, ledger, features });
     }
     let project = project_config(doc.get("project"), &sources)?;
-    Ok(Config { project, matrices: matrices.into(), repos, sources })
+    let components = tables(&doc, "component")?.into_iter().try_fold(Vec::new(), |mut out: Vec<Component>, c| {
+        let c = component_config(c, &sources)?;
+        if out.iter().any(|x| x.id == c.id) {
+            return Err(ConfigError(format!("duplicate component {}", c.id)));
+        }
+        out.push(c);
+        Ok(out)
+    })?;
+    Ok(Config { project, matrices: matrices.into(), repos, sources, components })
+}
+
+/// A `component` entry (DATA.md "Components").
+fn component_config(c: &Map<String, Value>, sources: &[Source]) -> Result<Component, ConfigError> {
+    let id = match c.get("id") {
+        Some(Value::String(s)) if ID_RE.is_match(s) => s.clone(),
+        other => return Err(ConfigError(format!("component id {other:?} must match [a-z0-9-]+"))),
+    };
+    let bad = |what: &str| ConfigError(format!("component {id}: {what}"));
+    let title = match c.get("title") {
+        None => Value::from(id.as_str()),
+        Some(Value::String(t)) if !t.is_empty() => Value::from(t.as_str()),
+        Some(_) => return Err(bad("`title` is a non-empty string")),
+    };
+    let typ = match c.get("type").and_then(Value::as_str) {
+        Some(t @ ("binary" | "library")) => t.to_string(),
+        _ => return Err(bad("`type` is binary or library")),
+    };
+    let description = c.get("description").cloned().unwrap_or(Value::Null);
+    if !(description.is_null() || description.is_string()) {
+        return Err(bad("`description` is a string"));
+    }
+    let Some(Value::Object(m)) = c.get("match") else {
+        return Err(bad("`match` is a table of source ids to lists of patterns"));
+    };
+    let mut patterns = IndexMap::new();
+    for (sid, pats) in m {
+        if !sources.iter().any(|s| s.id == *sid) {
+            return Err(bad(&format!("`match` names no source {sid}")));
+        }
+        let pats = pats
+            .as_array()
+            .filter(|a| !a.is_empty())
+            .ok_or_else(|| bad(&format!("`match.{sid}` is a non-empty list of patterns")))?
+            .iter()
+            .map(|p| {
+                let p = p.as_str().ok_or_else(|| bad(&format!("`match.{sid}` is a list of strings")))?;
+                glob::Pattern::new(p).map_err(|e| bad(&format!("`match.{sid}`: bad pattern {p:?}: {e}")))
+            })
+            .collect::<Result<_, _>>()?;
+        patterns.insert(sid.clone(), pats);
+    }
+    Ok(Component { id, title, typ, description, patterns })
 }
 
 /// `project`: the site's title, and the bench source the ratio page compares against.

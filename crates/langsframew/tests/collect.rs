@@ -293,6 +293,11 @@ title = "Gone"
 repo = "r"
 branch = "reports"
 path = "nope.json"
+
+[[component]]
+id = "core"
+type = "library"
+match = {{ bench = ["a/*/16", "a/b", "solo"], claims = ["clox"], wire = ["rust"], gone = ["**"] }}
 {extra}
 "#,
                 url.display()
@@ -523,6 +528,44 @@ fn manifest() {
         m["matrices"],
         json!([{"id": "wire", "description": "Wire features × runtimes."}, {"id": "lang", "description": null}])
     );
+}
+
+#[test]
+fn components() {
+    let f = fixture();
+    let out = out();
+    let m = read(&out.join("manifest.json"));
+    let c = &m["components"][0];
+    assert_eq!(
+        (&c["id"], &c["title"], &c["type"], &c["description"], &c["sources"]),
+        (&json!("core"), &json!("core"), &json!("library"), &Value::Null, &json!(["bench", "claims", "wire"]))
+    );
+    assert!(
+        regex::Regex::new(r"^sources/component-core\.[0-9a-f]{12}\.json$")
+            .unwrap()
+            .is_match(c["members"].as_str().unwrap())
+    );
+    // `*` stays within a segment, and a conformance pattern matches the subject's name, axes aside
+    assert_eq!(
+        read(&out.join(c["members"].as_str().unwrap())),
+        json!({"sources": {
+            "bench": ["a/b/16", "solo"],
+            "claims": ["clox[target=x86]/classes", "clox[target=x86]/closures", "clox[target=x86]/strings"],
+            "wire": ["rust/envelope", "rust/handshake"],
+        }})
+    );
+    let p = f.sources("", "c.toml");
+    let o = f.cli(&[
+        "--sources",
+        p.to_str().unwrap(),
+        "--out",
+        f.root.join("o-c").to_str().unwrap(),
+        "--local",
+        &f.local(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains(r#"component core: bench: "a/b" matches nothing"#), "{err}");
+    assert!(!err.contains("component core: gone"), "{err}"); // unpublished: no keys to match
 }
 
 #[test]
@@ -990,5 +1033,27 @@ fn bad_project_and_matrix() {
         format!("[project]\nbaseline = {{ source = \"w\" }}\n[[matrix]]\nid = \"wire\"\n{repo}{wire}"), // not bench
     ] {
         assert!(config(&doc).is_err(), "{doc}");
+    }
+}
+
+#[test]
+fn bad_component() {
+    let repo = format!("[[repo]]\nname = \"r\"\nurl = \"u\"\ndefault_branch = \"main\"\ntag = '{TAG}'\n");
+    let src = format!(
+        "{repo}[[source]]\nid = \"s\"\nkind = \"bench\"\ntitle = \"t\"\nrepo = \"r\"\nbranch = \"b\"\npath = \"p\"\n"
+    );
+    let ok = "[[component]]\nid = \"c\"\ntype = \"binary\"\nmatch = { s = [\"**\"] }\n";
+    assert!(config(&format!("{src}{ok}")).is_ok());
+    for c in [
+        ok.replace("id = \"c\"", "id = \"C\""),
+        ok.replace("binary", "app"),
+        ok.replace("type = \"binary\"\n", ""),
+        ok.replace("{ s = [\"**\"] }", "{ x = [\"**\"] }"), // no such source
+        ok.replace("[\"**\"]", "[]"),
+        ok.replace("[\"**\"]", "[\"a**\"]"), // `**` is a whole segment
+        ok.replace("match = { s = [\"**\"] }\n", ""),
+        format!("{ok}{ok}"), // duplicate
+    ] {
+        assert!(config(&format!("{src}{c}")).is_err(), "{c}");
     }
 }
