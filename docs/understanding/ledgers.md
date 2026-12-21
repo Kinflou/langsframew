@@ -17,7 +17,7 @@ which of the changes that look bad were intended.
 | Source kind | What a change that looks bad is | What the ledger records | What the site shows |
 |---|---|---|---|
 | `bench` | an instruction count that rose more than 1% (a [step](../reference/glossary.md#step)) | `accepted` slowdowns, and `removed` (or renamed) benchmarks | the step as **accepted**, with its reason, instead of **unexplained** |
-| `conformance` | a [proven](../reference/glossary.md#proven) claim that stopped being proven | `acknowledged` drops | the claim's plain state, with the reason, instead of **regressed** |
+| `conformance` | a [proven](../reference/glossary.md#proven) claim that stopped being proven, or lost tests from `proven_by` | `acknowledged` drops and trims | the claim's plain state, with the reason, instead of **regressed**; no **weakened** flag |
 
 Other kinds have no ledger.
 
@@ -109,6 +109,10 @@ the drop shows as its state (`unproven`, `unsupported`, …), not
 `regressed`. If the claim is proven again later and then drops again, that
 second drop is a regression again: an entry covers one drop, not the claim
 forever.
+
+An entry also clears a **weakened** flag at its version: a proven claim
+whose `proven_by` lost tests, because they were renamed or trimmed on
+purpose.
 
 Acknowledge in the pull request that drops the claim, so the entry applies
 from the version that measured it. See

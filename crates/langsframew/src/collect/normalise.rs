@@ -3,7 +3,7 @@
 use super::{Key, Norm, Row, Version};
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub const STATES: [&str; 4] = ["supported", "partial", "ignored", "unsupported"];
 pub const VERDICTS: [&str; 6] = ["proven", "unproven", "regressed", "partial", "ignored", "unsupported"];
@@ -292,8 +292,10 @@ pub fn check_levels(versions: &mut [Version], features: &Map<String, Value>, fuz
 /// A `verdict` row beside every `state` row (DATA.md "Verdicts"). `versions`
 /// are in order, since a verdict depends on the ones before it. An
 /// acknowledged entry in `ledger` forgets that its claim was proven. A
-/// `supported` claim with `failing` tests is `unproven`, with a
-/// `contradicted` row and the shard's `flags` naming them.
+/// `supported` claim with `failing` tests is `unproven` and flagged
+/// `contradicted`; a `proven` one whose `proven_by` lost ids since the
+/// version before is flagged `weakened`, unless acknowledged there. Each flag
+/// is a row, and the shard's `flags` names its ids.
 pub fn add_verdicts(versions: &mut [Version], features: &Map<String, Value>, ledger: Option<&[Map<String, Value>]>) {
     let mut acks: HashSet<(String, usize)> = HashSet::new();
     for e in ledger.unwrap_or(&[]) {
@@ -304,6 +306,8 @@ pub fn add_verdicts(versions: &mut [Version], features: &Map<String, Value>, led
         }
     }
     let mut proven: HashSet<String> = HashSet::new();
+    // Each claim's `proven_by` at the last version that had it.
+    let mut before: HashMap<String, Vec<Value>> = HashMap::new();
     let none = Value::Null;
     for (vi, v) in versions.iter_mut().enumerate() {
         let (rows, shard) = (&mut v.norm.rows, &mut v.norm.shard);
@@ -325,14 +329,24 @@ pub fn add_verdicts(versions: &mut [Version], features: &Map<String, Value>, led
                 (Some("supported"), None) => Some("proven".into()),
                 (s, _) => s.map(str::to_string),
             };
-            let contradicted = state.as_deref() == Some("supported")
-                && claim.as_ref().is_some_and(|c| c["failing"].as_array().is_some_and(|a| !a.is_empty()));
-            if contradicted {
-                verdict = Some("unproven".into());
-                rows.insert(key(&k, "contradicted"), Row { value: json!(true), unit: None, typ: "state" });
-            }
             if let Some(c) = claim {
-                c["flags"] = if contradicted { json!({"contradicted": c["failing"]}) } else { Value::Null };
+                let ids = |f: &str| c[f].as_array().cloned().unwrap_or_default();
+                let mut flags = Map::new();
+                if state.as_deref() == Some("supported") && !ids("failing").is_empty() {
+                    verdict = Some("unproven".into());
+                    flags.insert("contradicted".into(), json!(ids("failing")));
+                }
+                let now = ids("proven_by");
+                let kept: HashSet<&str> = now.iter().filter_map(Value::as_str).collect();
+                let was = before.insert(k.clone(), now.clone()).unwrap_or_default();
+                let lost: Vec<&Value> = was.iter().filter(|x| !x.as_str().is_some_and(|x| kept.contains(x))).collect();
+                if verdict.as_deref() == Some("proven") && !lost.is_empty() && !acks.contains(&(k.clone(), vi)) {
+                    flags.insert("weakened".into(), json!(lost));
+                }
+                for flag in flags.keys() {
+                    rows.insert(key(&k, flag), Row { value: json!(true), unit: None, typ: "state" });
+                }
+                c["flags"] = if flags.is_empty() { Value::Null } else { Value::Object(flags) };
             }
             if verdict.as_deref() == Some("proven") {
                 proven.insert(k.clone());
@@ -673,6 +687,46 @@ mod tests {
         assert_eq!(
             (flags("ok"), flags("bad"), flags("part")),
             (Value::Null, json!({"contradicted": ["b"]}), Value::Null)
+        );
+    }
+
+    #[test]
+    fn weakened_when_proven_by_shrinks() {
+        let run = |claims: &[Value], ledger: Option<Vec<Map<String, Value>>>| {
+            let mut vs: Vec<Version> = claims
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let rep = json!({"subjects": [{"name": "s", "claims": {"f": c}}]});
+                    Version::new(i.to_string(), i.to_string(), "d".into(), "c".into(), conformance(&rep).unwrap())
+                })
+                .collect();
+            add_verdicts(&mut vs, &Map::new(), ledger.as_deref());
+            vs.iter()
+                .map(|v| {
+                    (
+                        v.norm.rows.contains_key(&key("s/f", "weakened")),
+                        v.norm.shard["subjects"]["s"]["f"]["flags"].clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let sup = |ids: &[&str], failing: &[&str]| json!({"state": "supported", "proven_by": ids, "failing": failing});
+        let shrinks = [sup(&["a", "b"], &[]), sup(&["a"], &[]), sup(&["a"], &[]), sup(&["a", "c"], &[])];
+        let weak = |ids: &[&str]| (true, json!({"weakened": ids}));
+        let clear = (false, Value::Null);
+        assert_eq!(run(&shrinks, None), [clear.clone(), weak(&["b"]), clear.clone(), clear.clone()]);
+        let ack = json!({"subject": "s", "feature": "f", "version": 1}).as_object().unwrap().clone();
+        assert_eq!(run(&shrinks, Some(vec![ack])), [clear.clone(), clear.clone(), clear.clone(), clear.clone()]);
+        // A failing test deleted: contradicted, then proven with less behind it.
+        assert_eq!(
+            run(&[sup(&["a", "c"], &["c"]), sup(&["a"], &[])], None),
+            [(false, json!({"contradicted": ["c"]})), weak(&["c"])]
+        );
+        // Only a proven claim is flagged.
+        assert_eq!(
+            run(&[sup(&["a", "b"], &[]), json!({"state": "partial", "proven_by": ["a"]})], None),
+            [clear.clone(), clear]
         );
     }
 }

@@ -389,7 +389,7 @@ commit on the default branch whose subject starts `Merge pull request #<pr> `
 or ends `(#<pr>)`. A ledger file that is missing or doesn't parse gives `[]`
 and a warning; the source is still published.
 
-A conformance source's ledger acknowledges regressions instead:
+A conformance source's ledger acknowledges regressions, and weakened claims, instead:
 `acknowledged` entries (`subject`, the column as in "conformance";
 `feature`; one of `pr` or `commit`; `reason`?), written as
 `{ "kind": "acknowledged", "subject", "feature", "pr", "commit", "reason", "version" }`
@@ -479,8 +479,8 @@ Input, any of three shapes:
     (see "Evidence"), or `null`. Only when the claim has a `level` field. A
     level that isn't on the feature's ladder is `null`.
   - `metric` = `"verdict"`: computed by the collector, see "Verdicts".
-  - `metric` = `"contradicted"`: `true` when the claim is flagged (see
-    "Verdicts"). Only at the versions where it is.
+  - `metric` = `"contradicted"`, `"weakened"`: `true` when the claim is
+    flagged (see "Verdicts"). Only at the versions where it is.
 
 - `index.features`: the source's catalog: `features` in the sources file, else
   its matrix's `catalog`, else the newest version's own `features` list (a
@@ -493,7 +493,8 @@ Input, any of three shapes:
   `reported_level` is as reported. `lowered` is `null`, or why `level` is
   below `reported_level` (see "Evidence"). `flags` is `null`, or
   `{ "<flag>": [ids] }` for each flag the claim carries: for `contradicted`,
-  its `failing` ids (see "Verdicts"). A shard also carries
+  its `failing` ids; for `weakened`, the ids that left `proven_by` (see
+  "Verdicts"). A shard also carries
   `"evidence": { "fuzz": "<version id>" | null }`: the evidence source's
   version the checks read. `since` is not carried.
 
@@ -595,6 +596,12 @@ A `supported` claim with `failing` tests is flagged **`contradicted`**: the
 claim says one thing, its evidence another, so it isn't `proven` at any
 level. `partial` with `failing` isn't flagged, since that's how `partial`
 explains itself.
+
+A `proven` claim whose `proven_by` lost ids since the last version that had
+the claim is flagged **`weakened`**: a deleted failing test leaves it proven
+with less behind it. The verdict stays; the flag says to look. An
+`acknowledged` entry at that version clears it (a rename, a deliberate trim),
+as it clears a regression.
 
 `level` here is the checked level (see "Evidence"): a claim reported at
 `fuzzed` whose fuzz target found a crash is `unproven` when the feature
