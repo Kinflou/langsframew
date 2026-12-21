@@ -1,4 +1,4 @@
-//! `sources.yaml` or `sources.toml` (DATA.md "Inputs").
+//! `sources.yaml` (DATA.md "Inputs").
 
 use super::{ConfigError, KINDS};
 use indexmap::IndexMap;
@@ -78,27 +78,6 @@ pub struct Config {
     pub components: Vec<Component>,
 }
 
-/// A TOML value as the JSON value `tomllib` and `json.dumps` made of it.
-fn toml_to_json(v: &toml::Value) -> Result<Value, String> {
-    Ok(match v {
-        toml::Value::String(s) => Value::String(s.clone()),
-        toml::Value::Integer(i) => Value::from(*i),
-        toml::Value::Float(f) => json!(f),
-        toml::Value::Boolean(b) => Value::Bool(*b),
-        toml::Value::Datetime(d) => return Err(format!("a date ({d}) where JSON can't hold one")),
-        toml::Value::Array(a) => Value::Array(a.iter().map(toml_to_json).collect::<Result<_, _>>()?),
-        toml::Value::Table(t) => Value::Object(
-            t.iter().map(|(k, v)| Ok((k.clone(), toml_to_json(v)?))).collect::<Result<Map<_, _>, String>>()?,
-        ),
-    })
-}
-
-/// A TOML document, as JSON.
-fn parse_toml(text: &str) -> Result<Value, String> {
-    let t: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string().trim().to_string())?;
-    toml_to_json(&toml::Value::Table(t))
-}
-
 /// A YAML value as JSON: string keys, no tags, finite numbers.
 fn yaml_to_json(v: &serde_norway::Value) -> Result<Value, String> {
     use serde_norway::Value as Y;
@@ -140,9 +119,12 @@ fn parse_yaml(text: &str) -> Result<Value, String> {
     }
 }
 
-/// A config file, as JSON: TOML when `path` ends `.toml`, else YAML.
+/// A config file, YAML or JSON, as JSON.
 pub fn parse_config(path: &str, text: &str) -> Result<Value, String> {
-    if path.ends_with(".toml") { parse_toml(text) } else { parse_yaml(text) }
+    if path.ends_with(".toml") {
+        return Err("TOML isn't read: write it as YAML, with the same keys".into());
+    }
+    parse_yaml(text)
 }
 
 fn tables<'a>(doc: &'a Value, key: &str) -> Result<Vec<&'a Map<String, Value>>, ConfigError> {

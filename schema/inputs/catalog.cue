@@ -2,7 +2,7 @@ package inputs
 
 import "list"
 
-// A catalog, `.yaml` or `.toml` (DATA.md "Catalogs").
+// A catalog, `.yaml` (DATA.md "Catalogs").
 #Catalog: {
 	_catalog
 	ladder: [...#Ladder]

@@ -53,84 +53,64 @@ fn claims(c: &str, subj: Value) -> String {
     .to_string()
 }
 
-/// A TOML document as YAML.
-fn to_yaml(toml: &str) -> String {
-    serde_norway::to_string(&toml.parse::<toml::Table>().unwrap()).unwrap()
-}
+const CATALOG: &str = "
+project: lox
+ladder:
+  - id: behaviour
+    levels: [builds, passes, {id: fuzzed, by: fuzz}]
+feature:
+  - id: closures
+    title: Closures
+    ladder: behaviour
+    requires: passes
+  - id: classes
+    ladder: behaviour
+    requires: passes
+  - id: strings
+    ladder: behaviour
+  - id: maps
+    ladder: behaviour
+    requires: fuzzed
+";
 
-const CATALOG: &str = r#"
-project = "lox"
+const LEDGER: &str = "
+accepted:
+  - pr: 5
+    bench: a/b/16
+    max_percent: 2.5
+    reason: 'be right (#4)'
+removed:
+  - pr: 99
+    bench: solo
+    renamed_to: solo2
+    reason: renamed
+";
 
-[[ladder]]
-id = "behaviour"
-levels = ["builds", "passes", { id = "fuzzed", by = "fuzz" }]
-
-[[feature]]
-id = "closures"
-title = "Closures"
-ladder = "behaviour"
-requires = "passes"
-
-[[feature]]
-id = "classes"
-ladder = "behaviour"
-requires = "passes"
-
-[[feature]]
-id = "strings"
-ladder = "behaviour"
-
-[[feature]]
-id = "maps"
-ladder = "behaviour"
-requires = "fuzzed"
-"#;
-
-const LEDGER: &str = r#"
-[[accepted]]
-pr = 5
-bench = "a/b/16"
-max_percent = 2.5
-reason = "be right (#4)"
-
-[[removed]]
-pr = 99
-bench = "solo"
-renamed_to = "solo2"
-reason = "renamed"
-"#;
-
-const NEW_SOURCES: &str = r#"
-[[source]]
-id = "size"
-kind = "size"
-title = "Size"
-repo = "r"
-branch = "reports"
-path = "x.size.json"
-
-[[source]]
-id = "compile"
-kind = "compile"
-title = "Compile"
-repo = "r"
-branch = "reports"
-path = "x.compile.json"
-
-[[source]]
-id = "cov"
-kind = "coverage"
-title = "Coverage"
-repo = "r"
-branch = "reports"
-path = "x.coverage.json"
-
-[[source]]
-id = "ci"
-kind = "ci"
-title = "CI"
-repo = "r"
-"#;
+/// More of a sources file's `source` list.
+const NEW_SOURCES: &str = "
+  - id: size
+    kind: size
+    title: Size
+    repo: r
+    branch: reports
+    path: x.size.json
+  - id: compile
+    kind: compile
+    title: Compile
+    repo: r
+    branch: reports
+    path: x.compile.json
+  - id: cov
+    kind: coverage
+    title: Coverage
+    repo: r
+    branch: reports
+    path: x.coverage.json
+  - id: ci
+    kind: ci
+    title: CI
+    repo: r
+";
 
 struct Fixture {
     root: PathBuf,
@@ -175,24 +155,22 @@ fn fixture() -> &'static Fixture {
             "2026-01-06T12:00:00+00:00",
         );
         let claims_ledger = format!(
-            "[[acknowledged]]\nsubject = \"clox[target=x86]\"\nfeature = \"closures\"\npr = 5\nreason = \"claimed too early\"\n\n\
-             [[acknowledged]]\nsubject = \"clox[target=x86]\"\nfeature = \"strings\"\ncommit = \"{}\"\n",
+            "acknowledged:\n  - {{subject: 'clox[target=x86]', feature: closures, pr: 5, reason: claimed too early}}\n  \
+             - {{subject: 'clox[target=x86]', feature: strings, commit: '{}'}}\n",
             "f".repeat(40)
         );
         commit(
             &w,
             &[
-                ("ledger.yaml", to_yaml(LEDGER)),
-                ("catalog.yaml", to_yaml(CATALOG)),
-                ("claims-ledger.yaml", to_yaml(&claims_ledger)),
-                ("ledger.toml", LEDGER.into()),
-                ("catalog.toml", CATALOG.into()),
-                ("claims-ledger.toml", claims_ledger),
+                ("ledger.yaml", LEDGER.into()),
+                ("catalog.yaml", CATALOG.into()),
+                ("claims-ledger.yaml", claims_ledger),
                 ("suite/tests.json", json!(["t/a", "t/b", "u/c"]).to_string()),
                 ("suite/catalog.yaml", "project: lox\nsuite: suite/tests.json\nfeature:\n  - id: strings\n    tests: [t/*]\n".into()),
                 ("suite/no-suite.yaml", "project: lox\nsuite: suite/nope.json\nfeature:\n  - id: strings\n".into()),
                 ("suite/other.yaml", "project: other\nfeature:\n  - id: strings\n".into()),
                 ("suite/anonymous.yaml", "feature:\n  - id: strings\n".into()),
+                ("suite/catalog.toml", "project = \"lox\"\n".into()),
             ],
             "Merge pull request #6 from x/ledger",
             "2026-01-06T13:00:00+00:00",
@@ -253,6 +231,7 @@ fn fixture() -> &'static Fixture {
 }
 
 impl Fixture {
+    /// The sources file, `extra` appended to its `source` list.
     fn sources(&self, extra: &str, name: &str) -> PathBuf {
         let p = self.root.join(name);
         let url = self.root.join("work");
@@ -260,90 +239,78 @@ impl Fixture {
             &p,
             format!(
                 r#"
-[site]
-title = "Test Observatory"
-baseline = {{ source = "bench" }}
+site:
+  title: Test Observatory
+  baseline: {{source: bench}}
 
-[[project]]
-id = "lox"
-title = "Lox"
-repo = "r"
-catalog = "catalog.toml"
+project:
+  - id: lox
+    title: Lox
+    repo: r
+    catalog: catalog.yaml
 
-[[matrix]]
-id = "wire"
-description = "Wire features × runtimes."
-project = "lox"
+matrix:
+  - id: wire
+    description: Wire features × runtimes.
+    project: lox
+  - id: lang
+    project: lox
 
-[[matrix]]
-id = "lang"
-project = "lox"
+repo:
+  - name: r
+    url: '{0}'
+    default_branch: main
+    tag: '{TAG}'
+  - name: r2
+    url: '{0}'
+    default_branch: main
+    tag: '{TAG}'
 
-[[repo]]
-name = "r"
-url = "{0}"
-default_branch = "main"
-tag = '{TAG}'
+component:
+  - id: core
+    type: library
+    project: lox
+    match: {{bench: [a/*/16, a/b, solo], claims: [clox], wire: [rust], gone: ['**']}}
 
-[[repo]]
-name = "r2"
-url = "{0}"
-default_branch = "main"
-tag = '{TAG}'
-
-[[source]]
-id = "bench"
-kind = "bench"
-title = "Bench"
-repo = "r"
-branch = "reports"
-path = "rust.bench.json"
-ledger = "ledger.toml"
-
-[[source]]
-id = "wire"
-kind = "conformance"
-matrix = "wire"
-title = "Wire"
-repo = "r"
-branch = "main"
-path = "wire.json"
-features = "features.json"
-locate = {{ path = "tests/{{key}}.lox" }}
-
-[[source]]
-id = "claims"
-kind = "conformance"
-matrix = "lang"
-title = "Claims"
-repo = "r"
-branch = "reports"
-path = "claims.json"
-ledger = "claims-ledger.toml"
-evidence = {{ fuzz = "fuzz", bench = "bench" }}
-
-# after the conformance source that reads it
-[[source]]
-id = "fuzz"
-kind = "fuzz"
-title = "Fuzz"
-repo = "r"
-branch = "reports"
-path = "rust.fuzz.json"
-
-[[source]]
-id = "gone"
-kind = "bench"
-title = "Gone"
-repo = "r"
-branch = "reports"
-path = "nope.json"
-
-[[component]]
-id = "core"
-type = "library"
-project = "lox"
-match = {{ bench = ["a/*/16", "a/b", "solo"], claims = ["clox"], wire = ["rust"], gone = ["**"] }}
+source:
+  - id: bench
+    kind: bench
+    title: Bench
+    repo: r
+    branch: reports
+    path: rust.bench.json
+    ledger: ledger.yaml
+  - id: wire
+    kind: conformance
+    matrix: wire
+    title: Wire
+    repo: r
+    branch: main
+    path: wire.json
+    features: features.json
+    locate: {{path: 'tests/{{key}}.lox'}}
+  - id: claims
+    kind: conformance
+    matrix: lang
+    title: Claims
+    repo: r
+    branch: reports
+    path: claims.json
+    ledger: claims-ledger.yaml
+    evidence: {{fuzz: fuzz, bench: bench}}
+  # after the conformance source that reads it
+  - id: fuzz
+    kind: fuzz
+    title: Fuzz
+    repo: r
+    branch: reports
+    path: rust.fuzz.json
+  - id: gone
+    kind: bench
+    title: Gone
+    repo: r
+    branch: reports
+    path: nope.json
 {extra}
 "#,
                 url.display()
@@ -408,7 +375,7 @@ fn out() -> &'static Path {
     static O: OnceLock<PathBuf> = OnceLock::new();
     O.get_or_init(|| {
         let f = fixture();
-        let o = f.opts("out", "", "a.toml");
+        let o = f.opts("out", "", "a.yaml");
         assert_eq!(collect::run(&o, None), 0);
         o.out
     })
@@ -419,7 +386,7 @@ fn out_new() -> &'static Path {
     static O: OnceLock<PathBuf> = OnceLock::new();
     O.get_or_init(|| {
         let f = fixture();
-        let mut o = f.opts("out-new", NEW_SOURCES, "n.toml");
+        let mut o = f.opts("out-new", NEW_SOURCES, "n.yaml");
         o.network = false;
         assert_eq!(collect::run(&o, None), 0);
         o.out
@@ -518,17 +485,18 @@ fn ledger() {
 #[test]
 fn evidence_names_sources_of_its_kind() {
     let f = fixture();
-    let conf = "[[source]]\nid = \"c2\"\nkind = \"conformance\"\nmatrix = \"wire\"\ntitle = \"C\"\nrepo = \"r\"\nbranch = \"main\"\npath = \"wire.json\"\n";
+    let conf = "  - {id: c2, kind: conformance, matrix: wire, title: C, repo: r, branch: main, path: wire.json";
     for (i, extra) in [
-        format!("{conf}evidence = {{ fuzz = \"bench\" }}\n"),
-        format!("{conf}evidence = {{ bench = \"nope\" }}\n"),
-        format!("{conf}evidence = {{ tests = \"fuzz\" }}\n"),
-        "[[source]]\nid = \"b2\"\nkind = \"bench\"\ntitle = \"B\"\nrepo = \"r\"\nbranch = \"reports\"\npath = \"b.json\"\nevidence = { fuzz = \"fuzz\" }\n".to_string(),
+        format!("{conf}, evidence: {{fuzz: bench}}}}\n"),
+        format!("{conf}, evidence: {{bench: nope}}}}\n"),
+        format!("{conf}, evidence: {{tests: fuzz}}}}\n"),
+        "  - {id: b2, kind: bench, title: B, repo: r, branch: reports, path: b.json, evidence: {fuzz: fuzz}}\n"
+            .to_string(),
     ]
     .iter()
     .enumerate()
     {
-        let p = f.sources(extra, &format!("bad-evidence-{i}.toml"));
+        let p = f.sources(extra, &format!("bad-evidence-{i}.yaml"));
         let o = f.cli(&["--sources", p.to_str().unwrap(), "--out", f.root.join("o-bad-ev").to_str().unwrap()]);
         assert_eq!(o.status.code(), Some(2), "{extra}");
     }
@@ -537,17 +505,17 @@ fn evidence_names_sources_of_its_kind() {
 #[test]
 fn locate_is_a_path_and_a_declared_repo() {
     let f = fixture();
-    let src = "[[source]]\nid = \"b2\"\nkind = \"bench\"\ntitle = \"B\"\nrepo = \"r\"\nbranch = \"reports\"\npath = \"b.json\"\n";
+    let src = "  - {id: b2, kind: bench, title: B, repo: r, branch: reports, path: b.json";
     for (i, extra) in [
-        format!("{src}locate = {{ repo = \"nope\", path = \"{{key}}\" }}\n"),
-        format!("{src}locate = {{ line = 1, path = \"{{key}}\" }}\n"),
-        format!("{src}locate = \"{{key}}\"\n"),
-        "[[source]]\nid = \"c2\"\nkind = \"ci\"\ntitle = \"C\"\nrepo = \"r\"\nlocate = { path = \"x\" }\n".to_string(),
+        format!("{src}, locate: {{repo: nope, path: '{{key}}'}}}}\n"),
+        format!("{src}, locate: {{line: 1, path: '{{key}}'}}}}\n"),
+        format!("{src}, locate: '{{key}}'}}\n"),
+        "  - {id: c2, kind: ci, title: C, repo: r, locate: {path: x}}\n".to_string(),
     ]
     .iter()
     .enumerate()
     {
-        let p = f.sources(extra, &format!("bad-locate-{i}.toml"));
+        let p = f.sources(extra, &format!("bad-locate-{i}.yaml"));
         let o = f.cli(&["--sources", p.to_str().unwrap(), "--out", f.root.join("o-bad-loc").to_str().unwrap()]);
         assert_eq!(o.status.code(), Some(2), "{extra}");
     }
@@ -556,8 +524,8 @@ fn locate_is_a_path_and_a_declared_repo() {
 #[test]
 fn ledger_only_on_bench_and_conformance() {
     let f = fixture();
-    let extra = "[[source]]\nid = \"f2\"\nkind = \"fuzz\"\ntitle = \"F\"\nrepo = \"r\"\nbranch = \"reports\"\npath = \"f.json\"\nledger = \"x.toml\"\n";
-    let p = f.sources(extra, "bad-ledger.toml");
+    let extra = "  - {id: f2, kind: fuzz, title: F, repo: r, branch: reports, path: f.json, ledger: x.yaml}\n";
+    let p = f.sources(extra, "bad-ledger.yaml");
     let o = f.cli(&["--sources", p.to_str().unwrap(), "--out", f.root.join("o-bad").to_str().unwrap()]);
     assert_eq!(o.status.code(), Some(2));
 }
@@ -603,7 +571,7 @@ fn locations_warn_for_what_the_report_named() {
     let f = fixture();
     let o = f.cli(&[
         "--sources",
-        f.sources("", "w.toml").to_str().unwrap(),
+        f.sources("", "w.yaml").to_str().unwrap(),
         "--out",
         f.root.join("o-w").to_str().unwrap(),
         "--local",
@@ -618,7 +586,7 @@ fn locations_warn_for_what_the_report_named() {
 #[test]
 fn missing_commit_warns() {
     let f = fixture();
-    let p = f.sources("", "w.toml");
+    let p = f.sources("", "w.yaml");
     let o =
         f.cli(&["--sources", p.to_str().unwrap(), "--out", f.root.join("o2").to_str().unwrap(), "--local", &f.local()]);
     let err = String::from_utf8_lossy(&o.stderr);
@@ -691,7 +659,7 @@ fn components() {
             "wire": ["rust/envelope", "rust/handshake"],
         }})
     );
-    let p = f.sources("", "c.toml");
+    let p = f.sources("", "c.yaml");
     let o = f.cli(&[
         "--sources",
         p.to_str().unwrap(),
@@ -748,7 +716,7 @@ fn snap(d: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 #[test]
 fn hashed_names_stable_and_stale_removed() {
     let f = fixture();
-    let p = f.sources("", "h.toml");
+    let p = f.sources("", "h.yaml");
     let (a, b) = (f.root.join("ra"), f.root.join("rb"));
     let run = |o: &Path| {
         f.cli(&["--sources", p.to_str().unwrap(), "--out", o.to_str().unwrap(), "--local", &f.local()]).status.code()
@@ -766,7 +734,7 @@ fn hashed_names_stable_and_stale_removed() {
 #[test]
 fn strict() {
     let f = fixture();
-    let p = f.sources("", "st.toml");
+    let p = f.sources("", "st.yaml");
     let o = f.cli(&[
         "--sources",
         p.to_str().unwrap(),
@@ -1002,7 +970,7 @@ fn api_run(id: i64, sha: &str, with: Value) -> Value {
 
 fn run_ci(out: &str, network: bool, runs: impl Fn() -> Result<Vec<Value>, SourceError> + 'static) -> PathBuf {
     let f = fixture();
-    let mut o = f.opts(out, NEW_SOURCES, &format!("{out}.toml"));
+    let mut o = f.opts(out, NEW_SOURCES, &format!("{out}.yaml"));
     o.network = network;
     let code = collect::run(&o, Some(Box::new(move |_url: &str, _branch: &str, _token: Option<&str>| runs())));
     assert_eq!(code, 0);
@@ -1081,7 +1049,7 @@ fn no_network() {
 fn clone_into_cache_and_reuse() {
     let f = fixture();
     let cache = f.root.join("cache");
-    let p = f.sources("", "c.toml");
+    let p = f.sources("", "c.yaml");
     let co = f.root.join("co");
     let args = ["--sources", p.to_str().unwrap(), "--out", co.to_str().unwrap(), "--cache", cache.to_str().unwrap()];
     assert_eq!(f.cli(&args).status.code(), Some(0));
@@ -1099,7 +1067,7 @@ fn local_checkout_is_not_written() {
             .unwrap()
     };
     let (before, head) = (refs(), std::fs::read(f.clone.join(".git/HEAD")).unwrap());
-    let p = f.sources("", "ro.toml");
+    let p = f.sources("", "ro.yaml");
     let o =
         f.cli(&["--sources", p.to_str().unwrap(), "--out", f.root.join("ro").to_str().unwrap(), "--local", &f.local()]);
     assert_eq!(o.status.code(), Some(0));
@@ -1109,7 +1077,7 @@ fn local_checkout_is_not_written() {
 
 fn config(doc: &str) -> Result<collect::config::Config, collect::ConfigError> {
     let d = tempfile::tempdir().unwrap();
-    let p = d.path().join("s.toml");
+    let p = d.path().join("s.yaml");
     std::fs::write(&p, doc).unwrap();
     collect::config::load_config(&p)
 }
@@ -1117,7 +1085,7 @@ fn config(doc: &str) -> Result<collect::config::Config, collect::ConfigError> {
 #[test]
 fn bad_config_exits_2() {
     let d = tempfile::tempdir().unwrap();
-    let p = d.path().join("s.toml");
+    let p = d.path().join("s.yaml");
     std::fs::write(
         &p,
         "[[source]]\nid = \"Bad Id\"\nkind = \"bench\"\ntitle = \"t\"\nrepo = \"x\"\nbranch = \"b\"\npath = \"p\"\n",
@@ -1128,43 +1096,6 @@ fn bad_config_exits_2() {
         .output()
         .unwrap();
     assert_eq!(o.status.code(), Some(2));
-}
-
-/// Every file under `dir`, by relative path, the manifest without `generated`.
-fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    let mut files: Vec<_> = glob::glob(&format!("{}/**/*", dir.display()))
-        .unwrap()
-        .map(Result::unwrap)
-        .filter(|p| p.is_file())
-        .map(|p| (p.strip_prefix(dir).unwrap().to_path_buf(), std::fs::read(&p).unwrap()))
-        .collect();
-    for (rel, bytes) in &mut files {
-        if rel == Path::new("manifest.json") {
-            let mut m: Value = serde_json::from_slice(bytes).unwrap();
-            m["generated"] = Value::Null;
-            *bytes = m.to_string().into_bytes();
-        }
-    }
-    files.sort();
-    files
-}
-
-#[test]
-fn yaml_sources_ledgers_and_catalogs_match_toml() {
-    let f = fixture();
-    let toml = std::fs::read_to_string(f.sources("", "y.toml")).unwrap();
-    let p = f.root.join("y.yaml");
-    std::fs::write(&p, to_yaml(&toml.replace(".toml\"", ".yaml\""))).unwrap();
-    let o = f.cli(&[
-        "--sources",
-        p.to_str().unwrap(),
-        "--out",
-        f.root.join("o-yaml").to_str().unwrap(),
-        "--local",
-        &f.local(),
-    ]);
-    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(tree(&f.root.join("o-yaml")), tree(out()));
 }
 
 #[test]
@@ -1178,7 +1109,8 @@ fn yaml_rules() {
     for doc in ["a: 1\na: 2\n", "a: !t 1\n", "a: .nan\n", "1: a\n", "- a\n", "a: [\n"] {
         assert!(parse_config("s.yaml", doc).is_err(), "{doc}");
     }
-    assert_eq!(parse_config("s.toml", "a = 1\n"), Ok(json!({"a": 1})));
+    assert_eq!(parse_config("s.json", r#"{"a": [1, "b"]}"#), Ok(json!({"a": [1, "b"]})));
+    assert!(parse_config("s.toml", "a = 1\n").unwrap_err().contains("TOML"));
 }
 
 #[test]
@@ -1188,52 +1120,71 @@ fn site_defaults() {
     assert_eq!((c.projects, c.matrices), (json!([]), json!([])));
 }
 
+/// `v` with `k` set to `x` (or removed, for null).
+fn with(v: &Value, k: &str, x: Value) -> Value {
+    let mut v = v.clone();
+    if x.is_null() {
+        v.as_object_mut().unwrap().remove(k);
+    } else {
+        v[k] = x;
+    }
+    v
+}
+
 #[test]
 fn bad_site_project_and_matrix() {
-    let repo = format!("[[repo]]\nname = \"r\"\nurl = \"u\"\ndefault_branch = \"main\"\ntag = '{TAG}'\n");
-    let lox = "[[project]]\nid = \"lox\"\nrepo = \"r\"\n";
-    let matrix = "[[matrix]]\nid = \"wire\"\nproject = \"lox\"\n";
-    let wire = "[[source]]\nid = \"w\"\nkind = \"conformance\"\nmatrix = \"wire\"\ntitle = \"t\"\nrepo = \"r\"\nbranch = \"b\"\npath = \"p\"\n";
-    assert!(config(&format!("{repo}{lox}{matrix}{wire}features = \"f.yaml\"\n")).is_ok());
+    let repo = json!({"name": "r", "url": "u", "default_branch": "main", "tag": TAG});
+    let lox = json!({"id": "lox", "repo": "r"});
+    let matrix = json!({"id": "wire", "project": "lox"});
+    let wire = json!({"id": "w", "kind": "conformance", "matrix": "wire", "title": "t", "repo": "r", "branch": "b",
+                      "path": "p"});
+    let all = json!({"repo": [repo], "project": [lox], "matrix": [matrix], "source": [wire]});
+    assert!(
+        config(
+            &json!({"repo": [repo], "project": [lox], "matrix": [matrix],
+                           "source": [with(&wire, "features", json!("f.yaml"))]})
+            .to_string()
+        )
+        .is_ok()
+    );
     for doc in [
-        format!("{repo}{lox}{wire}"),                                            // undeclared matrix
-        format!("{repo}{lox}{}", matrix.replace("wire", "Wire")),                // bad id
-        format!("{repo}{lox}{matrix}{matrix}"),                                  // duplicate
-        "[[matrix]]\nid = \"wire\"\n".to_string(),                               // no project
-        format!("{repo}{lox}{}", matrix.replace("\"lox\"", "\"rox\"")),          // undeclared project
-        format!("{repo}{}", lox.replace("lox", "Lox")),                          // bad project id
-        format!("{repo}{lox}{lox}"),                                             // duplicate project
-        lox.to_string(),                                                         // undeclared repo
-        format!("{repo}{lox}catalog = {{ repo = \"r\", path = \"c.yaml\" }}\n"), // a catalog is a path
-        format!("{repo}{lox}{matrix}{wire}features = {{ repo = \"r\", path = \"f.yaml\" }}\n"),
-        format!("{repo}[project]\ntitle = \"T\"\n"), // moved to `site`
-        "[site]\ntitle = \"\"\n".to_string(),
-        format!("[site]\nbaseline = {{ source = \"w\" }}\n{repo}{lox}{matrix}{wire}"), // not bench
+        json!({"repo": [repo], "project": [lox], "source": [wire]}), // undeclared matrix
+        json!({"repo": [repo], "project": [lox], "matrix": [with(&matrix, "id", json!("Wire"))]}), // bad id
+        json!({"repo": [repo], "project": [lox], "matrix": [matrix, matrix]}), // duplicate
+        json!({"matrix": [with(&matrix, "project", Value::Null)]}),  // no project
+        json!({"repo": [repo], "project": [lox], "matrix": [with(&matrix, "project", json!("rox"))]}), // undeclared project
+        json!({"repo": [repo], "project": [with(&lox, "id", json!("Lox"))]}),                          // bad project id
+        json!({"repo": [repo], "project": [lox, lox]}), // duplicate project
+        json!({"project": [lox]}),                      // undeclared repo
+        json!({"repo": [repo], "project": [with(&lox, "catalog", json!({"repo": "r", "path": "c.yaml"}))]}), // a catalog is a path
+        json!({"repo": [repo], "project": [lox], "matrix": [matrix],
+               "source": [with(&wire, "features", json!({"repo": "r", "path": "f.yaml"}))]}),
+        json!({"repo": [repo], "project": {"title": "T"}}), // moved to `site`
+        json!({"site": {"title": ""}}),
+        with(&all, "site", json!({"baseline": {"source": "w"}})), // not bench
     ] {
-        assert!(config(&doc).is_err(), "{doc}");
+        assert!(config(&doc.to_string()).is_err(), "{doc}");
     }
 }
 
 #[test]
 fn bad_component() {
-    let repo = format!("[[repo]]\nname = \"r\"\nurl = \"u\"\ndefault_branch = \"main\"\ntag = '{TAG}'\n");
-    let src = format!(
-        "{repo}[[source]]\nid = \"s\"\nkind = \"bench\"\ntitle = \"t\"\nrepo = \"r\"\nbranch = \"b\"\npath = \"p\"\n"
-    );
-    let ok = "[[component]]\nid = \"c\"\ntype = \"binary\"\nmatch = { s = [\"**\"] }\n";
-    assert!(config(&format!("{src}{ok}")).is_ok());
+    let doc = json!({"repo": [{"name": "r", "url": "u", "default_branch": "main", "tag": TAG}],
+                     "source": [{"id": "s", "kind": "bench", "title": "t", "repo": "r", "branch": "b", "path": "p"}]});
+    let ok = json!({"id": "c", "type": "binary", "match": {"s": ["**"]}});
+    assert!(config(&with(&doc, "component", json!([ok])).to_string()).is_ok());
     for c in [
-        ok.replace("id = \"c\"", "id = \"C\""),
-        ok.replace("binary", "app"),
-        ok.replace("type = \"binary\"\n", ""),
-        ok.replace("{ s = [\"**\"] }", "{ x = [\"**\"] }"), // no such source
-        ok.replace("[\"**\"]", "[]"),
-        ok.replace("[\"**\"]", "[\"a**\"]"), // `**` is a whole segment
-        ok.replace("match = { s = [\"**\"] }\n", ""),
-        format!("{ok}project = \"lox\"\n"), // no such project
-        format!("{ok}{ok}"),                // duplicate
+        json!([with(&ok, "id", json!("C"))]),
+        json!([with(&ok, "type", json!("app"))]),
+        json!([with(&ok, "type", Value::Null)]),
+        json!([with(&ok, "match", json!({"x": ["**"]}))]), // no such source
+        json!([with(&ok, "match", json!({"s": []}))]),
+        json!([with(&ok, "match", json!({"s": ["a**"]}))]), // `**` is a whole segment
+        json!([with(&ok, "match", Value::Null)]),
+        json!([with(&ok, "project", json!("lox"))]), // no such project
+        json!([ok, ok]),                             // duplicate
     ] {
-        assert!(config(&format!("{src}{c}")).is_err(), "{c}");
+        assert!(config(&with(&doc, "component", c.clone()).to_string()).is_err(), "{c}");
     }
 }
 
@@ -1242,16 +1193,24 @@ fn catalog_tests_decide() {
     let f = fixture();
     let src = |id: &str, catalog: &str| {
         format!(
-            "[[source]]\nid = \"{id}\"\nkind = \"conformance\"\nmatrix = \"wire\"\ntitle = \"S\"\nrepo = \"r\"\nbranch = \"reports\"\npath = \"claims.json\"\nfeatures = \"suite/{catalog}\"\n"
+            "  - {{id: {id}, kind: conformance, matrix: wire, title: S, repo: r, branch: reports, path: claims.json, features: suite/{catalog}}}\n"
         )
     };
-    let srcs =
-        [("suite", "catalog.yaml"), ("nosuite", "no-suite.yaml"), ("other", "other.yaml"), ("anon", "anonymous.yaml")];
-    let o = f.opts("out-suite", &srcs.map(|(id, c)| src(id, c)).concat(), "suite.toml");
+    let srcs = [
+        ("suite", "catalog.yaml"),
+        ("nosuite", "no-suite.yaml"),
+        ("other", "other.yaml"),
+        ("anon", "anonymous.yaml"),
+        ("toml", "catalog.toml"),
+    ];
+    let o = f.opts("out-suite", &srcs.map(|(id, c)| src(id, c)).concat(), "suite.yaml");
     assert_eq!(collect::run(&o, None), 0);
-    for (id, reason) in
-        [("nosuite", "suite/nope.json"), ("other", "project \"other\"'s, not lox's"), ("anon", "no `project`")]
-    {
+    for (id, reason) in [
+        ("nosuite", "suite/nope.json"),
+        ("other", "project \"other\"'s, not lox's"),
+        ("anon", "no `project`"),
+        ("toml", "TOML"),
+    ] {
         let (entry, _) = load(&o.out, id);
         assert_eq!(entry["status"], "unpublished");
         assert!(entry["reason"].as_str().unwrap().contains(reason), "{entry}");

@@ -56,7 +56,7 @@ jobs:
       - uses: actions/deploy-pages@v5
 ```
 
-`build-site` takes `sources` (default `sources.yaml`, else `sources.toml`), `output` (default
+`build-site` takes `sources` (default `sources.yaml`), `output` (default
 `_site`), `base-path`, `cache` and `token`; see its
 [`action.yml`](https://github.com/Kinflou/langsframew/blob/main/.github/actions/build-site/action.yml).
 

@@ -66,24 +66,22 @@ Open questions).
 
 Owned by the language, at a path its config names:
 
-```toml
-[catalog]
-language = "lox"
+```yaml
+catalog:
+  language: lox
 
-[[ladder]]
-id = "behaviour"
-levels = ["builds", "passes", "fuzzed"]          # weakest first
+ladder:
+  - id: behaviour
+    levels: [builds, passes, fuzzed]             # weakest first
+  - id: target
+    levels: [builds, links, runs]
 
-[[ladder]]
-id = "target"
-levels = ["builds", "links", "runs"]
-
-[[feature]]
-id = "closures/upvalue-capture"                  # [a-z0-9-/]+, stable
-title = "Closures capture upvalues"
-description = "A closure keeps a variable alive after its scope ends."
-ladder = "behaviour"
-requires = "passes"                              # the level that proves it
+feature:
+  - id: closures/upvalue-capture                 # [a-z0-9-/]+, stable
+    title: Closures capture upvalues
+    description: A closure keeps a variable alive after its scope ends.
+    ladder: behaviour
+    requires: passes                             # the level that proves it
 ```
 
 - **A ladder** is a kind of evidence, ordered by strength. The `target`
@@ -249,16 +247,16 @@ and does the wrong thing.
 Refusal is a ladder of its own, and a feature names the level at which a
 negative claim counts as proven:
 
-```toml
-[[ladder]]
-id = "rejection"
-levels = ["fails", "errors", "diagnosed"]        # crashes / exits with an error / names the feature
+```yaml
+ladder:
+  - id: rejection
+    levels: [fails, errors, diagnosed]           # crashes / exits with an error / names the feature
 
-[[feature]]
-id = "classes/inheritance"
-ladder = "behaviour"
-requires = "passes"
-rejects = "diagnosed"                            # a level of the rejection ladder
+feature:
+  - id: classes/inheritance
+    ladder: behaviour
+    requires: passes
+    rejects: diagnosed                           # a level of the rejection ladder
 ```
 
 A negative claim reports the level its rejection tests reached, in the same
@@ -308,19 +306,15 @@ A feature can have parts, so `partial` says which parts are missing instead
 of a `note`. A child names its parent; a part the language allows an
 implementation to leave out is `optional`:
 
-```toml
-[[feature]]
-id = "classes"
-title = "Classes"
-
-[[feature]]
-id = "classes/inheritance"
-parent = "classes"
-
-[[feature]]
-id = "classes/static-methods"
-parent = "classes"
-optional = true                                  # default false
+```yaml
+feature:
+  - id: classes
+    title: Classes
+  - id: classes/inheritance
+    parent: classes
+  - id: classes/static-methods
+    parent: classes
+    optional: true                               # default false
 ```
 
 A parent no subject claims directly is rolled up from its children:
@@ -359,27 +353,25 @@ now, so the data contract stays `format` 1.
 Today a conformance source names one of two hard-coded matrices (`wire`,
 `codegen`). They become declared, with named axes:
 
-```toml
-[[matrix]]
-id = "wire"
-title = "Wire features × runtimes"
-catalog = { repo = "specification", path = "features.json" }
-rows = "feature"
-columns = "subject"
-
-[[matrix]]
-id = "targets"
-title = "Runtime feature sets × targets"
-catalog = { repo = "runtime", path = "targets.toml" }
-rows = "feature"
-columns = "axes.target"
+```yaml
+matrix:
+  - id: wire
+    title: Wire features × runtimes
+    catalog: { repo: specification, path: features.json }
+    rows: feature
+    columns: subject
+  - id: targets
+    title: Runtime feature sets × targets
+    catalog: { repo: runtime, path: targets.yaml }
+    rows: feature
+    columns: axes.target
 ```
 
 A cell shows the verdict, with its evidence level and history on hover. A
 source joins a matrix by naming it, as now.
 
 Built so far: a matrix's catalog, now its `project`'s (a catalog in another
-repository, such as the runtime's `targets.toml`, makes that repository a
+repository, such as the runtime's `targets.yaml`, makes that repository a
 project of its own). Rows are always features and columns
 always subjects with their axes (`clox[target=…]`); `rows` and `columns`
 wait until a matrix needs an axis as its columns.
@@ -395,23 +387,23 @@ it reached.
 
 ## Configuration
 
-`sources.toml` becomes the project's config. On top of today's `[[repo]]` and
-`[[source]]`:
+`sources.yaml` becomes the project's config. On top of today's `repo` and
+`source` lists:
 
-```toml
-[site]
-title = "Comline Observatory"                   # the site's name
-baseline = { source = "runtime-bench", name = "Rust" }   # what "ratio to" compares against, or omitted
+```yaml
+site:
+  title: Comline Observatory                     # the site's name
+  baseline: { source: runtime-bench, name: Rust } # what "ratio to" compares against, or omitted
 
-[[project]]
-id = "comline"
-repo = "specification"
-catalog = "features.json"
+project:
+  - id: comline
+    repo: specification
+    catalog: features.json
 
-[[matrix]]
-id = "wire"
-description = "Wire features × runtimes."
-project = "comline"
+matrix:
+  - id: wire
+    description: Wire features × runtimes.
+    project: comline
 ```
 
 A project is what the observatory describes, a language or anything else
@@ -441,7 +433,7 @@ platforms, where the actions build the binary).
 
 ## Consumers
 
-- **Comline**: `ComlineProject/observatory` keeps its `sources.toml`, its
+- **Comline**: `ComlineProject/observatory` keeps its sources file, its
   title and its Pages deploy, and builds with `build-site`. Its
   `publish-report` and `report-*` actions become shims that forward to
   langsframew's, so no producer repository changes at the same time.
