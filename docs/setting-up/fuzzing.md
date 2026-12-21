@@ -72,7 +72,7 @@ jobs:
         run: |
           cargo +nightly fuzz run ${{ matrix.target }} -- \
             -max_total_time=600 -print_final_stats=1 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
-      - uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.5.3
+      - uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.6.0
         with:
           mode: target
           name: ${{ matrix.target }}
@@ -100,13 +100,13 @@ jobs:
         with:
           pattern: fuzz-stats-*
           path: ${{ runner.temp }}/stats
-      - uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.5.3
+      - uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.6.0
         with:
           mode: combine
           fragments: ${{ runner.temp }}/stats
           expect: ids_parse ids_compile idp_parse
           output: reports/core.fuzz.json
-      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.5.3
+      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.6.0
         with:
           reports: reports/core.fuzz.json
 ```
@@ -117,7 +117,7 @@ rest:
 
 ```yaml
       - run: PROPTEST_CASES=100000 cargo test --release 2>&1 | tee "$RUNNER_TEMP/proptest.log"
-      - uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.5.3
+      - uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.6.0
         with:
           mode: proptest
           log: ${{ runner.temp }}/proptest.log
@@ -137,12 +137,18 @@ source:
     path: core.fuzz.json
 ```
 
-The site links each target to its file at the commit that was fuzzed:
-`report-fuzz` writes the file into the report's `sources`, the one git
-tracks at cargo-fuzz's `**/fuzz_targets/<target>.rs`, or the `source` input
-when the layout is different. Properties aren't linked; a report written
-another way can say where they are in `sources` (see the data contract's
-"Locations").
+The site links each target and property to its file at the commit that was
+fuzzed. `report-fuzz` writes them into the report's `sources`:
+
+- **A target:** the one file git tracks at cargo-fuzz's
+  `**/fuzz_targets/<target>.rs`. If your layout is different, use the
+  `source` input.
+- **A property:** the one line in git's `.rs` files that declares
+  `fn <name>`, where `<name>` is the last segment of the test's name.
+
+A target with no such file, or a property whose name is declared more than
+once, gets no link. A report written another way can say where its keys are
+in `sources` (see "Locations" in the data contract).
 
 
 ## Reading it on the site
