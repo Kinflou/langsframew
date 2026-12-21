@@ -2,7 +2,8 @@
 	import { untrack } from 'svelte';
 	import Chart, { type SeriesSpec } from './Chart.svelte';
 	import VerdictStrip from './VerdictStrip.svelte';
-	import { fmtNum, type Source } from './data.svelte';
+	import FileLink from './FileLink.svelte';
+	import { fmtNum, type Location, type Source } from './data.svelte';
 	import { MAX_SERIES, SERIES } from './pick';
 	import type { Ctx } from './SourcePage.svelte';
 
@@ -76,6 +77,18 @@
 		return { vs, rows: properties.map(([m, i]) => ({ name: m.key.replace(/^proptest\//, ''), vals: vs.map((v) => src.columns[i][v]) })) };
 	});
 	const unit = (k: string) => metrics.find((m) => m.metric === k)?.unit ?? k;
+	// Each target's file at the opened version, else the newest (DATA.md "Locations").
+	let at = $derived(ctx.at ?? versions.length - 1);
+	let locs = $state<Record<string, Location>>({});
+	$effect(() => {
+		const v = at;
+		S.shard<{ locations?: Record<string, Location> }>(v).then(
+			(sh) => {
+				if (v === at) locs = sh.locations ?? {};
+			},
+			() => {}
+		);
+	});
 </script>
 
 <div class="row">
@@ -108,6 +121,7 @@
 				<input type="checkbox" checked={t in slots} disabled={!(t in slots) && selected.length >= MAX_SERIES} onchange={() => toggle(t)} />
 				{#if t in slots}<span class="swatch" style:background="var({SERIES[slots[t]]})"></span>{/if}
 				{t}
+				<FileLink loc={locs[t]} />
 			</label>
 		{/each}
 	</div>

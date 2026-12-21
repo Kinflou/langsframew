@@ -43,6 +43,9 @@ source:
     # branch (its tip): accepted regressions (bench) or acknowledged ones
     # (conformance); see "Ledgers"
     ledger: runtime/core/benches/accepted-regressions.yaml
+    # optional: where a key's file is, when its name says (see "Locations");
+    # `{key}` is the key, `repo` defaults to the source's
+    locate: { path: "benches/{key}.rs" }
 
   - id: wire-rust
     kind: conformance
@@ -56,6 +59,8 @@ source:
     # conformance only, optional: the sources its claims' `fuzzed_by` and
     # `benched_by` keys are in (a declared source of that kind); see "Evidence"
     evidence: { fuzz: runtime-fuzz, bench: runtime-bench }
+    # conformance: `{key}` is a test id in `proven_by` or `failing`
+    locate: { repo: specification, path: "tests/{key}" }
 
 component:                                      # optional; see "Components"
   - id: runtime                                 # [a-z0-9-]+, unique
@@ -95,6 +100,51 @@ that deleted `path` is not a version. If `commit` isn't in the repository it
 stays as reported and the collector warns on stderr. A cycle's `date` is the
 tag commit's committer date (not the tag object's). Labels are recomputed
 from scratch on every run, so a new tag regroups older versions on its own.
+
+
+## Locations
+
+Where a key's file is: a benchmark, a fuzz target or property, an artifact, a
+test a claim names. Links point into the file **at the commit that was
+measured**, so they never go stale.
+
+Every report kind may carry a top-level `sources` map (`ci` has no report):
+
+```json
+"sources": {
+  "rpc/answer/16": { "path": "benches/rpc.rs", "span": [80, 112] },
+  "closures/upvalue": { "repo": "specification", "commit": "9f2c…", "path": "tests/closures.lox", "span": [14, 31] }
+}
+```
+
+The key is a row's `key` (a bench id, a fuzz target, `proptest/<property>`, an
+artifact, a crate, a unit), or for a conformance report a test id from
+`proven_by` or `failing`. `path` is required; `span` is optional, `[first,
+last]` lines, 1-based and inclusive: the part of the file that is the key,
+whatever it is (a function, a table's entry, a corpus case). `repo`, a declared
+repo, defaults to the source's.
+
+A source's `locate` gives the rest, for keys the report's `sources` doesn't
+name: `{ path, repo? }`, `path` with `{key}` replaced by the key.
+
+Each location is resolved to a commit:
+
+- `commit` when the report gives one (a commit of that repo);
+- otherwise the version's measured `commit`, when the repo is the source's;
+- otherwise the repo's default branch tip at collection time, and the
+  location is **unpinned**: it may not be the file that ran.
+
+A location whose `path` doesn't exist at that commit is dropped (a warning
+when the report named it; silently when `locate` made it up). A `span` that
+isn't two lines with `1 ≤ first ≤ last ≤` the file's length is dropped with
+a warning; the path stays.
+
+The shard of every version (`ci` aside) carries them:
+`"locations": { "<key>": { "path", "span", "commit", "pinned", "url" } }`,
+`span` `null` when absent, `pinned` `false` for an unpinned one, `url` the
+file on the repo's host (`<repo url>/blob/<commit>/<path>`, then `#L<first>`
+or `#L<first>-L<last>`). `{}` when there are none. A report's `sources` is
+never carried into the shard otherwise.
 
 
 ## Output layout
@@ -256,8 +306,9 @@ sources file's order, and `members` is the file's path.
 - `features` (conformance only): `{ "<feature id>": { "title", "description",
   "requires", "levels", "checks" } }` from the source's catalog (see
   "Catalogs"); `levels` is the feature's ladder, weakest first; `checks` maps
-  each of its levels that has a `by` to it (`{ "fuzzed": "fuzz" }`, `{}` when
-  none has); `requires`, `levels` and `checks` are `null` when it has no
+  each of its levels that has a `by` to it and its `within`
+  (`{ "fuzzed": { "by": "fuzz", "within": 30 } }`, `within` `null` when
+  absent; `{}` when no level has a `by`); `requires`, `levels` and `checks` are `null` when it has no
   ladder. `null` for other kinds.
 
 - `evidence` (conformance only): the sources file's `evidence`, as
@@ -293,8 +344,9 @@ releases chunk holds the one `release` version of each released cycle (empty
 
 ### Shards: `v/<version id>.<hash>.json`
 
-The version's report, normalised per kind (below) and nothing else. Loaded
-only when one version is opened or two are compared in detail.
+The version's report, normalised per kind (below), with its `locations`
+(see "Locations") and nothing else. Loaded only when one version is opened
+or two are compared in detail.
 
 
 ## Kinds
@@ -452,9 +504,10 @@ Two formats, by extension:
   ```yaml
   ladder:
     - id: behaviour
-      # weakest first, distinct; a level may be `{ id, by }`: checked
-      # against the claim's evidence (see "Evidence"), `by` = fuzz
-      levels: [builds, passes, { id: fuzzed, by: fuzz }]
+      # weakest first, distinct; a level may be `{ id, by, within? }`: checked
+      # against the claim's evidence (see "Evidence"), `by` = fuzz, `within`
+      # the evidence's greatest age in days (a positive integer)
+      levels: [builds, passes, { id: fuzzed, by: fuzz, within: 30 }]
 
   feature:
     - id: closures/upvalue-capture              # unique
@@ -485,7 +538,8 @@ shard's `level` hold, and what the verdict reads.
 
 - the source's `evidence.fuzz` is set and that source is published;
 - it has a version dated at or before the claim's version (the newest such is
-  the one read, and the shard's `evidence.fuzz` names it);
+  the one read, and the shard's `evidence.fuzz` names it), and with `within`,
+  dated no more than that many days (of 24 hours) before it;
 - the claim's `fuzzed_by` names at least one key;
 - at that version, each key is a target with `executions` above 0 and
   `findings` 0, or a `proptest/<property>` whose verdict is `pass`.
@@ -498,6 +552,7 @@ shard's `level` hold, and what the verdict reads.
 |---|---|---|
 | `"no source"` | `null` | no `evidence.fuzz`, or that source is unpublished |
 | `"no version"` | `null` | the fuzz source has no version on or before the claim's |
+| `"stale"` | `null` | the version read is older than the level's `within` |
 | `"none named"` | `null` | `fuzzed_by` is absent or empty |
 | `"missing"` | the key | the key has no value at that version (an `error` target too) |
 | `"not run"` | the key | `executions` is 0 |
@@ -512,7 +567,8 @@ whether it works. Its keys are carried as reported, and the site shows the ones
 it finds in the `evidence.bench` source.
 
 A version's checks read the fuzz source's history, which doesn't change, so
-they only regrade when the catalog does (a level gains or loses its `by`).
+they only regrade when the catalog does (a level gains or loses its `by`, or
+its `within` changes).
 
 #### Verdicts
 

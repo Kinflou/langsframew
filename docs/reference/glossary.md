@@ -94,7 +94,7 @@ A scale of [evidence](#evidence), weakest first, declared in the
 are the language's; langsframew only knows their order, so the language
 should write down what each one means. A level written
 `{ id: fuzzed, by: fuzz }` is checked: a claim reaches it only when the fuzz
-targets it names ran clean.
+targets it names ran clean, and with `within: <days>`, recently enough.
 
 ### Ledger
 

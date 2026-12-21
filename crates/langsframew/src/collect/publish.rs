@@ -83,6 +83,12 @@ pub fn publish_source(
         v.release = (v.cycle != UNRELEASED && seen.insert(v.cycle.clone())).then(|| v.cycle.clone());
     }
 
+    if src.kind != "ci" {
+        for v in versions.iter_mut() {
+            v.norm.shard["locations"] = std::mem::take(&mut v.norm.locations).into();
+        }
+    }
+
     let mut defs: BTreeMap<&Key, (&Option<String>, &'static str)> = BTreeMap::new();
     for v in versions.iter() {
         for (k, r) in &v.norm.rows {

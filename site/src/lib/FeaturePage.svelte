@@ -6,8 +6,9 @@
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import Code from './Code.svelte';
 	import VerdictStrip from './VerdictStrip.svelte';
-	import { fmtNum, loadManifest, loadMembers, loadSource, parseSubject, shortCommit, shortDate, under, whyText, type AckEntry, type Claim, type ComponentInfo, type ConfShard, type Feature, type ManifestSource, type Source, type Value } from './data.svelte';
+	import { fmtNum, loadManifest, loadMembers, loadSource, parseSubject, shortCommit, shortDate, under, whyText, type AckEntry, type Claim, type ComponentInfo, type ConfShard, type Feature, type Location, type ManifestSource, type Source, type Value } from './data.svelte';
 
 	interface Column {
 		s: Source;
@@ -152,9 +153,10 @@
 			// The check read these keys when the reported level reached a checked one.
 			const levels = info?.levels ?? [];
 			const at = levels.indexOf(claim.reported_level ?? '');
-			const checked = at >= 0 && levels.slice(0, at + 1).some((l) => info?.checks?.[l] === 'fuzz');
+			const checked = at >= 0 && levels.slice(0, at + 1).some((l) => info?.checks?.[l]?.by === 'fuzz');
 			for (const key of claim.fuzzed_by ?? []) {
-				const why = claim.lowered?.why.find((w) => w.key === key);
+				// Its own reason, else one about the whole check (`stale`, `no version`).
+				const why = claim.lowered?.why.find((w) => w.key === key) ?? claim.lowered?.why.find((w) => w.key === null);
 				out.push({ c, kind: 'fuzz', key, src: fsrc, vi: fvi >= 0 ? fvi : null, reason: why ? why.reason : checked ? null : undefined });
 			}
 			const bsrc = ev?.bench ? evSrcs[ev.bench] : undefined;
@@ -162,8 +164,22 @@
 		}
 		return out;
 	});
+	// Each evidence source's locations, at the version its row shows: `<source id>:<version>`.
+	let evLocs = $state<Record<string, Record<string, Location>>>({});
+	const evAt = (r: EvRow) => `${r.src?.index.id}:${r.vi ?? r.src?.latest()}`;
 	$effect(() => {
-		for (const r of evidence) if (r.src && r.vi !== null) r.src.loadVersion(r.vi);
+		for (const r of evidence) {
+			if (!r.src) continue;
+			if (r.vi !== null) r.src.loadVersion(r.vi);
+			const at = evAt(r);
+			if (!(at in evLocs))
+				r.src.shard<{ locations?: Record<string, Location> }>(r.vi ?? r.src.latest()).then(
+					(sh) => {
+						evLocs[at] = sh.locations ?? {};
+					},
+					() => {}
+				);
+		}
 	});
 	/** A row's values: the fuzz target's or property's at its version, a benchmark's newest. */
 	function evValues(r: EvRow): string {
@@ -259,7 +275,7 @@
 			<ol class="ladder" aria-label="evidence levels, weakest first">
 				{#each info.levels as l, i (l)}
 					<li>
-						{#if i}<span class="lt" aria-hidden="true">&lt;</span>{/if}<span class="level" class:req={l === info.requires}>{l}{#if info.checks?.[l]}<span class="by">{` · checked by ${info.checks[l]}`}</span>{/if}</span>
+						{#if i}<span class="lt" aria-hidden="true">&lt;</span>{/if}<span class="level" class:req={l === info.requires}>{l}{#if info.checks?.[l]}<span class="by">{` · checked by ${info.checks[l].by}`}</span>{/if}</span>
 					</li>
 				{/each}
 			</ol>
@@ -270,8 +286,8 @@
 			{:else}
 				Any supported claim counts as proven{#if info?.levels}; the level records how far its evidence went{/if}.
 			{/if}
-			{#each Object.entries(info?.checks ?? {}) as [l, by] (l)}
-				{' '}<strong>{l}</strong> is checked: a claim reaches it only when the {by} targets it names ran clean (and its properties pass) in its {by} source.
+			{#each Object.entries(info?.checks ?? {}) as [l, { by, within }] (l)}
+				{' '}<strong>{l}</strong> is checked: a claim reaches it only when the {by} targets it names ran clean (and its properties pass) in its {by} source{#if within}, in a run no more than {within} {within === 1 ? 'day' : 'days'} older than the claim{/if}.
 			{/each}
 		</p>
 	</section>
@@ -306,9 +322,10 @@
 								</td>
 								<td>
 									{#if claim?.proven_by?.length || claim?.failing?.length}
+										{@const n = (claim.proven_by?.length ?? 0) + (claim.failing?.length ?? 0)}
 										<div class="tests">
-											{#each claim.proven_by ?? [] as t (t)}<code>{t}</code>{/each}
-											{#each claim.failing ?? [] as t (t)}<code class="failing" title="failing">✕ {t}</code>{/each}
+											{#each claim.proven_by ?? [] as t, i (t)}<span><Code text={t} loc={shards[c.s.index.id]?.locations?.[t]} />{#if i < n - 1},{/if}</span>{/each}
+											{#each claim.failing ?? [] as t, i (t)}<span><Code text="✕ {t}" cls="failing" loc={shards[c.s.index.id]?.locations?.[t]} />{#if (claim.proven_by?.length ?? 0) + i < n - 1},{/if}</span>{/each}
 										</div>
 									{:else}<span class="muted">–</span>{/if}
 								</td>
@@ -334,7 +351,7 @@
 	{#if evidence.length}
 		<section>
 			<h2>Evidence</h2>
-			<p class="muted">The fuzz targets and benchmarks each column names for it; a fuzz target at the version its checks read.</p>
+			<p class="muted">The fuzz targets and benchmarks each column names for it; a fuzz target at the version its checks read. A key opens its file; its values, its chart.</p>
 			<div class="scroll">
 				<table class="support">
 					<thead>
@@ -346,8 +363,10 @@
 							<tr>
 								<th>{r.c.title}</th>
 								<td>{r.kind === 'fuzz' ? 'fuzzed by' : 'benched by'}</td>
-								<td>{#if href}<a class="mono" {href}>{r.key}</a>{:else}<code>{r.key}</code>{/if}</td>
-								<td class="mono small">{r.src ? evValues(r) : `no ${r.kind} source`}{#if r.src && r.vi !== null}{' '}<span class="muted">at {r.src.index.versions[r.vi].label}</span>{/if}</td>
+								<td><Code text={r.key} loc={evLocs[evAt(r)]?.[r.key]} /></td>
+								<td class="mono small">
+									{#if href}<a {href}>{evValues(r)}</a>{:else}{r.src ? evValues(r) : `no ${r.kind} source`}{/if}{#if r.src && r.vi !== null}{' '}<span class="muted">at {r.src.index.versions[r.vi].label}</span>{/if}
+								</td>
 								<td>
 									{#if r.reason === undefined}<span class="muted">–</span>
 									{:else if r.reason === null}<span class="state"><span class="swatch s-pass"></span>ok</span>

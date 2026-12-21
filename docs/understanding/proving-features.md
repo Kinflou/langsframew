@@ -234,6 +234,9 @@ fuzz targets are good ones, only that the ones named ran clean. The defences are
 - Start where the tests are: `passes` for behaviour that has tests.
 - Raise it for features where tests aren't enough evidence (parsers and
   decoders are good candidates for `fuzzed`).
+- Give a checked level a `within` (`{ id: fuzzed, by: fuzz, within: 30 }`)
+  when old fuzzing shouldn't count: a claim then needs a fuzz run no more
+  than that many days before it, or its level drops as `stale`.
 - Leave it out only where saying "supported" is all there is.
 
 `requires` is read from the tip of the language's default branch, so changing

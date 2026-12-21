@@ -41,7 +41,7 @@ When the suite is a corpus of cases the runner puts to the implementation
 
 ```toml
 [dev-dependencies]
-langsframew-runner = { git = "https://github.com/Kinflou/langsframew", tag = "v0.5.3" }
+langsframew-runner = { git = "https://github.com/Kinflou/langsframew", tag = "v0.6.0" }
 ```
 
 Implement `Case` for your cases, and `Request` and `Reply` for their
@@ -50,7 +50,7 @@ questions and answers to drive a process through `Lines` (or
 
 ```rust
 use langsframew_runner::claims::{self, Claim, State, Subject};
-use langsframew_runner::{run_all, Lines};
+use langsframew_runner::{locations, run_all, Lines};
 
 let mut clox = Lines::new(child.stdin.take().unwrap(), BufReader::new(child.stdout.take().unwrap()));
 let outcomes = run_all(&cases, &mut clox)?;
@@ -63,14 +63,17 @@ for (feature, ids) in &features {        // feature id → its case ids
     }
     subject.claims.insert(feature.clone(), claim);
 }
-let report = claims::report(Some(&commit), Some(&run), None, &[subject]);
+let report = claims::report(Some(&commit), Some(&run), None, &[subject], &locations(&cases));
 std::fs::write("clox.claims.json", serde_json::to_string_pretty(&report)?)?;
 ```
 
 `Claim::tested` sets `state` from the outcomes (`unsupported` when every case
 was not implemented, `partial` when some were), and `proven_by` and `failing`
 from the cases that ran. A feature the implementation deliberately leaves
-out is `Claim::new(State::Ignored)`. A report committed to the repository it
+out is `Claim::new(State::Ignored)`. `fuzzed_by` and `benched_by` are the
+caller's to fill, like `level`. A case whose `Case::location` says where its
+file is (a path, and the lines that are the case) gets a link on the site:
+`locations` gathers them into the report's `sources`. A report committed to the repository it
 measures, written by a test rather than in CI, passes no `commit`: the
 collector reads it as measuring the commit that changed it.
 
@@ -115,6 +118,11 @@ collector reads it as measuring the commit that changed it.
 - `commit` is required: `publish-report` refuses a report without it, and
   skips one older than the report already published.
 - `note` and `tracking` (an issue or pull request) show on the cell.
+- A top-level `sources` map can say where each test is, `{ "path", "span"?,
+  "repo"?, "commit"? }` by test id; or the source's `locate` template can,
+  when test ids are paths (`locate: { repo: lox, path: "{key}" }` for a shared
+  suite in the language's repository). The site links each test to its file
+  at the commit that ran; see the data contract's "Locations".
 - `fuzzed_by` names the fuzz targets (or `proptest/<property>`) that exercise
   the feature, and `benched_by` the benchmarks that measure it, as keys of the
   implementation's fuzz and bench sources (see below).
@@ -164,7 +172,7 @@ jobs:
         env:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ./tools/claims.py --log "$RUNNER_TEMP/test.log" --commit "$GITHUB_SHA" --run "$RUN" >clox.claims.json
-      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.5.3
+      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.6.0
         with:
           reports: clox.claims.json
 ```

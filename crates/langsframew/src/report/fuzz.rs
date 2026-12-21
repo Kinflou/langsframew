@@ -11,6 +11,12 @@
 //! are any. A log with no stats (the target didn't build or start) gives a
 //! fragment with `error` set and the numbers null. `proptest` reads the test
 //! harness's `test NAME ... ok` lines.
+//!
+//! A target's file goes in its fragment, and `combine` puts it in the
+//! report's `sources` (DATA.md "Locations"): the one given, or else the one
+//! file git tracks at cargo-fuzz's `**/fuzz_targets/<target>.rs`. A
+//! property's is the one line in git's `.rs` files declaring `fn <name>`, its
+//! name's last segment.
 
 use super::Result;
 use regex::Regex;
@@ -51,7 +57,42 @@ pub struct Target<'a> {
     pub artifacts: &'a Path,
     pub wall_seconds: u64,
     pub toolchain: &'a str,
+    /// The target's file, from the repository's root; found when not given.
+    pub source: Option<&'a str>,
     pub out: &'a Path,
+}
+
+/// git's output in `dir`, when it succeeds.
+fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().ok()?;
+    out.status.success().then(|| String::from_utf8(out.stdout).ok()).flatten()
+}
+
+/// The one file git tracks, under `dir`, at `**/fuzz_targets/<name>.rs`, from
+/// the repository's root; none when there isn't exactly one (or no git).
+fn tracked(dir: &Path, name: &str) -> Option<String> {
+    let text = git(dir, &["ls-files", "--full-name", "-z", "--", &format!(":(glob)**/fuzz_targets/{name}.rs")])?;
+    match text.split('\0').filter(|p| !p.is_empty()).collect::<Vec<_>>()[..] {
+        [one] => Some(one.to_string()),
+        _ => None,
+    }
+}
+
+/// The one line, under `dir`, in a `.rs` file git tracks, declaring the test
+/// `fn` named by `test`'s last segment: `{ path, span }` from the repository's
+/// root; none when there isn't exactly one.
+fn declared(dir: &Path, test: &str) -> Option<Value> {
+    let name = test.rsplit("::").next()?;
+    let pattern = format!("fn[[:space:]]+{}", regex::escape(name));
+    let text = git(dir, &["grep", "-n", "-z", "-w", "-E", "--full-name", "-e", &pattern, "--", "*.rs"])?;
+    match text.lines().collect::<Vec<_>>()[..] {
+        [one] => {
+            let mut f = one.split('\0');
+            let (path, line) = (f.next()?, f.next()?.parse::<u64>().ok()?);
+            Some(json!({"path": path, "span": [line, line]}))
+        }
+        _ => None,
+    }
 }
 
 pub fn target(a: &Target) -> Result<()> {
@@ -72,6 +113,9 @@ pub fn target(a: &Target) -> Result<()> {
     if executions.is_none() {
         fragment["error"] = "libFuzzer printed no final stats: the target didn't run".into();
     }
+    if let Some(path) = a.source.map(str::to_string).or_else(|| tracked(Path::new("."), a.name)) {
+        fragment["source"] = path.into();
+    }
     super::write(a.out, &fragment)
 }
 
@@ -82,9 +126,14 @@ pub fn proptest(log: &Path, cases: u64, out: &Path) -> Result<()> {
         .map(|m| (m[1].to_string(), json!(if &m[2] == "ok" { "pass" } else { "fail" })))
         .collect();
     let empty = properties.is_empty();
+    let sources: Map<String, Value> =
+        properties.keys().filter_map(|p| Some((p.clone(), declared(Path::new("."), p)?))).collect();
     let mut fragment = json!({"cases": cases, "properties": properties});
     if empty {
         fragment["error"] = "the test harness reported no properties: the tests didn't run".into();
+    }
+    if !sources.is_empty() {
+        fragment["sources"] = Value::Object(sources);
     }
     super::write(out, &fragment)
 }
@@ -119,6 +168,7 @@ pub struct Combine<'a> {
 
 pub fn combine(a: &Combine) -> Result<()> {
     let mut targets: BTreeMap<String, Value> = BTreeMap::new();
+    let mut sources: BTreeMap<String, Value> = BTreeMap::new();
     let mut prop = Value::Null;
     let mut toolchains: Vec<String> = Vec::new();
     for path in json_files(a.fragments) {
@@ -129,9 +179,17 @@ pub fn combine(a: &Combine) -> Result<()> {
         match data.remove("target") {
             Some(Value::String(name)) => {
                 toolchains.extend(data.remove("toolchain").and_then(|t| t.as_str().map(str::to_string)));
+                if let Some(path) = data.remove("source") {
+                    sources.insert(name.clone(), json!({ "path": path }));
+                }
                 targets.insert(name, Value::Object(data));
             }
-            _ if data.contains_key("properties") => prop = Value::Object(data),
+            _ if data.contains_key("properties") => {
+                if let Some(Value::Object(s)) = data.remove("sources") {
+                    sources.extend(s.into_iter().map(|(p, at)| (format!("proptest/{p}"), at)));
+                }
+                prop = Value::Object(data)
+            }
             _ => {}
         }
     }
@@ -150,6 +208,9 @@ pub fn combine(a: &Combine) -> Result<()> {
                             "targets": targets, "proptest": prop});
     if let Some(s) = a.subject.filter(|s| !s.is_empty()) {
         report["runtime"] = s.into();
+    }
+    if !sources.is_empty() {
+        report["sources"] = json!(sources);
     }
     super::write(a.report, &report)?;
     if let Some(md) = a.markdown {
@@ -223,6 +284,10 @@ INFO: exiting: 0 time: 21s
 ";
 
     fn run_target(d: &Path, name: &str, log: &str) {
+        run_target_at(d, name, log, None);
+    }
+
+    fn run_target_at(d: &Path, name: &str, log: &str, source: Option<&str>) {
         std::fs::write(d.join(format!("{name}.log")), log).unwrap();
         let corpus = d.join("corpus").join(name);
         std::fs::create_dir_all(&corpus).unwrap();
@@ -235,6 +300,7 @@ INFO: exiting: 0 time: 21s
             artifacts: &d.join("none"),
             wall_seconds: 99,
             toolchain: "rustc 1.0",
+            source,
             out: &out,
         };
         target(&t).unwrap();
@@ -287,6 +353,47 @@ INFO: exiting: 0 time: 21s
         assert_eq!(rep["proptest"], json!({"cases": 100000, "properties": {"a_prop": "pass", "b_prop": "fail"}}));
         assert_eq!(rep["targets"].as_object().unwrap().keys().collect::<Vec<_>>(), ["one"]);
         assert_eq!(rep["runtime"], "rust");
+        assert!(rep.get("sources").is_none());
+        let mut f = read(&d.path().join("stats/proptest.json"));
+        f["sources"] = json!({"a_prop": {"path": "p.rs", "span": [3, 3]}});
+        std::fs::write(d.path().join("stats/proptest.json"), f.to_string()).unwrap();
+        let rep = combined(d.path(), &[], None);
+        assert_eq!(rep["sources"], json!({"proptest/a_prop": {"path": "p.rs", "span": [3, 3]}}));
+        assert!(rep["proptest"].get("sources").is_none());
+    }
+
+    #[test]
+    fn sources() {
+        let d = tempfile::tempdir().unwrap();
+        run_target_at(d.path(), "one", SINGLE, Some("core/fuzz/fuzz_targets/one.rs"));
+        run_target(d.path(), "two", SINGLE);
+        let rep = combined(d.path(), &[], None);
+        assert_eq!(rep["sources"], json!({"one": {"path": "core/fuzz/fuzz_targets/one.rs"}}));
+        assert!(rep["targets"]["one"].get("source").is_none());
+        // Found by cargo-fuzz's layout when git tracks exactly one such file.
+        let repo = d.path().join("repo");
+        let git = |args: &[&str]| {
+            assert!(std::process::Command::new("git").arg("-C").arg(&repo).args(args).status().unwrap().success())
+        };
+        std::fs::create_dir_all(repo.join("a/fuzz/fuzz_targets")).unwrap();
+        std::fs::write(repo.join("a/fuzz/fuzz_targets/decode.rs"), "").unwrap();
+        std::fs::write(repo.join("a/fuzz/fuzz_targets/twice.rs"), "").unwrap();
+        std::fs::create_dir_all(repo.join("b/fuzz_targets")).unwrap();
+        std::fs::write(repo.join("b/fuzz_targets/twice.rs"), "").unwrap();
+        git(&["init", "-q"]);
+        git(&["add", "-A"]);
+        assert_eq!(tracked(&repo.join("a"), "decode").as_deref(), Some("a/fuzz/fuzz_targets/decode.rs"));
+        assert_eq!(tracked(&repo, "twice"), None);
+        assert_eq!(tracked(&repo, "nope"), None);
+        // A property by the one `fn` declaring its name's last segment.
+        std::fs::write(repo.join("a/props.rs"), "use x;\n\n#[test]\nfn  roundtrip(v in any::<u8>()) {}\nfn dup() {}\n")
+            .unwrap();
+        std::fs::write(repo.join("b/props.rs"), "fn dup() {}\nfn roundtrip_more() {}\n").unwrap();
+        git(&["add", "-A"]);
+        assert_eq!(declared(&repo, "props::roundtrip"), Some(json!({"path": "a/props.rs", "span": [4, 4]})));
+        assert_eq!(declared(&repo.join("b"), "dup"), Some(json!({"path": "b/props.rs", "span": [1, 1]})));
+        assert_eq!(declared(&repo, "dup"), None);
+        assert_eq!(declared(&repo, "nope"), None);
     }
 
     #[test]

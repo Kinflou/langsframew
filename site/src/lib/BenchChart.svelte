@@ -1,8 +1,9 @@
 <script lang="ts">
 	import Chart, { type Dot, type SeriesSpec } from './Chart.svelte';
 	import VirtualTable from './VirtualTable.svelte';
+	import FileLink from './FileLink.svelte';
 	import VersionPicker from './VersionPicker.svelte';
-	import { fmtAxis, fmtPct, fmtUnit, unitLabel, type LedgerEntry, type Source } from './data.svelte';
+	import { fmtAxis, fmtPct, fmtUnit, unitLabel, type LedgerEntry, type Location, type Source } from './data.svelte';
 	import { MAX_SERIES, SERIES, pickItems } from './pick';
 	import type { Ctx } from './SourcePage.svelte';
 	import { UrlState } from './url.svelte';
@@ -128,6 +129,17 @@
 	// N versions: the chosen versions (`?v=`) overlaid on the chart.
 	let pins = $derived(ctx.marked.map((i) => ({ x: i, label: versions[i].label })));
 	let at = $derived(ctx.at ?? versions.length - 1);
+	// Each key's file at `at` (DATA.md "Locations").
+	let locs = $state<{ at: number; of: Record<string, Location> }>({ at: -1, of: {} });
+	$effect(() => {
+		const v = at;
+		S.shard<{ locations?: Record<string, Location> }>(v).then(
+			(sh) => {
+				if (v === at) locs = { at: v, of: sh.locations ?? {} };
+			},
+			() => {}
+		);
+	});
 	// The axis unit: the first selected series' (a source's numbers share one unit per kind).
 	let unit = $derived(selected.length ? metrics[selected[0][0]].unit : (metrics[0]?.unit ?? null));
 	let fmtY = $derived((v: number) => fmtAxis(v, unit));
@@ -278,6 +290,7 @@
 			<td title={S.nameOf(metrics[i])}>
 				{#if i in slotOf}<span class="swatch" style:background="var({SERIES[slotOf[i]]})"></span>{/if}
 				{S.nameOf(metrics[i])}
+				<FileLink loc={locs.of[metrics[i].key]} />
 			</td>
 			<td class="num">{(void src.rev, fmtUnit(src.columns[i][at], metrics[i].unit))}</td>
 		</tr>

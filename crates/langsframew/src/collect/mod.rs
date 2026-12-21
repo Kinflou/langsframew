@@ -4,6 +4,7 @@
 pub mod catalog;
 pub mod config;
 pub mod git;
+pub(crate) mod locate;
 pub mod normalise;
 pub mod publish;
 pub mod summary;
@@ -65,7 +66,9 @@ pub struct Row {
 
 /// A version's report, normalised: `rows` maps `(key, metric)` to its value;
 /// `shard` is the per-version file's content; `spread` maps `(key, metric)`
-/// to the value's run-to-run spread, where reported.
+/// to the value's run-to-run spread, where reported; `sources` is the report's
+/// `sources`, and `locations` what they and `locate` resolve to (DATA.md
+/// "Locations").
 #[derive(Clone, Debug, Default)]
 pub struct Norm {
     pub rows: IndexMap<Key, Row>,
@@ -74,6 +77,8 @@ pub struct Norm {
     pub toolchain: Option<String>,
     pub run: Option<String>,
     pub spread: HashMap<Key, Value>,
+    pub sources: Map<String, Value>,
+    pub locations: Map<String, Value>,
 }
 
 pub struct Version {
@@ -180,7 +185,11 @@ impl<'a> Collector<'a> {
     pub fn sync(&mut self, sources: &[Source]) {
         let mut branches: IndexMap<&str, Vec<&str>> = IndexMap::new();
         for s in sources {
-            let repos = [Some(s.repo.as_str()), s.features.as_ref().map(|f| f.repo.as_str())];
+            let repos = [
+                Some(s.repo.as_str()),
+                s.features.as_ref().map(|f| f.repo.as_str()),
+                s.locate.as_ref().map(|l| l.repo.as_str()),
+            ];
             for r in repos.into_iter().flatten().filter(|r| !self.locals.contains_key(*r)) {
                 let bs = branches.entry(r).or_insert_with(|| vec![self.cfgs[r].default_branch.as_str()]);
                 if r == s.repo && !bs.contains(&s.branch.as_str()) {
@@ -374,7 +383,12 @@ impl<'a> Collector<'a> {
         let mut contents = repo.blobs(&blobs)?.into_iter();
         let read = |raw: &[u8]| -> Result<(Value, Norm), String> {
             let report: Value = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
-            let norm = normalise::normaliser(&src.kind)(&report)?;
+            let mut norm = normalise::normaliser(&src.kind)(&report)?;
+            norm.sources = match report.get("sources") {
+                None | Some(Value::Null) => Map::new(),
+                Some(Value::Object(m)) => m.clone(),
+                Some(_) => return Err("`sources` is not an object".into()),
+            };
             Ok((report, norm))
         };
         let mut parsed = Vec::new();
@@ -408,6 +422,8 @@ impl<'a> Collector<'a> {
             versions.push(Version::new(h, commit, date, cycle, norm));
             newest = report;
         }
+        self.locate(src, &mut versions)?;
+        let repo = self.repo(&src.repo)?;
         let tags = tag_map(repo.tags()?);
         let features = if src.kind == "conformance" { Some(self.features_for(src, &newest)?) } else { None };
         let ledger =

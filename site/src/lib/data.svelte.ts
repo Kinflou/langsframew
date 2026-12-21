@@ -120,8 +120,8 @@ export interface Feature {
 	description: string | null;
 	requires: string | null;
 	levels: string[] | null;
-	/** Its levels checked against evidence, and by what: `{ fuzzed: 'fuzz' }`. */
-	checks: Record<string, string> | null;
+	/** Its levels checked against evidence: by what, and the evidence's greatest age in days. */
+	checks: Record<string, { by: string; within: number | null }> | null;
 }
 /** Why a claim's level is below the one it reported (DATA.md "Evidence"). */
 export interface Lowered {
@@ -147,6 +147,22 @@ export interface ConfShard {
 	subjects: Record<string, Record<string, Claim>>;
 	/** The evidence source's version the checks read. */
 	evidence: { fuzz: string | null };
+	locations: Record<string, Location>;
+}
+/** Where a key's or a test's file is, at a commit (DATA.md "Locations"); every shard but ci's has them. */
+export interface Location {
+	path: string;
+	/** `[first, last]` lines, 1-based. */
+	span: [number, number] | null;
+	commit: string;
+	/** False when it's the default branch's tip, not the commit that ran. */
+	pinned: boolean;
+	url: string;
+}
+/** A location as a line: `benches/rpc.rs:80–112 at 4be1c0de`, and when it's unpinned, why it may not be what ran. */
+export function locTitle(loc: Location): string {
+	const span = loc.span ? (loc.span[0] === loc.span[1] ? `:${loc.span[0]}` : `:${loc.span[0]}–${loc.span[1]}`) : '';
+	return `${loc.path}${span} at ${loc.commit.slice(0, 8)}${loc.pinned ? '' : ', the default branch: not necessarily what ran'}`;
 }
 /** `why` as a line: `t2: missing, proptest/p: failing`. */
 export const whyText = (l: Lowered) => l.why.map((w) => (w.key ? `${w.key}: ${w.reason}` : w.reason)).join(', ');

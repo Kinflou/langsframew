@@ -119,6 +119,9 @@ enum Fuzz {
         wall_seconds: u64,
         #[arg(long)]
         toolchain: String,
+        /// The target's file, from the repository's root; else git's one `**/fuzz_targets/<name>.rs`.
+        #[arg(long)]
+        source: Option<String>,
         #[arg(long)]
         out: PathBuf,
     },
@@ -198,7 +201,7 @@ fn main() -> ExitCode {
                 report::coverage::main(&input, &output, &tool, &toolchain)
             }
             Report::Fuzz(f) => match f {
-                Fuzz::Target { name, log, corpus, artifacts, wall_seconds, toolchain, out } => {
+                Fuzz::Target { name, log, corpus, artifacts, wall_seconds, toolchain, source, out } => {
                     report::fuzz::target(&report::fuzz::Target {
                         name: &name,
                         log: &log,
@@ -206,6 +209,7 @@ fn main() -> ExitCode {
                         artifacts: &artifacts,
                         wall_seconds,
                         toolchain: &toolchain,
+                        source: source.as_deref(),
                         out: &out,
                     })
                 }

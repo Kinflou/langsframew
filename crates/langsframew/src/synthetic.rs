@@ -6,9 +6,10 @@
 
 use crate::collect::config::Component;
 use crate::collect::git::Tag;
+use crate::collect::locate::keys;
 use crate::collect::normalise::{self, normaliser};
 use crate::collect::publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
-use crate::collect::{UNRELEASED, Version};
+use crate::collect::{Norm, UNRELEASED, Version};
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -120,6 +121,7 @@ impl Emitter<'_> {
                 normaliser(kind)(&rep).expect("a synthetic report normalises")
             };
             norm.commit = Some(commit.clone());
+            norm.locations = locations(kind, &norm, commit);
             versions.push(Version::new(vid.clone(), commit.clone(), date.clone(), cycle.clone(), norm));
         }
         let meta = Meta {
@@ -138,6 +140,39 @@ impl Emitter<'_> {
         self.entries.push(manifest_entry(&meta, Ok(index)));
         Ok(versions)
     }
+}
+
+/// Where each key's file is, as a report's `sources` would say: benchmarks in a
+/// file per suite, fuzz targets in cargo-fuzz's layout, properties in one file,
+/// a conformance case in its feature's file; the rest nowhere.
+fn locations(kind: &str, norm: &Norm, commit: &str) -> Map<String, Value> {
+    let at = |path: String, first: u64, len: u64| {
+        let span = [first, first + len - 1];
+        let url = format!("https://example.invalid/syn/blob/{commit}/{path}#L{}-L{}", span[0], span[1]);
+        json!({"path": path, "span": span, "commit": commit, "pinned": true, "url": url})
+    };
+    // A key's place in its file: a stable number from its name.
+    let line = |k: &str| k.bytes().fold(0u64, |n, b| (n * 31 + b as u64) % 997) % 400 + 1;
+    keys(kind, norm)
+        .into_iter()
+        .filter_map(|k| {
+            let loc = match (kind, k.split_once('/')) {
+                ("bench", Some((suite, _))) => at(format!("benches/{suite}.rs"), line(&k), 14),
+                ("fuzz", Some(("proptest", p))) => at("tests/properties.rs".into(), line(p), 9),
+                ("fuzz", None) if k != "proptest" => {
+                    let path = format!("fuzz/fuzz_targets/{k}.rs");
+                    let url = format!("https://example.invalid/syn/blob/{commit}/{path}");
+                    json!({"path": path, "span": null, "commit": commit, "pinned": true, "url": url})
+                }
+                ("conformance", Some(_)) => {
+                    let (feature, case) = k.rsplit_once('/').expect("<feature>/<case>");
+                    at(format!("tests/{feature}.lox"), if case == "a" { 1 } else { 12 }, 10)
+                }
+                _ => return None,
+            };
+            Some((k, loc))
+        })
+        .collect()
 }
 
 /// A run-to-run spread like the real TypeScript report's, to 6 decimals.
@@ -232,7 +267,8 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         "ignored",
         "unsupported",
     ];
-    // `fuzzed` is checked against the fuzz source; every fourth feature requires it, every other one `passes`
+    // `fuzzed` is checked against the fuzz source, no more than three days old; every fourth feature
+    // requires it, every other one `passes`
     let ladder = ["builds", "passes", "fuzzed"];
     let feats: Vec<String> = (0..20 * scale).map(|f| format!("group-{}/feature-{f}", f / 5)).collect();
     let features: Map<String, Value> = feats
@@ -241,7 +277,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         .map(|(k, f)| {
             let requires = if k % 4 == 3 { Some("fuzzed") } else { (k % 2 == 1).then_some("passes") };
             (f.clone(), json!({"title": f.rsplit('/').next().unwrap().replace('-', " "), "description": format!("synthetic {f}"),
-                               "requires": requires, "levels": ladder, "checks": {"fuzzed": "fuzz"}}))
+                               "requires": requires, "levels": ladder, "checks": {"fuzzed": {"by": "fuzz", "within": 3}}}))
         })
         .collect();
     // Runtime A's claims name its fuzz targets (0-3) and benchmarks; runtime B has no fuzz source, so

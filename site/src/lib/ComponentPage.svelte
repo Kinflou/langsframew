@@ -6,9 +6,11 @@
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import VirtualTable from './VirtualTable.svelte';
-	import { KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, loadSource, parseSubject, shortDate, under, type ComponentInfo, type Kind, type Metric, type Source, type Value } from './data.svelte';
+	import Code from './Code.svelte';
+	import FileLink from './FileLink.svelte';
+	import { KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, loadSource, parseSubject, shortDate, under, type ComponentInfo, type Kind, type Location, type Metric, type Source, type Value } from './data.svelte';
 
-	type ConfShard = { subjects: Record<string, Record<string, { proven_by: string[] | null; failing: string[] | null }>> };
+	type ConfShard = { subjects: Record<string, Record<string, { proven_by: string[] | null; failing: string[] | null }>>; locations?: Record<string, Location> };
 	interface Column {
 		src: Source;
 		subject: string;
@@ -53,9 +55,12 @@
 						loadSource(sid).then(
 							async (s) => {
 								await s.loadInitial();
-								if (s.index.kind === 'conformance')
+								// The newest shard: a conformance source's claims, and every source's locations.
+								if (s.index.kind !== 'ci')
 									s.shard<ConfShard>(s.latest()).then(
-										(x) => (shards[sid] = x),
+										(x) => {
+											shards[sid] = x;
+										},
 										(e) => problems.push(`${s.index.title}: ${e}`)
 									);
 								return s;
@@ -232,9 +237,10 @@
 											{:else}
 												<a class="state" href={cellHref(sec.matrix, c, f.id)}><span class="swatch s-{v ?? 'none'}"></span>{v ?? 'not listed'}</a>
 												{#if claim?.proven_by?.length || claim?.failing?.length}
+													{@const n = (claim.proven_by?.length ?? 0) + (claim.failing?.length ?? 0)}
 													<div class="tests">
-														{#each claim.proven_by ?? [] as t (t)}<code>{t}</code>{/each}
-														{#each claim.failing ?? [] as t (t)}<code class="failing" title="failing">✕ {t}</code>{/each}
+											{#each claim.proven_by ?? [] as t, i (t)}<span><Code text={t} loc={shards[c.src.index.id]?.locations?.[t]} />{#if i < n - 1},{/if}</span>{/each}
+														{#each claim.failing ?? [] as t, i (t)}<span><Code text="✕ {t}" cls="failing" loc={shards[c.src.index.id]?.locations?.[t]} />{#if (claim.proven_by?.length ?? 0) + i < n - 1},{/if}</span>{/each}
 													</div>
 												{/if}
 											{/if}
@@ -259,8 +265,11 @@
 					{#snippet row(r: Table['rows'][number])}
 						{@const vals = r.at.map((i) => newest(s, i))}
 						{@const vi = Math.max(-1, ...vals.map((x) => x?.vi ?? -1))}
+						{@const loc = shards[s.index.id]?.locations?.[r.key]}
 						<tr>
-							<td title={r.key}><a href={rowHref(s, r.key, t.metrics)}>{r.key}</a></td>
+							<td title={r.key}>
+								<a href={rowHref(s, r.key, t.metrics)}>{r.key}</a>{' '}<FileLink {loc} />
+							</td>
 							{#each vals as x, k (k)}
 								{@const m = metricOf(s, r.at[k])}
 								<td class="num">
@@ -330,9 +339,6 @@
 		gap: 2px 6px;
 		margin-top: 2px;
 		font-size: 12px;
-	}
-	.failing {
-		color: var(--critical);
 	}
 	section :global(.vt) {
 		margin-top: 8px;
