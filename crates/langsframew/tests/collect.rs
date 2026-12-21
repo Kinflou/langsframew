@@ -169,7 +169,7 @@ fn fixture() -> &'static Fixture {
                 (
                     "suite/catalog.yaml",
                     "project: lox\nsuite: suite/tests.json\nfeature:\n  - id: strings\n    tests: [t/*]\n    since: '0.1.0'\n  \
-                     - id: maps\n    since: unreleased\n    replaces: [dicts]\n"
+                     - id: maps\n    since: unreleased\n    replaces: [dicts]\n  - id: sets\n    since: unreleased\n"
                         .into(),
                 ),
                 ("suite/since.yaml", "project: lox\nfeature:\n  - id: strings\n    since: '9.9'\n".into()),
@@ -229,7 +229,10 @@ fn fixture() -> &'static Fixture {
                                      "classes": {"state": "supported", "level": "fuzzed",
                                                  "fuzzed_by": ["t2", "proptest/p_bad", "nope"]},
                                      "maps": {"state": "supported", "level": "fuzzed", "fuzzed_by": ["t1"]}}));
-        commit(&w, &[("claims.json", cl3)], "cl3", "2026-01-05T09:40:00+00:00");
+        // Checked against the one release: features added since are `n/a`, or `premature` when claimed.
+        let mut cl3: Value = serde_json::from_str(&cl3).unwrap();
+        cl3["against"] = json!("0.1.0");
+        commit(&w, &[("claims.json", cl3.to_string())], "cl3", "2026-01-05T09:40:00+00:00");
         git(&w, &["checkout", "-q", "main"], None);
         let clone = root.join("clone");
         let o = Command::new("git").args(["clone", "-q"]).arg(&w).arg(&clone).output().unwrap();
@@ -835,7 +838,7 @@ fn conformance_runtime_shape() {
                                                   "lowered": null, "proven_by": ["a", "b"], "fuzzed_by": null,
                                                   "benched_by": null, "note": null, "tracking": null, "failing": null,
                                                   "flags": null, "absent": null}}},
-               "evidence": {"fuzz": null}})
+               "against": {}, "evidence": {"fuzz": null}})
     );
     assert_eq!(
         chunk(out, &idx["versions"][1]["shard"])["subjects"]["rust"]["handshake"],
@@ -1240,6 +1243,17 @@ fn catalog_tests_decide() {
         (&idx["features"]["maps"]["since"], &idx["features"]["maps"]["replaces"]),
         (&json!("unreleased"), &json!(["dicts"]))
     );
+    // cl3 is checked against 0.1.0: `sets` is `n/a`; `maps`, claimed, is flagged `premature`.
+    let last = |idx: &Value, k: &str, m: &str| {
+        let at = idx["metrics"].as_array().unwrap().iter().position(|x| x["key"] == k && x["metric"] == m)?;
+        let chunk = chunk(&o.out, &idx["cycles"].as_array().unwrap().last().unwrap()["chunk"]);
+        chunk["values"][at].as_array().unwrap().last().cloned()
+    };
+    assert_eq!(last(&idx, "clox[target=x86]/sets", "verdict"), Some(json!("n/a")));
+    assert_eq!(last(&idx, "clox[target=x86]/maps", "premature"), Some(json!(true)));
+    assert_eq!(last(&idx, "clox[target=x86]/strings", "premature"), None);
+    let shard = chunk(&o.out, &idx["versions"].as_array().unwrap().last().unwrap()["shard"]);
+    assert_eq!(shard["against"], json!({"clox[target=x86]": "0.1.0"}));
     // `strings` is supported with no `requires` at cl2, but names none of its tests.
     let col = "clox[target=x86]";
     let shard = chunk(&o.out, &idx["versions"][1]["shard"]);

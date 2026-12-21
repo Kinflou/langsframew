@@ -63,7 +63,7 @@ for (feature, ids) in &features {        // feature id → its case ids
     }
     subject.claims.insert(feature.clone(), claim);
 }
-let report = claims::report(Some(&commit), Some(&run), None, &[subject], &locations(&cases));
+let report = claims::report(Some(&commit), Some(&run), None, Some("1.1"), &[subject], &locations(&cases));
 std::fs::write("clox.claims.json", serde_json::to_string_pretty(&report)?)?;
 ```
 
@@ -74,7 +74,11 @@ from the cases that ran. A feature the implementation deliberately leaves
 out is `Claim::new(State::Ignored)`. `fuzzed_by` and `benched_by` are the
 caller's to fill, like `level`. A case whose `Case::location` says where its
 file is (a path, and the lines that are the case) gets a link on the site:
-`locations` gathers them into the report's `sources`. A report committed to the repository it
+`locations` gathers them into the report's `sources`. `against` is the
+release of the language the cases come from (`Some("1.1")`, or
+`Some("unreleased")` for its tip): features added after it are `n/a` rather
+than missing (see the [data contract](../reference/DATA.md), "Catalog
+versions"); `None` checks every feature. A report committed to the repository it
 measures, written by a test rather than in CI, passes no `commit`: the
 collector reads it as measuring the commit that changed it.
 
