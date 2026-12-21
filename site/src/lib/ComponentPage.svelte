@@ -24,6 +24,7 @@
 		id: string;
 		title: string;
 		description: string | null;
+		retired: boolean;
 	}
 	interface Table {
 		label: string;
@@ -107,16 +108,16 @@
 			}
 			for (const [subject, rows] of subjects) cols.push({ src: s, subject, ...parseSubject(subject), rows });
 		}
-		// The catalogs' features, in their order, that a column has a claim for; then any other it has.
+		// The catalogs' features, in their order, that a column has a claim for; then the retired ones it has.
 		const have = new Set(cols.flatMap((c) => [...c.rows.keys()]));
 		const seen = new Map<string, Feature>();
 		for (const s of sl)
 			for (const [fid, f] of Object.entries(s.index.features ?? {}))
-				if (have.has(fid) && !seen.has(fid)) seen.set(fid, { id: fid, title: (f.title ?? fid).replaceAll('`', ''), description: f.description });
-		for (const fid of have) if (!seen.has(fid)) seen.set(fid, { id: fid, title: fid, description: null });
+				if (have.has(fid) && !seen.has(fid)) seen.set(fid, { id: fid, title: (f.title ?? fid).replaceAll('`', ''), description: f.description, retired: f.retired });
+		for (const fid of have) if (!seen.has(fid)) seen.set(fid, { id: fid, title: fid, description: null, retired: true });
 		// Grouped by the id's first segment, as on the matrix.
 		const groups = new Map<string, Feature[]>();
-		for (const f of seen.values()) {
+		for (const f of [...seen.values()].sort((a, b) => Number(a.retired) - Number(b.retired))) {
 			const cut = f.id.indexOf('/');
 			const g = cut < 0 ? '' : f.id.slice(0, cut);
 			if (!groups.has(g)) groups.set(g, []);
@@ -164,6 +165,7 @@
 			of = 0;
 		for (const c of cols)
 			for (const f of feats) {
+				if (f.retired) continue;
 				const v = verdict(c, f.id);
 				if (v === undefined || v === null) continue;
 				of++;
@@ -230,8 +232,8 @@
 								<tr class="group"><th colspan={sec.cols.length + 1}>{g.name || '(no group)'} <span class="muted">· {tally(sec.cols, g.feats)}</span></th></tr>
 							{/if}
 							{#each g.feats as f (f.id)}
-								<tr>
-									<td class="feat" title={f.description ?? undefined}><a class="flink" href={featureHref(sec.matrix, f.id)}>{f.title}</a><div class="muted mono">{f.id}</div></td>
+								<tr class:retired={f.retired}>
+									<td class="feat" title={[f.description, f.retired && 'retired: no longer in the catalog'].filter(Boolean).join('\n') || undefined}><a class="flink" href={featureHref(sec.matrix, f.id)}>{f.title}</a><div class="muted mono">{f.id}</div></td>
 									{#each sec.cols as c (`${c.src.index.id}.${c.subject}`)}
 										{@const v = verdict(c, f.id)}
 										{@const claim = shards[c.src.index.id]?.subjects?.[c.subject]?.[f.id]}
@@ -308,6 +310,9 @@
 	.features thead th {
 		background: var(--surface-2);
 		white-space: nowrap;
+	}
+	.features tr.retired {
+		opacity: 0.55;
 	}
 	.features tr.group th {
 		background: var(--surface-2);

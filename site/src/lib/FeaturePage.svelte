@@ -259,7 +259,7 @@
 	<a href={under('/conformance/')}>Conformance</a> / <a href={under(`/conformance/${matrix}/`)}>{matrix}</a>{#if group}{' '}/ {group}{/if}
 </p>
 <h1>{title}</h1>
-<p class="muted mono">{feature}</p>
+<p class="muted mono">{feature}{#if info?.retired}{' '}· retired: no longer in the catalog{/if}</p>
 {#if info?.description}<p class="secondary">{info.description}</p>{/if}
 {#if err}<p class="error">{err}</p>{/if}
 {#each unpublished as u (u.id)}

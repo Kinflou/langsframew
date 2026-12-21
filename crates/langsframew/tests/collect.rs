@@ -173,6 +173,8 @@ fn fixture() -> &'static Fixture {
                         .into(),
                 ),
                 ("suite/since.yaml", "project: lox\nfeature:\n  - id: strings\n    since: '9.9'\n".into()),
+                ("suite/rename.yaml", "project: lox\nfeature:\n  - id: closures2\n    replaces: [closures]\n  - id: strings\n".into()),
+                ("suite/clash.yaml", "project: lox\nfeature:\n  - id: strings\n    replaces: [closures]\n".into()),
                 ("suite/no-suite.yaml", "project: lox\nsuite: suite/nope.json\nfeature:\n  - id: strings\n".into()),
                 ("suite/other.yaml", "project: other\nfeature:\n  - id: strings\n".into()),
                 ("suite/anonymous.yaml", "feature:\n  - id: strings\n".into()),
@@ -800,9 +802,9 @@ fn conformance_runtime_shape() {
     assert_eq!(
         idx["features"],
         json!({"envelope": {"title": "Envelope", "description": "d1", "requires": null, "levels": null, "checks": null, "tests": null,
-                            "since": null, "replaces": null},
+                            "since": null, "replaces": null, "retired": false},
                "handshake": {"title": "Handshake", "description": "d2", "requires": null, "levels": null, "checks": null, "tests": null,
-                             "since": null, "replaces": null}})
+                             "since": null, "replaces": null, "retired": false}})
     );
     let keys: Vec<(Value, Value)> =
         idx["metrics"].as_array().unwrap().iter().map(|m| (m["key"].clone(), m["metric"].clone())).collect();
@@ -851,7 +853,8 @@ fn claims_verdicts() {
     assert_eq!(
         idx["features"]["closures"],
         json!({"title": "Closures", "description": null, "requires": "passes", "levels": ["builds", "passes", "fuzzed"],
-               "checks": {"fuzzed": {"by": "fuzz", "within": null}}, "tests": null, "since": null, "replaces": null})
+               "checks": {"fuzzed": {"by": "fuzz", "within": null}}, "tests": null, "since": null, "replaces": null,
+               "retired": false})
     );
     assert_eq!(idx["features"]["strings"]["requires"], Value::Null);
     assert_eq!(strs(&idx["versions"], "commit"), [&f.c[0], &f.c[2], &f.c[3]].map(|c| json!(c)).to_vec());
@@ -1211,6 +1214,8 @@ fn catalog_tests_decide() {
         ("anon", "anonymous.yaml"),
         ("toml", "catalog.toml"),
         ("since", "since.yaml"),
+        ("rename", "rename.yaml"),
+        ("clash", "clash.yaml"),
     ];
     let o = f.opts("out-suite", &srcs.map(|(id, c)| src(id, c)).concat(), "suite.yaml");
     assert_eq!(collect::run(&o, None), 0);
@@ -1220,6 +1225,7 @@ fn catalog_tests_decide() {
         ("anon", "no `project`"),
         ("toml", "TOML"),
         ("since", "`since` 9.9 isn't a release"),
+        ("clash", "claims both closures and strings, which are strings"),
     ] {
         let (entry, _) = load(&o.out, id);
         assert_eq!(entry["status"], "unpublished");
@@ -1246,4 +1252,22 @@ fn catalog_tests_decide() {
         .unwrap();
     let values = &chunk(&o.out, &idx["cycles"].as_array().unwrap().last().unwrap()["chunk"])["values"][at];
     assert!(values.as_array().unwrap().iter().all(|v| *v != "proven"), "{values}");
+
+    // `closures` is read as `closures2`, with its history; `classes` and `maps` aren't in the catalog.
+    let idx = load(&o.out, "rename").1.unwrap();
+    let fs = idx["features"].as_object().unwrap();
+    assert_eq!(fs.keys().collect::<Vec<_>>(), ["classes", "closures2", "maps", "strings"]);
+    assert_eq!(
+        fs.values().map(|f| f["retired"].clone()).collect::<Vec<_>>(),
+        json!([true, false, true, false]).as_array().unwrap().clone()
+    );
+    assert!(idx["metrics"].as_array().unwrap().iter().all(|m| !m["key"].as_str().unwrap().ends_with("/closures")));
+    let at = idx["metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|m| m["key"] == format!("{col}/closures2") && m["metric"] == "verdict")
+        .unwrap();
+    let values = &chunk(&o.out, &idx["cycles"].as_array().unwrap().last().unwrap()["chunk"])["values"][at];
+    assert_eq!(values.as_array().unwrap().last().unwrap(), "regressed", "{values}");
 }

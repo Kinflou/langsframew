@@ -140,6 +140,8 @@ export interface Feature {
 	since: string | null;
 	/** The ids it had before. */
 	replaces: string[] | null;
+	/** No longer in the catalog, but claimed at some version (DATA.md "Renames"). */
+	retired: boolean;
 }
 /** Why a claim's level is below the one it reported (DATA.md "Evidence"). */
 export interface Lowered {
