@@ -1,4 +1,4 @@
-// Reads the dataset described in DATA.md (format 2) and nothing else.
+// Reads the dataset described in DATA.md (format 3) and nothing else.
 // Every file is fetched at most once and kept in memory.
 import { resolve } from '$app/paths';
 
@@ -15,7 +15,7 @@ export const KINDS: { kind: Kind; label: string }[] = [
 	{ kind: 'ci', label: 'CI' }
 ];
 export const kindLabel = (k: string) => KINDS.find((x) => x.kind === k)?.label ?? k;
-export type Value = number | string | null;
+export type Value = number | string | boolean | null;
 
 export interface ManifestSource {
 	id: string;
@@ -193,7 +193,7 @@ interface Chunk {
 	spread?: ((number | null)[] | null)[];
 }
 
-export const FORMAT = 2;
+export const FORMAT = 3;
 
 const files = new Map<string, Promise<unknown>>();
 
@@ -405,6 +405,7 @@ export function directionOf(m: Metric, kind: Kind): number {
 export function fmtUnit(v: Value | undefined, unit: string | null, signed = false): string {
 	if (v === null || v === undefined) return '–';
 	if (typeof v === 'string') return v;
+	if (typeof v === 'boolean') return v ? 'yes' : '–';
 	const sign = signed && v > 0 ? '+' : '';
 	if (unit === 'bytes') {
 		const a = Math.abs(v);

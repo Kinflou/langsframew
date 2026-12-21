@@ -170,7 +170,7 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 2,
+  "format": 3,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
   "project": { "title": "Example Observatory",
@@ -479,17 +479,21 @@ Input, any of three shapes:
     (see "Evidence"), or `null`. Only when the claim has a `level` field. A
     level that isn't on the feature's ladder is `null`.
   - `metric` = `"verdict"`: computed by the collector, see "Verdicts".
+  - `metric` = `"contradicted"`: `true` when the claim is flagged (see
+    "Verdicts"). Only at the versions where it is.
 
 - `index.features`: the source's catalog: `features` in the sources file, else
   its matrix's `catalog`, else the newest version's own `features` list (a
   generator file has one).
 
-- Shard: `{ "subjects": { "<subject>": { "<feature>": { state, level, reported_level, lowered, proven_by, failing, fuzzed_by, benched_by, note, tracking } } } }`
+- Shard: `{ "subjects": { "<subject>": { "<feature>": { state, level, reported_level, lowered, proven_by, failing, fuzzed_by, benched_by, note, tracking, flags } } } }`
   with absent fields as `null` and `proven_by` / `failing` / `fuzzed_by` /
   `benched_by` as sorted lists (`null` when absent). `level` is the checked
   level, as in the `level` row (`null` for a level not on the ladder);
   `reported_level` is as reported. `lowered` is `null`, or why `level` is
-  below `reported_level` (see "Evidence"). A shard also carries
+  below `reported_level` (see "Evidence"). `flags` is `null`, or
+  `{ "<flag>": [ids] }` for each flag the claim carries: for `contradicted`,
+  its `failing` ids (see "Verdicts"). A shard also carries
   `"evidence": { "fuzz": "<version id>" | null }`: the evidence source's
   version the checks read. `since` is not carried.
 
@@ -576,8 +580,8 @@ Per claim (a column and a feature) per version, in version order:
 
 | `verdict` | When |
 |---|---|
-| `"proven"` | `state` is `supported`, and the feature has no `requires` or `level` is at or above it |
-| `"unproven"` | `state` is `supported`, and `level` is below `requires` or `null` |
+| `"proven"` | `state` is `supported`, `failing` is empty or absent, and the feature has no `requires` or `level` is at or above it |
+| `"unproven"` | `state` is `supported`, and `level` is below `requires` or `null`, or `failing` isn't empty |
 | `"partial"` / `"ignored"` / `"unsupported"` | the `state` |
 | `"regressed"` | any of the above but `proven`, when an earlier version of the same source had it `proven` |
 | `null` | `state` is `null` |
@@ -586,6 +590,11 @@ An `acknowledged` entry in the source's ledger (see "Ledgers") forgets,
 from its version on, that its claim was ever proven: a drop at that version is
 its state, not `regressed`. A later drop, after the claim is proven again, is
 a regression again.
+
+A `supported` claim with `failing` tests is flagged **`contradicted`**: the
+claim says one thing, its evidence another, so it isn't `proven` at any
+level. `partial` with `failing` isn't flagged, since that's how `partial`
+explains itself.
 
 `level` here is the checked level (see "Evidence"): a claim reported at
 `fuzzed` whose fuzz target found a crash is `unproven` when the feature

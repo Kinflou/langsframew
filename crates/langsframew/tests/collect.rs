@@ -623,7 +623,7 @@ fn unpublished_path_missing() {
 #[test]
 fn manifest() {
     let m = read(&out().join("manifest.json"));
-    assert_eq!(m["format"], 2);
+    assert_eq!(m["format"], 3);
     assert_eq!(
         strs(&m["sources"], "id"),
         json!(["bench", "wire", "claims", "fuzz", "gone"]).as_array().unwrap().clone()
@@ -831,13 +831,15 @@ fn conformance_runtime_shape() {
         shard,
         json!({"subjects": {"rust": {"envelope": {"state": "supported", "level": null, "reported_level": null,
                                                   "lowered": null, "proven_by": ["a", "b"], "fuzzed_by": null,
-                                                  "benched_by": null, "note": null, "tracking": null, "failing": null}}},
+                                                  "benched_by": null, "note": null, "tracking": null, "failing": null,
+                                                  "flags": null}}},
                "evidence": {"fuzz": null}})
     );
     assert_eq!(
         chunk(out, &idx["versions"][1]["shard"])["subjects"]["rust"]["handshake"],
         json!({"state": "ignored", "level": null, "reported_level": null, "lowered": null, "proven_by": null,
-               "fuzzed_by": null, "benched_by": null, "note": null, "tracking": null, "failing": ["y", "z"]})
+               "fuzzed_by": null, "benched_by": null, "note": null, "tracking": null, "failing": ["y", "z"],
+               "flags": null})
     );
     assert_eq!(idx["evidence"], json!({"fuzz": null, "bench": null}));
 }

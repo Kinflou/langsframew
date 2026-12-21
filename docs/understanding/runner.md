@@ -46,8 +46,8 @@ answer, because a claim keeps two questions apart:
 
 | The case | Says about the feature | In the claim |
 |---|---|---|
-| passed | it works | `state: supported`, counted for `level` |
-| failed | it's there, but wrong | `state: supported`, listed in `failing` |
+| passed | it works | counted for `level`; `state: supported` when every case passed |
+| failed | it's there, but wrong | `state: partial`, listed in `failing` |
 | not implemented | it isn't there | `state: unsupported` (or `partial`, when only some cases were) |
 
 Without `NotImplemented`, a feature an implementation hasn't started reads

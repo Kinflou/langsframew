@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-pub const FORMAT: i64 = 2;
+pub const FORMAT: i64 = 3;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];
 pub const UNRELEASED: &str = "unreleased";
 const CI_EVENTS: [&str; 3] = ["push", "schedule", "workflow_dispatch"];
