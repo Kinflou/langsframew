@@ -396,14 +396,10 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                     }
                     subs.push(match &axes {
                         Some(axes) => json!({"name": s, "axes": axes, "claims": claims}),
-                        None => json!({"name": s, "support": claims}),
+                        None => json!({"name": s, "claims": claims}),
                     });
                 }
-                if axes.is_some() {
-                    json!({"format": 1, "commit": commit, "subjects": subs})
-                } else {
-                    json!({ "generators": subs })
-                }
+                json!({"format": 1, "commit": commit, "subjects": subs})
             },
         )?;
     }

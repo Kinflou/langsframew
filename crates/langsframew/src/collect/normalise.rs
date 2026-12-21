@@ -157,29 +157,17 @@ fn sorted_list(v: Option<&Value>) -> Result<Value> {
 
 pub fn conformance(rep: &Value) -> Result<Norm> {
     let rep = object(rep)?;
-    let mut norm = Norm::default();
+    let list = rep.get("subjects").and_then(Value::as_array).ok_or("no `subjects` list")?;
     let mut subjects: Vec<(String, Option<&Value>)> = Vec::new();
-    if let Some(Value::Array(list)) = rep.get("subjects") {
-        for x in list {
-            let x = object(x)?;
-            subjects.push((claims_column(x.get("name"), x.get("axes"))?, x.get("claims")));
-        }
-        norm = norm.envelope(rep);
-    } else if let Some(Value::Array(list)) = rep.get("generators") {
-        for g in list {
-            let name = g.get("name").and_then(Value::as_str).ok_or("a generator needs a `name`")?;
-            subjects.push((name.to_string(), g.get("support")));
-        }
-    } else if let Some(support @ Value::Object(_)) = rep.get("support") {
-        let name = rep.get("runtime").and_then(Value::as_str).filter(|r| !r.is_empty()).unwrap_or("runtime");
-        subjects.push((name.to_string(), Some(support)));
-    } else {
-        return Err("none of `subjects`, `generators` or `support`".into());
+    for x in list {
+        let x = object(x)?;
+        subjects.push((claims_column(x.get("name"), x.get("axes"))?, x.get("claims")));
     }
+    let mut norm = Norm::default().envelope(rep);
     let mut shard = Map::new();
-    for (subject, support) in subjects {
+    for (subject, claims) in subjects {
         let mut sh = Map::new();
-        for (feat, s) in entries(support, "support")? {
+        for (feat, s) in entries(claims, "claims")? {
             let k = format!("{subject}/{feat}");
             let empty = Map::new();
             let s = s.as_object().unwrap_or(&empty);
@@ -516,7 +504,7 @@ mod tests {
 
     /// A conformance version at `date` with one claim per `(feature, claim)`.
     fn claims_at(date: &str, claims: Value) -> Version {
-        let n = conformance(&json!({"runtime": "r", "support": claims})).unwrap();
+        let n = conformance(&json!({"subjects": [{"name": "r", "claims": claims}]})).unwrap();
         Version::new(date.into(), date.into(), date.into(), "unreleased".into(), n)
     }
 
@@ -614,21 +602,6 @@ mod tests {
     }
 
     #[test]
-    fn conformance_generators_shape() {
-        let n = conformance(&json!({
-            "features": [{"id": "f"}],
-            "generators": [
-                {"name": "rust", "support": {"f": {"state": "supported", "proven_by": ["b", "a"], "since": "1"}}},
-                {"name": "ts", "support": {"f": {"state": "bogus"}}}]}))
-        .unwrap();
-        assert_eq!(vals(&n), map(&[(("rust/f", "state"), json!("supported")), (("ts/f", "state"), Value::Null)]));
-        let rust = &n.shard["subjects"]["rust"]["f"];
-        assert_eq!(rust["proven_by"], json!(["a", "b"]));
-        assert!(rust.get("since").is_none());
-        assert_eq!(n.shard["subjects"]["ts"]["f"]["state"], Value::Null);
-    }
-
-    #[test]
     fn claims_columns() {
         assert_eq!(claims_column(Some(&json!("clox")), Some(&json!({"b": "2", "a": "1"}))).unwrap(), "clox[a=1,b=2]");
         assert_eq!(claims_column(Some(&json!("clox")), None).unwrap(), "clox");
@@ -643,8 +616,25 @@ mod tests {
     }
 
     #[test]
+    fn conformance_claims() {
+        let n = conformance(&json!({"commit": "c", "subjects": [
+            {"name": "rust", "claims": {"f": {"state": "supported", "proven_by": ["b", "a"]}}},
+            {"name": "ts", "claims": {"f": {"state": "bogus"}}}]}))
+        .unwrap();
+        assert_eq!(vals(&n), map(&[(("rust/f", "state"), json!("supported")), (("ts/f", "state"), Value::Null)]));
+        assert_eq!(n.shard["subjects"]["rust"]["f"]["proven_by"], json!(["a", "b"]));
+        assert_eq!(n.commit.as_deref(), Some("c"));
+    }
+
+    #[test]
     fn conformance_rejects_other_shapes() {
-        assert!(conformance(&json!({"hello": 1})).is_err());
+        for rep in [
+            json!({"hello": 1}),
+            json!({"features": [], "generators": [{"name": "rust", "support": {}}]}),
+            json!({"runtime": "rust", "support": {}}),
+        ] {
+            assert!(conformance(&rep).is_err(), "{rep}");
+        }
     }
 
     #[test]

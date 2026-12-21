@@ -238,10 +238,8 @@ impl<'a> Collector<'a> {
         repo.file(&repo.branch(&branch)?, path)
     }
 
-    fn features_for(&mut self, src: &Source, newest: &Value) -> Result<Map<String, Value>, SourceError> {
-        let Some(spec) = &src.features else {
-            return Ok(catalog::feature_map(newest).unwrap_or_default());
-        };
+    fn features_for(&mut self, src: &Source) -> Result<Map<String, Value>, SourceError> {
+        let Some(spec) = &src.features else { return Ok(Map::new()) };
         let Some(raw) = self.read_default(&spec.repo, &spec.path)? else {
             let branch = &self.cfgs[&spec.repo].default_branch;
             return Err(SourceError(format!("features file {} not found on {branch}", spec.path)));
@@ -403,7 +401,7 @@ impl<'a> Collector<'a> {
         let commits = repo.history(&repo.branch(&src.branch)?, path)?;
         let blobs: Vec<String> = commits.iter().filter_map(|c| c.2.clone()).collect();
         let mut contents = repo.blobs(&blobs)?.into_iter();
-        let read = |raw: &[u8]| -> Result<(Value, Norm), String> {
+        let read = |raw: &[u8]| -> Result<Norm, String> {
             let report: Value = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
             let mut norm = normalise::normaliser(&src.kind)(&report)?;
             norm.sources = match report.get("sources") {
@@ -411,24 +409,23 @@ impl<'a> Collector<'a> {
                 Some(Value::Object(m)) => m.clone(),
                 Some(_) => return Err("`sources` is not an object".into()),
             };
-            Ok((report, norm))
+            Ok(norm)
         };
         let mut parsed = Vec::new();
         for (h, date, blob) in commits {
             let Some(raw) = blob.and_then(|_| contents.next().flatten()) else { continue }; // the commit deleted the file
-            let (report, norm) =
+            let norm =
                 read(&raw).map_err(|e| SourceError(format!("report at {} doesn't parse: {e}", prefix(&h, 10))))?;
-            parsed.push((h, date, report, norm));
+            parsed.push((h, date, norm));
         }
         if parsed.is_empty() {
             return Err(SourceError(format!("path not found on branch {}", src.branch)));
         }
         parsed.sort_by(|a, b| a.1.cmp(&b.1)); // by date, stable
-        let measured: Vec<&str> = parsed.iter().map(|(h, _, _, n)| n.commit.as_deref().unwrap_or(h)).collect();
+        let measured: Vec<&str> = parsed.iter().map(|(h, _, n)| n.commit.as_deref().unwrap_or(h)).collect();
         let resolved = repo.resolve(&measured)?;
         let mut versions = Vec::new();
-        let mut newest = Value::Null;
-        for ((h, date, report, norm), full) in parsed.into_iter().zip(resolved) {
+        for ((h, date, norm), full) in parsed.into_iter().zip(resolved) {
             let measured = norm.commit.clone().unwrap_or_else(|| h.clone());
             let (commit, cycle) = match full {
                 Some(full) => (full.clone(), repo.cycle_tag(&full)?.map_or(UNRELEASED.to_string(), |t| t.version)),
@@ -442,12 +439,11 @@ impl<'a> Collector<'a> {
                 }
             };
             versions.push(Version::new(h, commit, date, cycle, norm));
-            newest = report;
         }
         self.locate(src, &mut versions)?;
         let repo = self.repo(&src.repo)?;
         let tags = tag_map(repo.tags()?);
-        let features = if src.kind == "conformance" { Some(self.features_for(src, &newest)?) } else { None };
+        let features = if src.kind == "conformance" { Some(self.features_for(src)?) } else { None };
         let ledger =
             if matches!(src.kind.as_str(), "bench" | "conformance") { self.ledger_for(src, &versions)? } else { None };
         let checked =

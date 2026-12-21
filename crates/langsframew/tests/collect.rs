@@ -134,7 +134,7 @@ fn fixture() -> &'static Fixture {
             "c1",
             "2026-01-01T10:00:00+00:00",
         );
-        let wire = |s: Value| json!({"runtime": "rust", "support": s}).to_string();
+        let wire = |s: Value| json!({"subjects": [{"name": "rust", "claims": s}]}).to_string();
         let c2 = commit(
             &w,
             &[("src.txt", "2".into()), ("wire.json", wire(json!({"envelope": {"state": "supported", "proven_by": ["b", "a"]}})))],

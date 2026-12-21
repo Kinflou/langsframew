@@ -485,49 +485,30 @@ Input: a report written by the `report-fuzz` action, such as core's
 
 ### `conformance`
 
-Input, any of three shapes:
+Input: a claims report (`<name>.claims.json`):
 
-- a claims report (`<name>.claims.json`), the general one:
+```json
+{
+  "format": 1, "commit": "…", "run": "…", "toolchain": "…",
+  "subjects": [
+    { "name": "clox", "axes": { "target": "x86_64-unknown-linux-gnu" },
+      "claims": { "<feature>": { "state", "level"?, "proven_by"?, "failing"?,
+                                 "fuzzed_by"?, "benched_by"?, "note"?, "tracking"? } } }
+  ]
+}
+```
 
-  ```json
-  {
-    "format": 1, "commit": "…", "run": "…", "toolchain": "…",
-    "subjects": [
-      { "name": "clox", "axes": { "target": "x86_64-unknown-linux-gnu" },
-        "claims": { "<feature>": { "state", "level"?, "proven_by"?, "failing"?,
-                                   "fuzzed_by"?, "benched_by"?, "note"?, "tracking"? } } }
-    ]
-  }
-  ```
+A subject's column is its `name`, then its `axes` in key order:
+`clox[target=x86_64-unknown-linux-gnu]` (just `clox` without axes). Neither
+may contain `/`. `commit`, `run` and `toolchain` are the version's, as for
+the other kinds. A claim may also name the rest of its evidence: `fuzzed_by`,
+keys of the source's `evidence.fuzz` source (a target, or
+`proptest/<property>`), and `benched_by`, keys of its `evidence.bench`
+source. Both are lists of strings; see "Evidence". A report without a
+`subjects` list doesn't parse.
 
-  A subject's column is its `name`, then its `axes` in key order:
-  `clox[target=x86_64-unknown-linux-gnu]` (just `clox` without axes). Neither
-  may contain `/`. `commit`, `run` and `toolchain` are the version's, as for
-  the other kinds; the next two shapes have none.
-
-- a code generator's `features.json` (each generator can publish its own, with the
-  same `features` list and only their own entry in `generators`):
-
-  ```json
-  {
-    "features": [ { "id", "title", "description" } ],
-    "generators": [
-      { "name", "support": {
-          "<feature>": { "state", "proven_by", "note", "since", "tracking", "failing"? } } }
-    ]
-  }
-  ```
-
-- a runtime report: `{ runtime, support: { "<feature>": { state, proven_by, note?, tracking?, failing? } } }`.
-
-  A claim in any shape may also name the rest of its evidence: `fuzzed_by`,
-  keys of the source's `evidence.fuzz` source (a target, or
-  `proptest/<property>`), and `benched_by`, keys of its `evidence.bench`
-  source. Both are lists of strings; see "Evidence".
-
-- Metric rows, `key` = `<subject>/<feature>` (subject = the column, the
-  generator's `name`, or the value of the report's `runtime` field, e.g.
-  `rust`), all `type` = `"state"`:
+- Metric rows, `key` = `<subject>/<feature>` (subject = the column), all
+  `type` = `"state"`:
   - `metric` = `"state"`: what the implementation **says**, `"supported"` /
     `"partial"` / `"ignored"` / `"unsupported"` / `null` (also for any other
     value).
@@ -540,8 +521,7 @@ Input, any of three shapes:
     flagged (see "Verdicts"). Only at the versions where it is.
 
 - `index.features`: the source's catalog: `features` in the sources file, else
-  its matrix's `catalog`, else the newest version's own `features` list (a
-  generator file has one).
+  its project's `catalog`; `{}` when it has neither.
 
 - Shard: `{ "subjects": { "<subject>": { "<feature>": { state, level, reported_level, lowered, proven_by, failing, fuzzed_by, benched_by, note, tracking, flags, absent } } } }`
   with absent fields as `null` and `proven_by` / `failing` / `fuzzed_by` /
@@ -554,7 +534,7 @@ Input, any of three shapes:
   "Verdicts"). `absent` is `null` when the feature has no `tests`, else the
   feature's tests (expanded) in neither `proven_by` nor `failing`. A shard also carries
   `"evidence": { "fuzz": "<version id>" | null }`: the evidence source's
-  version the checks read. `since` is not carried.
+  version the checks read.
 
 #### Catalogs
 
