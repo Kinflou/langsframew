@@ -223,7 +223,7 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 4,
+  "format": 5,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
   "site": { "title": "Example Observatory",
@@ -361,12 +361,12 @@ sources file's order, and `members` is the file's path.
   metric's unit is its metric name.
 
 - `features` (conformance only): `{ "<feature id>": { "title", "description",
-  "requires", "levels", "checks" } }` from the source's catalog (see
+  "requires", "levels", "checks", "tests", "since", "replaces" } }` from the source's catalog (see
   "Catalogs"); `levels` is the feature's ladder, weakest first; `checks` maps
   each of its levels that has a `by` to it and its `within`
   (`{ "fuzzed": { "by": "fuzz", "within": 30 } }`, `within` `null` when
   absent; `{}` when no level has a `by`); `requires`, `levels` and `checks` are `null` when it has no
-  ladder. `null` for other kinds.
+  ladder; `tests`, `since` and `replaces` are as written, `null` when absent. `null` for other kinds.
 
 - `evidence` (conformance only): the sources file's `evidence`, as
   `{ "fuzz": "<source id>" | null, "bench": "<source id>" | null }` (both
@@ -563,11 +563,13 @@ Two formats, by extension:
       ladder: behaviour                         # optional
       requires: passes                          # optional: a level of its ladder
       tests: [test/closures/*]                  # optional: ids or globs, see below
+      since: "1.1"                              # optional: a release, or `unreleased`; see below
+      replaces: [closures/capture]              # optional: ids it had before, see below
   ```
 
 - `.json`: the same, with the features under `features` instead of
   `feature`: `{ "project", "suite"?, "ladder"?: [...], "features": [{ id, title,
-  description, ladder?, requires?, tests? }] }` (as the specification's
+  description, ladder?, requires?, tests?, since?, replaces? }] }` (as the specification's
   `features.json`). Without `ladder`, it's a plain features list.
 
 A feature's `tests` are the tests that prove it, named by the language (see
@@ -585,6 +587,15 @@ or `[` is an exact id. These are errors:
 - a `suite` file that's missing, or isn't an array of distinct ids.
 
 `index.features` carries each feature's `tests` as written.
+
+A feature's `since` is the release of the project that added it: the
+version of a tag of the project's `repo` (matched by its `tag`, as for
+cycles), or `unreleased` for a feature no release has yet. Anything else
+is an error. A feature's `replaces` lists the ids it had before (a rename),
+or the id it was split out of (each part lists it): a non-empty list of
+distinct ids, none of them still in the catalog, or it's an error. Both are
+carried to `index.features` as written; nothing reads them yet
+([#25](https://github.com/Kinflou/langsframew/issues/25)).
 
 A catalog that doesn't parse, breaks a rule above, or names no `project` or
 another project than its source's matrix's, unpublishes the source.

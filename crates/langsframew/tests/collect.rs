@@ -166,7 +166,13 @@ fn fixture() -> &'static Fixture {
                 ("catalog.yaml", CATALOG.into()),
                 ("claims-ledger.yaml", claims_ledger),
                 ("suite/tests.json", json!(["t/a", "t/b", "u/c"]).to_string()),
-                ("suite/catalog.yaml", "project: lox\nsuite: suite/tests.json\nfeature:\n  - id: strings\n    tests: [t/*]\n".into()),
+                (
+                    "suite/catalog.yaml",
+                    "project: lox\nsuite: suite/tests.json\nfeature:\n  - id: strings\n    tests: [t/*]\n    since: '0.1.0'\n  \
+                     - id: maps\n    since: unreleased\n    replaces: [dicts]\n"
+                        .into(),
+                ),
+                ("suite/since.yaml", "project: lox\nfeature:\n  - id: strings\n    since: '9.9'\n".into()),
                 ("suite/no-suite.yaml", "project: lox\nsuite: suite/nope.json\nfeature:\n  - id: strings\n".into()),
                 ("suite/other.yaml", "project: other\nfeature:\n  - id: strings\n".into()),
                 ("suite/anonymous.yaml", "feature:\n  - id: strings\n".into()),
@@ -606,7 +612,7 @@ fn unpublished_path_missing() {
 #[test]
 fn manifest() {
     let m = read(&out().join("manifest.json"));
-    assert_eq!(m["format"], 4);
+    assert_eq!(m["format"], 5);
     assert_eq!(
         strs(&m["sources"], "id"),
         json!(["bench", "wire", "claims", "fuzz", "gone"]).as_array().unwrap().clone()
@@ -793,8 +799,10 @@ fn conformance_runtime_shape() {
     assert_eq!(idx["matrix"], "wire");
     assert_eq!(
         idx["features"],
-        json!({"envelope": {"title": "Envelope", "description": "d1", "requires": null, "levels": null, "checks": null, "tests": null},
-               "handshake": {"title": "Handshake", "description": "d2", "requires": null, "levels": null, "checks": null, "tests": null}})
+        json!({"envelope": {"title": "Envelope", "description": "d1", "requires": null, "levels": null, "checks": null, "tests": null,
+                            "since": null, "replaces": null},
+               "handshake": {"title": "Handshake", "description": "d2", "requires": null, "levels": null, "checks": null, "tests": null,
+                             "since": null, "replaces": null}})
     );
     let keys: Vec<(Value, Value)> =
         idx["metrics"].as_array().unwrap().iter().map(|m| (m["key"].clone(), m["metric"].clone())).collect();
@@ -843,7 +851,7 @@ fn claims_verdicts() {
     assert_eq!(
         idx["features"]["closures"],
         json!({"title": "Closures", "description": null, "requires": "passes", "levels": ["builds", "passes", "fuzzed"],
-               "checks": {"fuzzed": {"by": "fuzz", "within": null}}, "tests": null})
+               "checks": {"fuzzed": {"by": "fuzz", "within": null}}, "tests": null, "since": null, "replaces": null})
     );
     assert_eq!(idx["features"]["strings"]["requires"], Value::Null);
     assert_eq!(strs(&idx["versions"], "commit"), [&f.c[0], &f.c[2], &f.c[3]].map(|c| json!(c)).to_vec());
@@ -1202,6 +1210,7 @@ fn catalog_tests_decide() {
         ("other", "other.yaml"),
         ("anon", "anonymous.yaml"),
         ("toml", "catalog.toml"),
+        ("since", "since.yaml"),
     ];
     let o = f.opts("out-suite", &srcs.map(|(id, c)| src(id, c)).concat(), "suite.yaml");
     assert_eq!(collect::run(&o, None), 0);
@@ -1210,6 +1219,7 @@ fn catalog_tests_decide() {
         ("other", "project \"other\"'s, not lox's"),
         ("anon", "no `project`"),
         ("toml", "TOML"),
+        ("since", "`since` 9.9 isn't a release"),
     ] {
         let (entry, _) = load(&o.out, id);
         assert_eq!(entry["status"], "unpublished");
@@ -1219,6 +1229,11 @@ fn catalog_tests_decide() {
     // The index keeps `tests` as written.
     assert_eq!(idx["features"]["strings"]["tests"], json!(["t/*"]));
     assert!(idx["features"]["strings"].get("required").is_none());
+    assert_eq!(idx["features"]["strings"]["since"], "0.1.0");
+    assert_eq!(
+        (&idx["features"]["maps"]["since"], &idx["features"]["maps"]["replaces"]),
+        (&json!("unreleased"), &json!(["dicts"]))
+    );
     // `strings` is supported with no `requires` at cl2, but names none of its tests.
     let col = "clox[target=x86]";
     let shard = chunk(&o.out, &idx["versions"][1]["shard"]);

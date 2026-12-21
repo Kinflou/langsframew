@@ -282,7 +282,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
             };
             (f.clone(), json!({"title": f.rsplit('/').next().unwrap().replace('-', " "), "description": format!("synthetic {f}"),
                                "requires": requires, "levels": ladder, "checks": {"fuzzed": {"by": "fuzz", "within": 3}},
-                               "tests": tests, "required": required}))
+                               "tests": tests, "required": required, "since": null, "replaces": null}))
         })
         .collect();
     // Runtime A's claims name its fuzz targets (0-3) and benchmarks; runtime B has no fuzz source, so

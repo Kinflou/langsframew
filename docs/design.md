@@ -67,8 +67,7 @@ Open questions).
 Owned by the language, at a path its config names:
 
 ```yaml
-catalog:
-  language: lox
+project: lox
 
 ladder:
   - id: behaviour
@@ -346,6 +345,52 @@ Nesting is any depth: a child can be a parent.
 Absence and composition only add: catalog fields (`rejects`, `parent`,
 `optional`), verdicts and flags. Old catalogs and reports read as they do
 now, so the data contract stays `format` 1.
+
+### Catalog versions
+
+Status: **proposal** ([#25](https://github.com/Kinflou/langsframew/issues/25));
+`since` and `replaces` are read and checked, nothing else is built
+
+The catalog is read at the tip, which is right for `requires` (raising the
+bar regrades the history) but wrong for the features themselves: a feature
+added today has no claim at any old version, a project with versions has
+implementations claiming against different ones, and a renamed feature
+loses its history.
+
+**A project's versions are its releases:** the tags of its `repo`, ordered
+by tag date, as cycles are.
+
+```yaml
+feature:
+  - id: closures/capture
+    since: "1.1"                                 # a release, or `unreleased`
+    replaces: [closures/upvalue-capture]         # the ids it had before
+```
+
+- **`since`** names a release, or `unreleased` for a feature no release has
+  yet; anything else is a catalog error. When the release is tagged, the
+  catalog names it.
+- **A claims report names the version it was checked against:**
+  `against: "1.0"`. A feature whose `since` is later is `n/a` for that
+  report: a verdict, greyed out, never flagged `missing`, and left out of
+  rollups. A claim on such a feature keeps its verdict and is flagged
+  `premature`. Reports without `against` read as now.
+- **Several versions in one run** use an explicit axis,
+  `axes: { against: "1.0" }`, which names the column as any axis does. The
+  top-level `against` never enters the column name, so adding it keeps a
+  column's history.
+- **Moving to an older version isn't a regression:** a `proven` claim that
+  is `n/a` now isn't `regressed`.
+- **`replaces` lists every id the feature has had** (after `a` → `b` → `c`,
+  `c` lists `[b, a]`). Claims and `acknowledged` ledger entries under any of
+  them are read as the new id, before verdicts. A subject claiming two of a
+  feature's ids in one version is an error.
+- **A split** (several features listing one old id) carries no history: the
+  old id stays as a **retired** row. With Composition, the old id usually
+  stays in the catalog as the parent instead, and isn't listed.
+- **A feature removed with no replacement** is retired: greyed out, after
+  the catalog's rows, while any version has a claim on it.
+- **`replaces` names only ids not in the catalog**, each once per feature.
 
 ### Matrices
 

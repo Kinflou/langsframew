@@ -1,5 +1,6 @@
 //! Catalogs (DATA.md "Catalogs") and ledgers (DATA.md "Ledgers").
 
+use super::UNRELEASED;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashSet};
 
@@ -21,8 +22,8 @@ fn text(t: &Map<String, Value>, k: &str) -> Option<String> {
     t.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// `{id: {title, description, requires, levels, checks, tests}}` from a JSON
-/// catalog: a catalog whose features are under `features`.
+/// `{id: {title, description, requires, levels, checks, tests, since, replaces}}`
+/// from a JSON catalog: a catalog whose features are under `features`.
 pub fn feature_map(doc: &Value) -> Result<Map<String, Value>> {
     let items = doc.get("features").filter(|f| f.is_array()).ok_or("no `features` list")?;
     let mut doc = doc.as_object().cloned().unwrap_or_default();
@@ -51,8 +52,9 @@ fn level(l: &Value) -> Option<(&str, Option<Value>)> {
     }
 }
 
-/// `{id: {title, description, requires, levels, checks, tests}}` from a
-/// catalog, `tests` as written (see `expand_tests`).
+/// `{id: {title, description, requires, levels, checks, tests, since, replaces}}`
+/// from a catalog, `tests` as written (see `expand_tests`) and `since` unchecked
+/// (see `check_since`). `replaces` names ids not in the catalog, each once.
 pub fn catalog_map(doc: &Value) -> Result<Map<String, Value>> {
     let mut ladders: std::collections::HashMap<String, (Value, Value)> = std::collections::HashMap::new();
     for lad in tables(doc, "ladder")? {
@@ -98,14 +100,48 @@ pub fn catalog_map(doc: &Value) -> Result<Map<String, Value>> {
                 _ => return Err(format!("feature {fid}: `tests` must be a non-empty list of ids or globs")),
             },
         };
+        let since = match f.get("since") {
+            None => Value::Null,
+            Some(Value::String(v)) if !v.is_empty() => json!(v),
+            Some(_) => return Err(format!("feature {fid}: `since` must be a release")),
+        };
+        let replaces = match f.get("replaces") {
+            None => Value::Null,
+            Some(r) => match strings(r) {
+                Some(ids) if !ids.is_empty() && ids.iter().enumerate().all(|(i, x)| !ids[..i].contains(x)) => {
+                    json!(ids)
+                }
+                _ => return Err(format!("feature {fid}: `replaces` must be a non-empty list of distinct ids")),
+            },
+        };
         let title = f.get("title").cloned().unwrap_or_else(|| json!(fid));
         out.insert(
             fid,
             json!({"title": title, "description": f.get("description"), "requires": requires, "levels": levels,
-                   "checks": checks, "tests": tests}),
+                   "checks": checks, "tests": tests, "since": since, "replaces": replaces}),
         );
     }
+    // A feature replaces ids that have left the catalog.
+    for (fid, f) in &out {
+        if let Some(old) = strings(&f["replaces"]).unwrap_or_default().into_iter().find(|x| out.contains_key(*x)) {
+            return Err(format!("feature {fid}: replaces {old}, which is still in the catalog"));
+        }
+    }
     Ok(out)
+}
+
+/// Each feature's `since` names one of `releases` (the project's, oldest
+/// first), or is `unreleased`: newer than every release.
+pub fn check_since(features: &Map<String, Value>, releases: &[String]) -> Result<()> {
+    for (fid, f) in features {
+        match f["since"].as_str() {
+            Some(v) if v != UNRELEASED && !releases.iter().any(|r| r == v) => {
+                return Err(format!("feature {fid}: `since` {v} isn't a release of the project, nor `{UNRELEASED}`"));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// A list of non-empty strings, or None.
@@ -220,6 +256,12 @@ mod tests {
             json!({"feature": [{"id": "f", "tests": []}]}),
             json!({"feature": [{"id": "f", "tests": "a"}]}),
             json!({"feature": [{"id": "f", "tests": ["a", ""]}]}),
+            json!({"feature": [{"id": "f", "since": ""}]}),
+            json!({"feature": [{"id": "f", "since": 1}]}),
+            json!({"feature": [{"id": "f", "replaces": []}]}),
+            json!({"feature": [{"id": "f", "replaces": ["a", "a"]}]}),
+            json!({"feature": [{"id": "f", "replaces": "a"}]}),
+            json!({"feature": [{"id": "f", "replaces": ["g"]}, {"id": "g"}]}),
         ] {
             assert!(catalog_map(&doc).is_err(), "{doc}");
         }
@@ -233,10 +275,22 @@ mod tests {
         assert_eq!(
             m["f"],
             json!({"title": "F", "description": null, "requires": "b", "levels": ["a", "b", "c"],
-                   "checks": {"b": {"by": "fuzz", "within": 7}}, "tests": null})
+                   "checks": {"b": {"by": "fuzz", "within": 7}}, "tests": null, "since": null, "replaces": null})
         );
         assert_eq!((&m["g"]["levels"], &m["g"]["checks"]), (&Value::Null, &Value::Null));
         assert!(feature_map(&json!({"features": [{"id": "f", "ladder": "l"}]})).is_err());
+    }
+
+    #[test]
+    fn since_and_replaces() {
+        let doc = json!({"feature": [{"id": "f", "since": "1.0", "replaces": ["e", "d"]}, {"id": "g", "since": "unreleased"},
+                                     {"id": "h", "replaces": ["d"]}]});
+        let m = catalog_map(&doc).unwrap();
+        assert_eq!((&m["f"]["since"], &m["f"]["replaces"]), (&json!("1.0"), &json!(["e", "d"])));
+        assert_eq!((&m["h"]["since"], &m["g"]["replaces"]), (&Value::Null, &Value::Null));
+        let releases = ["0.9".to_string(), "1.0".to_string()];
+        assert_eq!(check_since(&m, &releases), Ok(()));
+        assert!(check_since(&m, &releases[..1]).unwrap_err().contains("feature f: `since` 1.0"));
     }
 
     #[test]

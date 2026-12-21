@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-pub const FORMAT: i64 = 4;
+pub const FORMAT: i64 = 5;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];
 pub const UNRELEASED: &str = "unreleased";
 const CI_EVENTS: [&str; 3] = ["push", "schedule", "workflow_dispatch"];
@@ -274,6 +274,9 @@ impl<'a> Collector<'a> {
             Some(_) => return Err(bad("`suite` must be a path".into())),
         };
         catalog::expand_tests(&mut features, suite.as_deref()).map_err(bad)?;
+        // `since` names a release: a tag of the project's repo, where the catalog is.
+        let releases: Vec<String> = self.repo(&spec.repo)?.tags()?.into_iter().map(|t| t.version).collect();
+        catalog::check_since(&features, &releases).map_err(bad)?;
         Ok(features)
     }
 
