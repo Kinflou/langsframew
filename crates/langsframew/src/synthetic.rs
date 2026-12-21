@@ -498,6 +498,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         title: title.into(),
         typ: typ.into(),
         description: json!(format!("Synthetic {typ}.")),
+        project: json!("syn"),
         patterns: patterns
             .iter()
             .map(|(sid, ps)| (sid.to_string(), ps.iter().map(|p| glob::Pattern::new(p).expect("a pattern")).collect()))
@@ -541,8 +542,10 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         out,
         &em.entries,
         &json!({"title": "Synthetic Observatory", "baseline": {"source": "syn-bench", "name": "Rust"}}),
-        &json!([{"id": "wire", "description": "Wire features × runtimes."},
-                {"id": "codegen", "description": "Generator features × target languages."}]),
+        &json!([{"id": "syn", "title": "Synthetic protocol", "description": "A protocol, its runtimes and its generator.",
+                 "repo": "syn"}]),
+        &json!([{"id": "wire", "description": "Wire features × runtimes.", "project": "syn"},
+                {"id": "codegen", "description": "Generator features × target languages.", "project": "syn"}]),
         &components,
     )
 }

@@ -178,14 +178,20 @@ jobs:
           reports: clox.claims.json
 ```
 
-Then, in the config repository's `sources.yaml`, declare the matrix once and
-add a source for each implementation's report:
+Then, in the config repository's `sources.yaml`, declare the project and its
+matrix once, and add a source for each implementation's report:
 
 ```yaml
+project:
+  - id: lox
+    title: Lox
+    repo: lox                               # the language's repository
+    catalog: features.yaml                  # its catalog, which says `project: lox`
+
 matrix:
   - id: lox
     description: Lox features × implementations.
-    catalog: { repo: lox, path: features.yaml }
+    project: lox
 
 source:
   - id: lox-clox

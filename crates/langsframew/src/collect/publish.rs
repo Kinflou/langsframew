@@ -177,14 +177,15 @@ fn now_utc() -> String {
 pub fn write_manifest(
     out: &Path,
     entries: &[Value],
-    project: &Value,
+    site: &Value,
+    projects: &Value,
     matrices: &Value,
     components: &[Component],
 ) -> std::io::Result<()> {
     let components = components.iter().map(|c| write_component(out, entries, c)).collect::<Result<Vec<_>, _>>()?;
     let manifest = json!({
         "format": super::FORMAT, "generated": now_utc(), "sources": entries,
-        "summary": summary::write_summary(out, entries)?, "project": project, "matrices": matrices,
+        "summary": summary::write_summary(out, entries)?, "site": site, "projects": projects, "matrices": matrices,
         "components": components,
     });
     std::fs::write(out.join("manifest.json"), serde_json::to_vec(&manifest)?)
@@ -231,7 +232,7 @@ fn write_component(out: &Path, entries: &[Value], c: &Component) -> std::io::Res
     }
     let sources: Vec<&String> = c.patterns.keys().filter(|s| members.contains_key(*s)).collect();
     let file = put(out, "sources", &format!("component-{}", c.id), &json!({ "sources": members }))?;
-    Ok(json!({"id": c.id, "title": c.title, "type": c.typ, "description": c.description,
+    Ok(json!({"id": c.id, "title": c.title, "type": c.typ, "description": c.description, "project": c.project,
               "sources": sources, "members": file}))
 }
 

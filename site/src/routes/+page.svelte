@@ -18,9 +18,9 @@
 	let twoBenches = $derived(sources.filter((s) => s.kind === 'bench' && s.status === 'ok').length >= 2);
 </script>
 
-<svelte:head><title>{page.data.project.title}</title></svelte:head>
+<svelte:head><title>{page.data.site.title}</title></svelte:head>
 
-<h1>{page.data.project.title}</h1>
+<h1>{page.data.site.title}</h1>
 <p class="secondary">Benchmarks, fuzzing, conformance, size, coverage, compile times and CI over every published version.</p>
 {#if err}<p class="error">{err}</p>{/if}
 

@@ -378,7 +378,9 @@ columns = "axes.target"
 A cell shows the verdict, with its evidence level and history on hover. A
 source joins a matrix by naming it, as now.
 
-Built so far: a matrix's `catalog`. Rows are always features and columns
+Built so far: a matrix's catalog, now its `project`'s (a catalog in another
+repository, such as the runtime's `targets.toml`, makes that repository a
+project of its own). Rows are always features and columns
 always subjects with their axes (`clox[target=…]`); `rows` and `columns`
 wait until a matrix needs an axis as its columns.
 
@@ -397,16 +399,24 @@ it reached.
 `[[source]]`:
 
 ```toml
-[project]
+[site]
 title = "Comline Observatory"                   # the site's name
 baseline = { source = "runtime-bench", name = "Rust" }   # what "ratio to" compares against, or omitted
+
+[[project]]
+id = "comline"
+repo = "specification"
+catalog = "features.json"
 
 [[matrix]]
 id = "wire"
 description = "Wire features × runtimes."
+project = "comline"
 ```
 
-A matrix also takes a `catalog` (see Matrices).
+A project is what the observatory describes, a language or anything else
+with features to prove; it holds the catalog, and a matrix names the project
+whose features are its rows (see Matrices).
 
 Nothing in the collector or the site names Comline after this.
 

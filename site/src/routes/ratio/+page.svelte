@@ -7,7 +7,7 @@
 	import { page } from '$app/state';
 	import { fmtNum, loadManifest, loadSource, ratioTitle, type ManifestSource, type Source } from '#lib/data.svelte.ts';
 
-	const REFERENCE = page.data.project.baseline?.source;
+	const REFERENCE = page.data.site.baseline?.source;
 	const url = new UrlState(['ref', 'other', 'metric']);
 
 	let benches = $state<ManifestSource[] | null>(null);
@@ -167,9 +167,9 @@
 	const titleOf = (id: string) => benches?.find((b) => b.id === id)?.title ?? id;
 </script>
 
-<svelte:head><title>{ratioTitle(page.data.project)} · {page.data.project.title}</title></svelte:head>
+<svelte:head><title>{ratioTitle(page.data.site)} · {page.data.site.title}</title></svelte:head>
 
-<h1>{ratioTitle(page.data.project)}</h1>
+<h1>{ratioTitle(page.data.site)}</h1>
 {#if err}<p class="error">{err}</p>{/if}
 
 {#if benches === null}
