@@ -55,6 +55,13 @@ source:
     # `{key}` is the key, `repo` defaults to the source's
     locate: { path: "benches/{key}.rs" }
 
+  - id: runtime-fuzz
+    kind: fuzz
+    title: Rust runtime
+    repo: runtime
+    branch: reports
+    path: rust.fuzz.json
+
   - id: wire-rust
     kind: conformance
     matrix: wire                                # conformance only: a declared matrix
@@ -87,6 +94,13 @@ file name ends `.toml`, with the same keys: `[site]` for `site:`,
 `[[source]]` entries for the `source:` list. `--sources` defaults to
 `sources.yaml`, else `sources.toml`. YAML keys are strings, values untagged
 and finite; a key twice is an error, and `<<` merges apply.
+
+**Schema.** `schema/` has CUE definitions for these files: `#Sources`,
+`#Catalog` (`#CatalogJSON` for `.json`), `#BenchLedger` and
+`#ConformanceLedger`. Check one with
+`cue vet -c -d '#Sources' ./schema sources.yaml`. They reject keys the
+collector would ignore, but can't check across files (a catalog's project,
+a suite's ids); the collector has the last word.
 
 A source's **branch** is walked first-parent, oldest first; each commit that
 changed `path` is one **version**.
