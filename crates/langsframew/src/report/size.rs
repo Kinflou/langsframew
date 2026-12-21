@@ -6,7 +6,7 @@ use crate::Result;
 use flate2::{Compression, write::GzEncoder};
 use serde_json::{Map, Value, json};
 use std::io::Write;
-use std::path::Path;
+use std::path::PathBuf;
 
 /// `id=path` lines (blank lines and `#` comments skipped), each path a glob
 /// matching exactly one file: `[(id, path)]`.
@@ -55,12 +55,23 @@ pub fn build(
     Ok(json!({"format": 1, "commit": commit, "toolchain": or_none(toolchain), "run": run, "artifacts": sizes}))
 }
 
-pub fn main(output: &Path, artifacts: &str, toolchain: &str) -> Result<()> {
-    let report = build(&parse_artifacts(artifacts)?, github_sha(), run_url(), toolchain)?;
-    super::write(output, &report)?;
+#[derive(clap::Args)]
+pub struct Args {
+    #[arg(long)]
+    pub output: PathBuf,
+    /// One `id=path` per line; a path may be a glob matching exactly one file.
+    #[arg(long)]
+    pub artifacts: String,
+    #[arg(long, default_value = "")]
+    pub toolchain: String,
+}
+
+pub fn main(a: &Args) -> Result<()> {
+    let report = build(&parse_artifacts(&a.artifacts)?, github_sha(), run_url(), &a.toolchain)?;
+    super::write(&a.output, &report)?;
     let sizes: Vec<String> =
         report["artifacts"].as_object().into_iter().flatten().map(|(k, v)| format!("{k} {}B", v["bytes"])).collect();
-    println!("wrote {}: {}", output.display(), sizes.join(", "));
+    println!("wrote {}: {}", a.output.display(), sizes.join(", "));
     Ok(())
 }
 

@@ -6,7 +6,7 @@ use super::{github_sha, or_none, run_url};
 use crate::Result;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// `{key: (covered, total)}`; branches only `with_branches`.
 type Counts = BTreeMap<&'static str, (u64, u64)>;
@@ -72,14 +72,27 @@ fn workspace_packages() -> Result<Vec<(String, String)>> {
     Ok(meta["packages"].as_array().into_iter().flatten().filter_map(package).collect())
 }
 
-pub fn main(input: &Path, output: &Path, tool: &str, toolchain: &str) -> Result<()> {
-    let text = std::fs::read_to_string(input).map_err(|e| format!("error: {}: {e}", input.display()))?;
-    let llvm: Value = serde_json::from_str(&text).map_err(|e| format!("error: {}: {e}", input.display()))?;
-    let report = convert(&llvm, &workspace_packages()?, github_sha(), toolchain, run_url(), tool)?;
-    super::write(output, &report)?;
+#[derive(clap::Args)]
+pub struct Args {
+    #[arg(long)]
+    pub input: PathBuf,
+    #[arg(long)]
+    pub output: PathBuf,
+    #[arg(long, default_value = "")]
+    pub tool: String,
+    #[arg(long, default_value = "")]
+    pub toolchain: String,
+}
+
+pub fn main(a: &Args) -> Result<()> {
+    let bad = |e: &dyn std::fmt::Display| format!("error: {}: {e}", a.input.display());
+    let text = std::fs::read_to_string(&a.input).map_err(|e| bad(&e))?;
+    let llvm: Value = serde_json::from_str(&text).map_err(|e| bad(&e))?;
+    let report = convert(&llvm, &workspace_packages()?, github_sha(), &a.toolchain, run_url(), &a.tool)?;
+    super::write(&a.output, &report)?;
     let lines = &report["totals"]["lines"];
     let n = report["units"].as_object().map_or(0, Map::len);
-    println!("wrote {}: {n} crates, lines {}/{}", output.display(), lines["covered"], lines["total"]);
+    println!("wrote {}: {n} crates, lines {}/{}", a.output.display(), lines["covered"], lines["total"]);
     Ok(())
 }
 

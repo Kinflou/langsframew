@@ -62,20 +62,42 @@ pub fn profile_of(args: &str) -> String {
     "dev".into()
 }
 
-pub fn main(output: &Path, runner: &str, cargo_args: &str, toolchain: &str, timings: Option<&Path>) -> Result<()> {
+#[derive(clap::Args)]
+pub struct Args {
+    #[arg(long)]
+    pub output: PathBuf,
+    #[arg(long, default_value = "github-hosted")]
+    pub runner: String,
+    /// The cargo build arguments, which name the profile.
+    #[arg(long, default_value = "--release", allow_hyphen_values = true)]
+    pub profile: String,
+    #[arg(long, default_value = "")]
+    pub toolchain: String,
+    /// The timing report to read (default: the target directory's latest).
+    #[arg(long)]
+    pub timings: Option<PathBuf>,
+}
+
+pub fn main(a: &Args) -> Result<()> {
     let meta = super::cargo_metadata()?;
     let members: HashSet<String> =
         meta["packages"].as_array().into_iter().flatten().filter_map(|p| Some(p["name"].as_str()?.into())).collect();
-    let html_path = timings.map_or_else(
+    let html_path = a.timings.as_deref().map_or_else(
         || PathBuf::from(meta["target_directory"].as_str().unwrap_or("target")).join("cargo-timings/cargo-timing.html"),
         Path::to_path_buf,
     );
     let html = std::fs::read_to_string(&html_path).map_err(|e| format!("error: {}: {e}", html_path.display()))?;
-    let meta = Meta { commit: github_sha(), toolchain, run: run_url(), runner, profile: profile_of(cargo_args) };
+    let meta = Meta {
+        commit: github_sha(),
+        toolchain: &a.toolchain,
+        run: run_url(),
+        runner: &a.runner,
+        profile: profile_of(&a.profile),
+    };
     let report = convert(&unit_data(&html)?, &members, meta)?;
-    super::write(output, &report)?;
+    super::write(&a.output, &report)?;
     let n = report["units"].as_object().map_or(0, Map::len);
-    println!("wrote {}: {n} crates, {}s total", output.display(), report["total_seconds"]);
+    println!("wrote {}: {n} crates, {}s total", a.output.display(), report["total_seconds"]);
     Ok(())
 }
 
