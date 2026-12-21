@@ -24,7 +24,7 @@ pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile",
 pub const UNRELEASED: &str = "unreleased";
 
 /// A source's features, and its project's releases when it has a catalog.
-type Catalog = (Map<String, Value>, Option<Vec<String>>);
+type Catalog = (catalog::Features, Option<Vec<String>>);
 
 /// A source can't be published; the message becomes its `reason`.
 #[derive(Debug)]
@@ -209,7 +209,7 @@ impl<'a> Collector<'a> {
 
     /// The source's catalog and its project's releases, oldest first; none without a catalog.
     fn features_for(&mut self, src: &Source) -> Result<Catalog, SourceError> {
-        let Some(spec) = &src.features else { return Ok((Map::new(), None)) };
+        let Some(spec) = &src.features else { return Ok((catalog::Features::new(), None)) };
         let Some(raw) = self.read_default(&spec.repo, &spec.path)? else {
             let branch = &self.cfgs[&spec.repo].default_branch;
             return Err(SourceError(format!("features file {} not found on {branch}", spec.path)));
@@ -421,7 +421,7 @@ impl<'a> Collector<'a> {
         let mut ledger =
             if matches!(src.kind.as_str(), "bench" | "conformance") { self.ledger_for(src, &versions)? } else { None };
         if let Some(fs) = features.as_mut() {
-            let checked = fs.values().any(|f| f["checks"].as_object().is_some_and(|c| !c.is_empty()));
+            let checked = fs.values().any(|f| f.checks.as_ref().is_some_and(|c| !c.is_empty()));
             if checked && src.evidence.fuzz.is_none() {
                 warn(&format!("{}: its catalog checks levels by fuzz, but it names no `evidence.fuzz`", src.id));
             }

@@ -2,6 +2,7 @@
 //! levels lowered to what their evidence shows, each claim's verdict, and
 //! parents' verdicts from their parts.
 
+use super::catalog::{Feature, Features};
 use super::{Key, Row, UNRELEASED, Version, key, prefix};
 use crate::Result;
 use chrono::DateTime;
@@ -19,7 +20,7 @@ pub const NA: &str = "n/a";
 /// `ledger` the renames.
 pub(crate) fn judge(
     versions: &mut [Version],
-    features: &mut Map<String, Value>,
+    features: &mut Features,
     mut ledger: Option<&mut [Map<String, Value>]>,
     releases: Option<&[String]>,
     fuzz: Option<&[Version]>,
@@ -75,8 +76,8 @@ fn fuzz_check(fuzz: Option<Option<&Version>>, within: Option<u64>, date: &str, n
 /// and fill the shard's `level`, `lowered` and `evidence`. `fuzz` is the
 /// versions of the `evidence.fuzz` source, `None` without one or when it's
 /// unpublished.
-fn check_levels(versions: &mut [Version], features: &Map<String, Value>, fuzz: Option<&[Version]>) {
-    let none = Value::Null;
+fn check_levels(versions: &mut [Version], features: &Features, fuzz: Option<&[Version]>) {
+    let none = Feature::default();
     for v in versions.iter_mut() {
         // The fuzz source's newest version on or before this one.
         let fv = fuzz.map(|f| f.iter().rev().find(|x| x.date <= v.date));
@@ -85,7 +86,7 @@ fn check_levels(versions: &mut [Version], features: &Map<String, Value>, fuzz: O
         for k in claims {
             let (subject, feat) = k.split_once('/').expect("a claim's key is <subject>/<feature>");
             let f = features.get(feat).unwrap_or(&none);
-            let levels: Vec<&str> = f["levels"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let levels = f.levels.as_deref().unwrap_or_default();
             let reported = v.norm.rows[&key(&k, "level")].value.clone();
             let claim = &mut v.norm.shard["subjects"][subject][feat];
             let (level, lowered) = match (reported.as_str(), levels.is_empty()) {
@@ -94,10 +95,9 @@ fn check_levels(versions: &mut [Version], features: &Map<String, Value>, fuzz: O
                     None => (Value::Null, Value::Null), // a level off the feature's ladder counts as none
                     Some(at) => {
                         let failed = levels[..=at].iter().enumerate().find_map(|(i, lv)| {
-                            let check = &f["checks"][lv];
-                            let why = match check["by"].as_str() {
-                                Some("fuzz") => fuzz_check(fv, check["within"].as_u64(), &v.date, &claim["fuzzed_by"]),
-                                _ => Vec::new(),
+                            let why = match f.checks.as_ref().and_then(|cs| cs.get(lv)) {
+                                Some(check) => fuzz_check(fv, check.within, &v.date, &claim["fuzzed_by"]),
+                                None => Vec::new(),
                             };
                             (!why.is_empty()).then_some((i, why))
                         });
@@ -122,14 +122,10 @@ fn check_levels(versions: &mut [Version], features: &Map<String, Value>, fuzz: O
 /// and shard and in `acknowledged` ledger entries; an id in several (a split)
 /// isn't. Every other claimed id not in the catalog joins it as retired. A
 /// subject claiming two of a feature's ids in one version is an error.
-fn rename(
-    versions: &mut [Version],
-    features: &mut Map<String, Value>,
-    ledger: Option<&mut [Map<String, Value>]>,
-) -> Result<()> {
+fn rename(versions: &mut [Version], features: &mut Features, ledger: Option<&mut [Map<String, Value>]>) -> Result<()> {
     let mut holders: HashMap<&str, Vec<&str>> = HashMap::new();
     for (fid, f) in features.iter() {
-        for old in f["replaces"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        for old in f.replaces.iter().flatten() {
             holders.entry(old).or_default().push(fid);
         }
     }
@@ -171,15 +167,9 @@ fn rename(
             e.insert("feature".into(), json!(now));
         }
     }
-    for f in features.values_mut() {
-        f["retired"] = json!(false);
-    }
     for id in claimed {
         if !features.contains_key(&id) {
-            let f = json!({"title": id, "description": null, "requires": null, "levels": null, "checks": null,
-                           "tests": null, "required": null, "since": null, "replaces": null, "parent": null,
-                           "optional": false, "retired": true});
-            features.insert(id, f);
+            features.insert(id.clone(), Feature { title: json!(id), retired: true, ..Feature::default() });
         }
     }
     Ok(())
@@ -191,11 +181,11 @@ fn rename(
 /// `verdict` row with no `state`, and flagged `premature` when it does.
 /// `releases` are the project's, oldest first; `unreleased` is newer than
 /// all of them. An `against` naming neither is an error.
-fn applies(versions: &mut [Version], features: &Map<String, Value>, releases: &[String]) -> Result<()> {
+fn applies(versions: &mut [Version], features: &Features, releases: &[String]) -> Result<()> {
     let rank = |v: &str| if v == UNRELEASED { Some(releases.len()) } else { releases.iter().position(|r| r == v) };
     let since: Vec<(&String, &str, usize)> = features
         .iter()
-        .filter_map(|(fid, f)| f["since"].as_str().map(|s| (fid, s, rank(s).expect("`since` is checked"))))
+        .filter_map(|(fid, f)| f.since.as_deref().map(|s| (fid, s, rank(s).expect("`since` is checked"))))
         .collect();
     for v in versions.iter_mut() {
         let checked = std::mem::take(&mut v.norm.shard["against"]);
@@ -243,12 +233,12 @@ fn acknowledged(ledger: Option<&[Map<String, Value>]>) -> HashSet<(String, usize
 /// tests (`catalog::expand_tests`) must all be in `proven_by` or `failing`
 /// for a `supported` claim to be `proven`; the shard's `absent` lists the
 /// rest, and such a feature is never `weakened`.
-fn add_verdicts(versions: &mut [Version], features: &Map<String, Value>, ledger: Option<&[Map<String, Value>]>) {
+fn add_verdicts(versions: &mut [Version], features: &Features, ledger: Option<&[Map<String, Value>]>) {
     let acks = acknowledged(ledger);
     let mut proven: HashSet<String> = HashSet::new();
     // Each claim's `proven_by` at the last version that had it.
     let mut before: HashMap<String, Vec<Value>> = HashMap::new();
-    let none = Value::Null;
+    let none = Feature::default();
     for (vi, v) in versions.iter_mut().enumerate() {
         let (rows, shard) = (&mut v.norm.rows, &mut v.norm.shard);
         let claims: Vec<String> = rows.keys().filter(|(_, m)| m == "state").map(|(k, _)| k.clone()).collect();
@@ -259,11 +249,11 @@ fn add_verdicts(versions: &mut [Version], features: &Map<String, Value>, ledger:
             let (subject, feat) = k.split_once('/').unwrap_or(("", ""));
             let claim = shard.get_mut("subjects").and_then(|s| s.get_mut(subject)).and_then(|s| s.get_mut(feat));
             let f = features.get(feat).unwrap_or(&none);
-            let levels: Vec<&str> = f["levels"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            let levels = f.levels.as_deref().unwrap_or_default();
             let at = |l: &str| levels.iter().position(|x| *x == l);
             let level = rows.get(&key(&k, "level")).and_then(|r| r.value.as_str()).map(str::to_string);
             let state = rows[&key(&k, "state")].value.as_str().map(str::to_string);
-            let mut verdict = match (state.as_deref(), f["requires"].as_str()) {
+            let mut verdict = match (state.as_deref(), f.requires.as_deref()) {
                 (Some("supported"), Some(req)) if level.as_deref().and_then(at) >= at(req) => Some("proven".into()),
                 (Some("supported"), Some(_)) => Some("unproven".into()),
                 (Some("supported"), None) => Some("proven".into()),
@@ -280,10 +270,10 @@ fn add_verdicts(versions: &mut [Version], features: &Map<String, Value>, ledger:
                 let now = ids("proven_by");
                 let kept: HashSet<&str> = now.iter().filter_map(Value::as_str).collect();
                 // The catalog's tests decide: every one ran, and none failed (`contradicted` above).
-                if let Some(required) = f["required"].as_array() {
+                if let Some(required) = &f.required {
                     let failing = ids("failing");
-                    let ran = |t: &&Value| t.as_str().is_some_and(|t| kept.contains(t)) || failing.contains(t);
-                    let absent: Vec<&Value> = required.iter().filter(|t| !ran(t)).collect();
+                    let ran = |t: &str| kept.contains(t) || failing.iter().any(|x| x.as_str() == Some(t));
+                    let absent: Vec<&String> = required.iter().filter(|t| !ran(t)).collect();
                     if state.as_deref() == Some("supported") && !absent.is_empty() {
                         verdict = Some("unproven".into());
                     }
@@ -291,7 +281,7 @@ fn add_verdicts(versions: &mut [Version], features: &Map<String, Value>, ledger:
                 }
                 let was = before.insert(k.clone(), now.clone()).unwrap_or_default();
                 let lost: Vec<&Value> = was.iter().filter(|x| !x.as_str().is_some_and(|x| kept.contains(x))).collect();
-                let weakened = verdict.as_deref() == Some("proven") && f["required"].is_null() && !lost.is_empty();
+                let weakened = verdict.as_deref() == Some("proven") && f.required.is_none() && !lost.is_empty();
                 if weakened && !acks.contains(&(k.clone(), vi)) {
                     flags.insert("weakened".into(), json!(lost));
                 }
@@ -318,12 +308,12 @@ fn add_verdicts(versions: &mut [Version], features: &Map<String, Value>, ledger:
 /// subject claims keeps its own verdict, flagged `contradicted` when the parts
 /// disagree on `proven`. A parent that was `proven`, either way, and isn't now
 /// is `regressed`, unless acknowledged.
-fn roll_up(versions: &mut [Version], features: &Map<String, Value>, ledger: Option<&[Map<String, Value>]>) {
+fn roll_up(versions: &mut [Version], features: &Features, ledger: Option<&[Map<String, Value>]>) {
     let mut parts: HashMap<&str, Vec<&str>> = HashMap::new();
     for (fid, f) in features {
-        if let Some(p) = f["parent"].as_str() {
+        if let Some(p) = &f.parent {
             let required = parts.entry(p).or_default();
-            if f["optional"] != true {
+            if !f.optional {
                 required.push(fid);
             }
         }
@@ -407,6 +397,7 @@ fn roll_up(versions: &mut [Version], features: &Map<String, Value>, ledger: Opti
 mod tests {
     use super::*;
     use crate::collect::Norm;
+    use crate::collect::catalog::{catalog_map, expand_tests};
     use crate::collect::normalise::{conformance, fuzz};
 
     /// A conformance version at `date` with one claim per `(feature, claim)`.
@@ -423,13 +414,12 @@ mod tests {
         let day = |d: u32| format!("2026-01-{d:02}T09:00:00Z");
         let fv = Version::new("f1".into(), "c".into(), day(2), "unreleased".into(), fuzz(&fuzz_rep).unwrap());
         // `h` takes fuzzing no older than a day
-        let features: Map<String, Value> = [("f", Value::Null), ("g", Value::Null), ("h", json!(1))]
-            .map(|(f, within)| {
-                let checks = json!({"fuzzed": {"by": "fuzz", "within": within}});
-                (f.to_string(), json!({"levels": ["builds", "fuzzed", "beyond"], "checks": checks}))
-            })
-            .into_iter()
-            .collect();
+        let ladder = |id: &str, fuzzed: Value| json!({"id": id, "levels": ["builds", fuzzed, "beyond"]});
+        let features = catalog_map(&json!({
+            "ladder": [ladder("l", json!({"id": "fuzzed", "by": "fuzz"})),
+                       ladder("day", json!({"id": "fuzzed", "by": "fuzz", "within": 1}))],
+            "feature": [{"id": "f", "ladder": "l"}, {"id": "g", "ladder": "l"}, {"id": "h", "ladder": "day"}]}))
+        .unwrap();
         let at = |l: &str, by: Value| json!({"state": "supported", "level": l, "fuzzed_by": by});
         let mut vs = [
             claims_at(&day(1), json!({"f": at("fuzzed", json!(["ok"]))})),
@@ -491,7 +481,7 @@ mod tests {
 
     #[test]
     fn renames_and_retired() {
-        let mut features = crate::collect::catalog::catalog_map(&json!({"feature": [
+        let mut features = catalog_map(&json!({"feature": [
             {"id": "new", "replaces": ["old"]}, {"id": "a", "replaces": ["split"]}, {"id": "b", "replaces": ["split"]},
             {"id": "keep"}]}))
         .unwrap();
@@ -515,10 +505,9 @@ mod tests {
         assert_eq!(vs[0].norm.shard["subjects"]["r"]["new"]["state"], "supported");
         assert!(vs[0].norm.shard["subjects"]["r"].get("old").is_none());
         assert_eq!(ledger[0]["feature"], "new");
-        let retired: Vec<&str> =
-            features.iter().filter(|(_, f)| f["retired"] == true).map(|(id, _)| id.as_str()).collect();
+        let retired: Vec<&str> = features.iter().filter(|(_, f)| f.retired).map(|(id, _)| id.as_str()).collect();
         assert_eq!(retired, ["gone", "split"]);
-        assert_eq!(features["new"]["retired"], false);
+        assert!(!features["new"].retired);
         // The history carries over the rename: proven under `old`, partial under `new`.
         add_verdicts(&mut vs, &features, None);
         assert_eq!(vs[1].norm.rows[&key("r/new", "verdict")].value, "regressed");
@@ -530,7 +519,7 @@ mod tests {
 
     #[test]
     fn against_and_na() {
-        let features = crate::collect::catalog::catalog_map(&json!({"feature": [
+        let features = catalog_map(&json!({"feature": [
             {"id": "old"}, {"id": "mid", "since": "1.0"}, {"id": "new", "since": "unreleased"}]}))
         .unwrap();
         let releases = ["0.9".to_string(), "1.0".to_string()];
@@ -576,7 +565,7 @@ mod tests {
 
     #[test]
     fn roll_ups() {
-        let features = crate::collect::catalog::catalog_map(&json!({"feature": [
+        let features = catalog_map(&json!({"feature": [
             {"id": "c"}, {"id": "c/a", "parent": "c"}, {"id": "c/b", "parent": "c"},
             {"id": "c/b/x", "parent": "c/b"}, {"id": "c/b/y", "parent": "c/b", "optional": true},
             {"id": "c/n", "parent": "c", "since": "unreleased"},
@@ -626,7 +615,7 @@ mod tests {
                     Version::new(i.to_string(), i.to_string(), "d".into(), "c".into(), norm)
                 })
                 .collect();
-            add_verdicts(&mut vs, &Map::new(), ledger.as_deref());
+            add_verdicts(&mut vs, &Features::new(), ledger.as_deref());
             json!(vs.iter().map(|v| v.norm.rows[&key("s/f", "verdict")].value.clone()).collect::<Vec<_>>())
         };
         let ack = |vi: Value| json!({"subject": "s", "feature": "f", "version": vi}).as_object().unwrap().clone();
@@ -647,8 +636,10 @@ mod tests {
         let rep =
             json!({"subjects": [{"name": "s", "claims": Map::from_iter(claims.clone().map(|(f, c)| (f.into(), c)))}]});
         let mut vs = vec![Version::new("0".into(), "0".into(), "d".into(), "c".into(), conformance(&rep).unwrap())];
-        let lad = json!({"levels": ["builds", "passes"], "requires": "passes"});
-        add_verdicts(&mut vs, &Map::from_iter(["ok", "bad", "part"].map(|f| (f.into(), lad.clone()))), None);
+        let features = catalog_map(&json!({"ladder": [{"id": "l", "levels": ["builds", "passes"]}],
+            "feature": (["ok", "bad", "part"].map(|f| json!({"id": f, "ladder": "l", "requires": "passes"})))}))
+        .unwrap();
+        add_verdicts(&mut vs, &features, None);
         let n = &vs[0].norm;
         let row = |f: &str, m: &str| n.rows.get(&key(format!("s/{f}"), m)).map(|r| r.value.clone());
         assert_eq!(
@@ -674,7 +665,7 @@ mod tests {
                     Version::new(i.to_string(), i.to_string(), "d".into(), "c".into(), conformance(&rep).unwrap())
                 })
                 .collect();
-            add_verdicts(&mut vs, &Map::new(), ledger.as_deref());
+            add_verdicts(&mut vs, &Features::new(), ledger.as_deref());
             vs.iter()
                 .map(|v| {
                     (
@@ -714,8 +705,11 @@ mod tests {
                     Version::new(i.to_string(), i.to_string(), "d".into(), "c".into(), conformance(&rep).unwrap())
                 })
                 .collect();
-            let f = json!({"levels": ["builds", "passes"], "requires": "passes", "required": ["t/a", "t/b"]});
-            add_verdicts(&mut vs, &Map::from_iter([("f".to_string(), f)]), None);
+            let mut features = catalog_map(&json!({"ladder": [{"id": "l", "levels": ["builds", "passes"]}],
+                "feature": [{"id": "f", "ladder": "l", "requires": "passes", "tests": ["t/a", "t/b"]}]}))
+            .unwrap();
+            expand_tests(&mut features, None).unwrap();
+            add_verdicts(&mut vs, &features, None);
             vs.iter()
                 .map(|v| {
                     let c = &v.norm.shard["subjects"]["s"]["f"];

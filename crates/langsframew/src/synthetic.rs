@@ -4,6 +4,7 @@
 //! normalisers and writers, so the format can't drift. A fixed seed makes it
 //! the same on every run.
 
+use crate::collect::catalog::{Check, Feature, Features};
 use crate::collect::config::Component;
 use crate::collect::git::Tag;
 use crate::collect::locate::keys;
@@ -13,7 +14,7 @@ use crate::collect::verdicts;
 use crate::collect::{Norm, UNRELEASED, Version, iso};
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 const RELEASES: [&str; 3] = ["0.1.0", "0.2.0", "0.3.0"]; // then unreleased
@@ -93,7 +94,7 @@ fn timeline(n: usize, step_hours: f64, rng: &mut Rng) -> Timeline {
 }
 
 /// A conformance source's features and ledger.
-type Ledger<'a> = (&'a Map<String, Value>, &'a [Map<String, Value>]);
+type Ledger<'a> = (&'a Features, &'a [Map<String, Value>]);
 
 /// A conformance source's evidence: `{fuzz, bench}`, and the fuzz source's versions.
 type Evidence<'a> = (Value, Option<&'a [Version]>);
@@ -279,36 +280,39 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
     // requires it, every other one `passes`; every sixth names its tests, `<feature>/*` (a, b and c)
     let ladder = ["builds", "passes", "fuzzed"];
     let feats: Vec<String> = (0..20 * scale).map(|f| format!("group-{}/feature-{f}", f / 5)).collect();
-    let mut features: Map<String, Value> = feats
+    let checks = BTreeMap::from([("fuzzed".to_string(), Check { within: Some(3) })]);
+    let mut features: Features = feats
         .iter()
         .enumerate()
         .map(|(k, f)| {
             let requires = if k % 4 == 3 { Some("fuzzed") } else { (k % 2 == 1).then_some("passes") };
-            let (tests, required) = match k % 6 == 5 {
-                true => (json!([format!("{f}/*")]), json!(["a", "b", "c"].map(|t| format!("{f}/{t}")))),
-                false => (Value::Null, Value::Null),
-            };
+            let tested = k % 6 == 5;
             // Two features are newer than the first releases.
             let since = match k {
                 17 => Some(RELEASES[2]),
                 18 => Some(UNRELEASED),
                 _ => None,
             };
-            (f.clone(), json!({"title": f.rsplit('/').next().unwrap().replace('-', " "), "description": format!("synthetic {f}"),
-                               "requires": requires, "levels": ladder, "checks": {"fuzzed": {"by": "fuzz", "within": 3}},
-                               "tests": tests, "required": required,
-                               "since": since,
-                               "replaces": (k == 1).then(|| json!([format!("{f}-old")])),
-                               // The second group's features are parts of `group-1`, the last of them optional.
-                               "parent": (k / 5 == 1).then_some("group-1"), "optional": k == 9}))
+            let feature = Feature {
+                title: json!(f.rsplit('/').next().unwrap().replace('-', " ")),
+                description: json!(format!("synthetic {f}")),
+                requires: requires.map(str::to_string),
+                levels: Some(ladder.map(str::to_string).to_vec()),
+                checks: Some(checks.clone()),
+                tests: tested.then(|| vec![format!("{f}/*")]),
+                required: tested.then(|| ["a", "b", "c"].map(|t| format!("{f}/{t}")).to_vec()),
+                since: since.map(str::to_string),
+                replaces: (k == 1).then(|| vec![format!("{f}-old")]),
+                // The second group's features are parts of `group-1`, the last of them optional.
+                parent: (k / 5 == 1).then(|| "group-1".to_string()),
+                optional: k == 9,
+                retired: false,
+            };
+            (f.clone(), feature)
         })
         .collect();
-    features.insert(
-        "group-1".into(),
-        json!({"title": "group 1", "description": "synthetic group-1: made of its features", "requires": null,
-               "levels": null, "checks": null, "tests": null, "required": null, "since": null, "replaces": null,
-               "parent": null, "optional": false}),
-    );
+    let group = json!("synthetic group-1: made of its features");
+    features.insert("group-1".into(), Feature { title: json!("group 1"), description: group, ..Feature::default() });
     // Runtime A's claims name its fuzz targets (0-3) and benchmarks; runtime B has no fuzz source, so
     // its `fuzzed` claims are lowered; the generators' name targets 4-6. Every source renames the second
     // feature and retires `group-0/dropped`.
@@ -387,7 +391,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                 let cycle = RELEASES.iter().position(|r| *r == tl.0[i].3).unwrap_or(RELEASES.len());
                 let against = (sid == "syn-wire-b-wasm" && cycle > 0).then(|| RELEASES[cycle - 1]);
                 let newer = |k: usize| match against {
-                    Some(a) => features[&feats[k]]["since"].as_str().is_some_and(|s| s == UNRELEASED || s > a),
+                    Some(a) => features[&feats[k]].since.as_deref().is_some_and(|s| s == UNRELEASED || s > a),
                     None => false,
                 };
                 let mut subs = Vec::new();

@@ -1,5 +1,6 @@
 //! Writing the dataset (DATA.md "Output layout").
 
+use super::catalog::Features;
 use super::config::Component;
 use super::git::Tag;
 use super::{Key, UNRELEASED, Version, summary, warn};
@@ -58,7 +59,7 @@ pub fn publish_source(
     src: &Meta,
     versions: &mut [Version],
     tags: &HashMap<String, Tag>,
-    features: Option<&Map<String, Value>>,
+    features: Option<&Features>,
     ledger: Option<&[Map<String, Value>]>,
 ) -> std::io::Result<String> {
     let base = format!("sources/{}", src.id);
@@ -142,12 +143,8 @@ pub fn publish_source(
         "id": src.id, "kind": src.kind, "title": src.title, "repo": src.repo, "repo_url": src.repo_url,
         "branch": src.branch, "path": src.path, "matrix": src.matrix,
         "versions": index_versions, "cycles": cycles, "releases": chunk("releases", &rel)?, "metrics": metrics,
-        // Each feature's `tests` as written; `required`, expanded, can be a suite's size.
-        "features": features.filter(|_| src.kind == "conformance").map(|fs| fs.iter().map(|(id, f)| {
-            let mut f = f.clone();
-            f.as_object_mut().map(|f| f.remove("required"));
-            (id.clone(), f)
-        }).collect::<Map<_, _>>()),
+        "features": features.filter(|_| src.kind == "conformance")
+            .map(|fs| fs.iter().map(|(id, f)| (id.clone(), f.to_json())).collect::<Map<_, _>>()),
         "ledger": ledger, "evidence": src.evidence,
     });
     put(out, &base, "index", &index)
