@@ -1,7 +1,8 @@
 name: Lint
 
-# actionlint on the workflows, and the Renovate config checked with
-# `--strict`.
+# actionlint on the workflows, the Renovate config checked with `--strict`,
+# and the CUE schemas: formatted, their JSON Schemas current, and
+# `sources.yaml` and the docs' examples vetted against them.
 
 on:
   push:
@@ -42,3 +43,33 @@ jobs:
           node-version: 24
       - name: Validate
         run: npx --yes --package renovate@44.192.2 -- renovate-config-validator --strict renovate.json
+
+  schema:
+    name: schema
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # CUE 0.17.1's release binary, checked against the digest GitHub lists
+      # for the asset (the release has no checksums file).
+      - name: Install CUE
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o cue.tar.gz https://github.com/cue-lang/cue/releases/download/v0.17.1/cue_v0.17.1_linux_amd64.tar.gz
+          echo "a39b0c97695069d95d276d99be0f5dbabb081d801bfdc9ba49b76efaf94e2369  cue.tar.gz" | sha256sum -c
+          tar xzf cue.tar.gz cue
+          echo "$RUNNER_TEMP" >>"$GITHUB_PATH"
+      - name: Format
+        run: cue fmt --check ./schema/inputs ./schema/reports
+      - name: JSON Schemas are current
+        run: |
+          ./schema/generate.sh
+          git status --porcelain schema
+          test -z "$(git status --porcelain schema)"
+      - name: Vet sources.yaml
+        run: cue vet -c -d '#Sources' ./schema/inputs sources.yaml
+      # Every example in the docs that names its schema.
+      - name: Vet the docs' examples
+        run: ./schema/vet-examples.sh

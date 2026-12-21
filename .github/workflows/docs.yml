@@ -35,6 +35,16 @@ jobs:
         with:
           tool: mdbook@0.5.4
       - run: mdbook build docs
+      # The JSON Schemas, at the short URLs files name them by:
+      # schema/inputs/sources.schema.json is served as schema/sources.json.
+      - name: Add the JSON Schemas
+        run: |
+          mkdir -p target/book/schema
+          for f in schema/*/*.schema.json; do
+            out="target/book/schema/$(basename "$f" .schema.json).json"
+            if [ -e "$out" ]; then echo "$f: $out is taken" >&2; exit 1; fi
+            cp "$f" "$out"
+          done
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

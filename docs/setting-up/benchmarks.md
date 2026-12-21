@@ -29,8 +29,8 @@ Each benchmark has an id, and under it one entry per metric. The simplest
 form gives each metric a plain number, as instruction counts usually are.
 
 
+`reports/rust.bench.json`
 ```json
-// reports/rust.bench.json 
 {
   "commit": "4be1…", "toolchain": "rustc 1.98.0 (…)",
   "metric": "instructions",
@@ -112,8 +112,9 @@ What it does is show which steps were expected. If your CI lets a slowdown
 through on purpose, add an entry to the repository's ledger in the same
 pull request:
 
+`core/benches/accepted-regressions.yaml`
 ```yaml
-# core/benches/accepted-regressions.yaml
+# $schema: https://kinflou.github.io/langsframew/schema/bench-ledger.json
 accepted:
   - pr: 76
     bench: framing/decode/jsonrpc@1/16

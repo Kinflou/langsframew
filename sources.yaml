@@ -1,3 +1,4 @@
+# $schema: https://kinflou.github.io/langsframew/schema/sources.json
 # What the collector reads. Format: DATA.md.
 #
 # langsframew observing itself: its own CI runs. CI builds the site from this

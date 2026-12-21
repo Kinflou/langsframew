@@ -1,0 +1,66 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "Text": {
+            "type": "string",
+            "not": {
+                "const": ""
+            }
+        }
+    },
+    "type": "object",
+    "description": "A bench source's ledger, `accepted-regressions.yaml` (DATA.md \"Ledgers\"):\nthe instruction-count growths its CI gate let through.",
+    "additionalProperties": false,
+    "properties": {
+        "accepted": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "bench": {
+                        "type": "string"
+                    },
+                    "max_percent": {
+                        "type": "number"
+                    },
+                    "pr": {
+                        "type": "integer"
+                    },
+                    "reason": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "bench",
+                    "pr"
+                ]
+            }
+        },
+        "removed": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "bench": {
+                        "type": "string"
+                    },
+                    "pr": {
+                        "type": "integer"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "renamed_to": {
+                        "$ref": "#/$defs/Text"
+                    }
+                },
+                "required": [
+                    "bench",
+                    "pr"
+                ]
+            }
+        }
+    }
+}

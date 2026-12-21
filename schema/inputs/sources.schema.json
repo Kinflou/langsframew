@@ -1,0 +1,434 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "BenchSource": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "branch": {
+                    "type": "string"
+                },
+                "id": {
+                    "$ref": "#/$defs/Id"
+                },
+                "kind": {
+                    "const": "bench"
+                },
+                "ledger": {
+                    "type": "string",
+                    "description": "DATA.md \"Ledgers\""
+                },
+                "locate": {
+                    "type": "object",
+                    "description": "Where a key's file is (DATA.md \"Locations\").",
+                    "additionalProperties": false,
+                    "properties": {
+                        "path": {
+                            "$ref": "#/$defs/Text"
+                        },
+                        "repo": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "path"
+                    ]
+                },
+                "path": {
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "branch",
+                "id",
+                "kind",
+                "path",
+                "repo",
+                "title"
+            ]
+        },
+        "CiSource": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/Id"
+                },
+                "kind": {
+                    "const": "ci"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "id",
+                "kind",
+                "repo",
+                "title"
+            ]
+        },
+        "Component": {
+            "type": "object",
+            "description": "A binary or library (DATA.md \"Components\").",
+            "additionalProperties": false,
+            "properties": {
+                "description": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "id": {
+                    "$ref": "#/$defs/Id"
+                },
+                "match": {
+                    "type": "object",
+                    "description": "Source id → patterns over its keys.",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/$defs/Text"
+                        },
+                        "prefixItems": [
+                            {
+                                "$ref": "#/$defs/Text"
+                            }
+                        ],
+                        "minItems": 1
+                    }
+                },
+                "project": {
+                    "type": "string"
+                },
+                "title": {
+                    "$ref": "#/$defs/Text"
+                },
+                "type": {
+                    "enum": [
+                        "binary",
+                        "library"
+                    ]
+                }
+            },
+            "required": [
+                "id",
+                "match",
+                "type"
+            ]
+        },
+        "ConformanceSource": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "branch": {
+                    "type": "string"
+                },
+                "evidence": {
+                    "type": "object",
+                    "description": "DATA.md \"Evidence\"",
+                    "additionalProperties": false,
+                    "properties": {
+                        "bench": {
+                            "type": "string"
+                        },
+                        "fuzz": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "features": {
+                    "description": "Its own catalog, a path in its project's repo.",
+                    "$ref": "#/$defs/Text"
+                },
+                "id": {
+                    "$ref": "#/$defs/Id"
+                },
+                "kind": {
+                    "const": "conformance"
+                },
+                "ledger": {
+                    "type": "string",
+                    "description": "DATA.md \"Ledgers\""
+                },
+                "locate": {
+                    "type": "object",
+                    "description": "Where a key's file is (DATA.md \"Locations\").",
+                    "additionalProperties": false,
+                    "properties": {
+                        "path": {
+                            "$ref": "#/$defs/Text"
+                        },
+                        "repo": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "path"
+                    ]
+                },
+                "matrix": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "branch",
+                "id",
+                "kind",
+                "matrix",
+                "path",
+                "repo",
+                "title"
+            ]
+        },
+        "Id": {
+            "type": "string",
+            "description": "Project, matrix, source and component ids.",
+            "pattern": "^[a-z0-9-]+$"
+        },
+        "Matrix": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "description": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "id": {
+                    "$ref": "#/$defs/Id"
+                },
+                "project": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "id",
+                "project"
+            ]
+        },
+        "Project": {
+            "type": "object",
+            "description": "What the rest describes (DATA.md \"Projects\").",
+            "additionalProperties": false,
+            "properties": {
+                "catalog": {
+                    "description": "Its catalog, a path in `repo`.",
+                    "$ref": "#/$defs/Text"
+                },
+                "description": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "id": {
+                    "$ref": "#/$defs/Id"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "title": {
+                    "$ref": "#/$defs/Text"
+                }
+            },
+            "required": [
+                "id",
+                "repo"
+            ]
+        },
+        "Repo": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "default_branch": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "tag": {
+                    "type": "string",
+                    "description": "A release tag; the named group `version` is the release's version.",
+                    "pattern": "\\(\\?P<version>"
+                },
+                "url": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "default_branch",
+                "name",
+                "tag",
+                "url"
+            ]
+        },
+        "ReportSource": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "branch": {
+                    "type": "string"
+                },
+                "id": {
+                    "$ref": "#/$defs/Id"
+                },
+                "kind": {
+                    "enum": [
+                        "fuzz",
+                        "size",
+                        "compile",
+                        "coverage"
+                    ]
+                },
+                "locate": {
+                    "type": "object",
+                    "description": "Where a key's file is (DATA.md \"Locations\").",
+                    "additionalProperties": false,
+                    "properties": {
+                        "path": {
+                            "$ref": "#/$defs/Text"
+                        },
+                        "repo": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "path"
+                    ]
+                },
+                "path": {
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "branch",
+                "id",
+                "kind",
+                "path",
+                "repo",
+                "title"
+            ]
+        },
+        "Source": {
+            "description": "One variant per kind, each closed, so the JSON Schema can say which\nfields a kind has.",
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/CiSource"
+                },
+                {
+                    "$ref": "#/$defs/BenchSource"
+                },
+                {
+                    "$ref": "#/$defs/ConformanceSource"
+                },
+                {
+                    "$ref": "#/$defs/ReportSource"
+                }
+            ]
+        },
+        "Text": {
+            "type": "string",
+            "not": {
+                "const": ""
+            }
+        }
+    },
+    "type": "object",
+    "description": "`sources.yaml` (DATA.md \"Inputs\").",
+    "additionalProperties": false,
+    "properties": {
+        "component": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/Component"
+            }
+        },
+        "matrix": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/Matrix"
+            }
+        },
+        "project": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/Project"
+            }
+        },
+        "repo": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/Repo"
+            }
+        },
+        "site": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "baseline": {
+                    "type": "object",
+                    "description": "The bench source the ratio page compares against.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "name": {
+                            "type": "string"
+                        },
+                        "source": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "source"
+                    ]
+                },
+                "title": {
+                    "$ref": "#/$defs/Text"
+                }
+            }
+        },
+        "source": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/Source"
+            }
+        }
+    }
+}

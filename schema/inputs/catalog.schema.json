@@ -1,0 +1,149 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "Feature": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "description": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "id": {
+                    "$ref": "#/$defs/Text"
+                },
+                "ladder": {
+                    "type": "string"
+                },
+                "requires": {
+                    "type": "string",
+                    "description": "A level of its ladder."
+                },
+                "tests": {
+                    "type": "array",
+                    "description": "The tests that prove it: ids, and globs over the suite.",
+                    "items": {
+                        "$ref": "#/$defs/Text"
+                    },
+                    "prefixItems": [
+                        {
+                            "$ref": "#/$defs/Text"
+                        }
+                    ],
+                    "minItems": 1
+                },
+                "title": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "id"
+            ]
+        },
+        "Id": {
+            "type": "string",
+            "description": "Project, matrix, source and component ids.",
+            "pattern": "^[a-z0-9-]+$"
+        },
+        "Ladder": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "levels": {
+                    "type": "array",
+                    "description": "Weakest first, distinct.",
+                    "items": {
+                        "$ref": "#/$defs/Level"
+                    },
+                    "prefixItems": [
+                        {
+                            "$ref": "#/$defs/Level"
+                        }
+                    ],
+                    "minItems": 1
+                }
+            },
+            "required": [
+                "id",
+                "levels"
+            ]
+        },
+        "Level": {
+            "description": "A name, or a level checked against the claim's evidence (DATA.md\n\"Evidence\"): `within` is the evidence's greatest age in days.",
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "by": {
+                            "const": "fuzz"
+                        },
+                        "id": {
+                            "type": "string"
+                        },
+                        "within": {
+                            "allOf": [
+                                {
+                                    "type": "number"
+                                },
+                                {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0
+                                }
+                            ]
+                        }
+                    },
+                    "required": [
+                        "id"
+                    ]
+                }
+            ]
+        },
+        "Text": {
+            "type": "string",
+            "not": {
+                "const": ""
+            }
+        }
+    },
+    "type": "object",
+    "description": "A catalog, `.yaml` or `.toml` (DATA.md \"Catalogs\").",
+    "additionalProperties": false,
+    "properties": {
+        "feature": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/Feature"
+            }
+        },
+        "ladder": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/Ladder"
+            }
+        },
+        "project": {
+            "description": "The declared project it belongs to.",
+            "$ref": "#/$defs/Id"
+        },
+        "suite": {
+            "description": "A file in the catalog's repo listing the suite's test ids, which\n`tests` globs expand against.",
+            "$ref": "#/$defs/Text"
+        }
+    },
+    "required": [
+        "project"
+    ]
+}

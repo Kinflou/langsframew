@@ -1,0 +1,158 @@
+package inputs
+
+import "list"
+
+// `sources.yaml` (DATA.md "Inputs").
+#Sources: {
+	site?: {
+		title?: #Text
+		// The bench source the ratio page compares against.
+		baseline?: {
+			source!: string
+			name?:   string
+		}
+	}
+	project: [...#Project]
+	matrix: [...#Matrix]
+	repo: [...#Repo]
+	source: [...#Source]
+	component: [...#Component]
+
+	// What JSON Schema can't say: each name another entry declares, `true`
+	// when it does. Checked beside the entries, not on them, so a source's
+	// kind is settled first.
+	_refs: {
+		if site.baseline.source != _|_ {
+			baseline: true & list.Contains(_ids.benches, site.baseline.source)
+		}
+		for p in project {"project \(p.id)": repo: true & list.Contains(_ids.repos, p.repo)}
+		for m in matrix {"matrix \(m.id)": project: true & list.Contains(_ids.projects, m.project)}
+		for s in source {
+			"source \(s.id)": {
+				repo: true & list.Contains(_ids.repos, s.repo)
+				if s.locate.repo != _|_ {
+					locate: true & list.Contains(_ids.repos, s.locate.repo)
+				}
+				if s.kind == "conformance" {
+					matrix: true & list.Contains(_ids.matrices, s.matrix)
+				}
+				if s.evidence.fuzz != _|_ {
+					evidence_fuzz: true & list.Contains(_ids.fuzzers, s.evidence.fuzz)
+				}
+				if s.evidence.bench != _|_ {
+					evidence_bench: true & list.Contains(_ids.benches, s.evidence.bench)
+				}
+			}
+		}
+		for c in component {
+			"component \(c.id)": {
+				if c.project != _|_ {
+					project: true & list.Contains(_ids.projects, c.project)
+				}
+				for k, _ in c.match {
+					"match \(k)": true & list.Contains(_ids.sources, k)
+				}
+			}
+		}
+	}
+
+	// Each list's ids, which are distinct.
+	_ids: {
+		repos: [for r in repo {r.name}] & list.UniqueItems()
+		projects: [for p in project {p.id}] & list.UniqueItems()
+		matrices: [for m in matrix {m.id}] & list.UniqueItems()
+		sources: [for s in source {s.id}] & list.UniqueItems()
+		components: [for c in component {c.id}] & list.UniqueItems()
+		benches: [for s in source if s.kind == "bench" {s.id}]
+		fuzzers: [for s in source if s.kind == "fuzz" {s.id}]
+	}
+}
+
+#Repo: {
+	name!:           string
+	url!:            string
+	default_branch!: string
+	// A release tag; the named group `version` is the release's version.
+	tag!: =~"\\(\\?P<version>"
+}
+
+// What the rest describes (DATA.md "Projects").
+#Project: {
+	id!:          #Id
+	title?:       #Text
+	description?: string | null
+	repo!:        string
+	// Its catalog, a path in `repo`.
+	catalog?: #Text
+}
+
+#Matrix: {
+	id!:          #Id
+	description?: string | null
+	project!:     string
+}
+
+// One variant per kind, each closed, so the JSON Schema can say which
+// fields a kind has.
+#Source: #CiSource | #BenchSource | #ConformanceSource | #ReportSource
+
+#CiSource: {
+	_source
+	kind!: "ci"
+}
+
+#BenchSource: {
+	_reported
+	kind!: "bench"
+	// DATA.md "Ledgers"
+	ledger?: string
+}
+
+#ConformanceSource: {
+	_reported
+	kind!: "conformance"
+	// DATA.md "Ledgers"
+	ledger?: string
+	matrix!: string
+	// Its own catalog, a path in its project's repo.
+	features?: #Text
+	// DATA.md "Evidence"
+	evidence?: {
+		fuzz?:  string
+		bench?: string
+	}
+}
+
+#ReportSource: {
+	_reported
+	kind!: "fuzz" | "size" | "compile" | "coverage"
+}
+
+_source: {
+	id!:    #Id
+	title!: string
+	repo!:  string
+}
+
+// A source read from a report on a branch.
+_reported: {
+	_source
+	branch!: string
+	path!:   string
+	// Where a key's file is (DATA.md "Locations").
+	locate?: {
+		path!: #Text
+		repo?: string
+	}
+}
+
+// A binary or library (DATA.md "Components").
+#Component: {
+	id!:          #Id
+	title?:       #Text
+	type!:        "binary" | "library"
+	description?: string | null
+	project?:     string
+	// Source id → patterns over its keys.
+	match!: [string]: [#Text, ...#Text]
+}

@@ -8,6 +8,7 @@ request, and bump `format` when the shape changes.
 ## Inputs: `sources.yaml`
 
 ```yaml
+# $schema: https://kinflou.github.io/langsframew/schema/sources.json
 site:
   title: Example Observatory                    # the site's name; default "Observatory"
   # The bench source the ratio page compares against, and what to call it
@@ -55,6 +56,13 @@ source:
     # `{key}` is the key, `repo` defaults to the source's
     locate: { path: "benches/{key}.rs" }
 
+  - id: runtime-fuzz
+    kind: fuzz
+    title: Rust runtime
+    repo: runtime
+    branch: reports
+    path: rust.fuzz.json
+
   - id: wire-rust
     kind: conformance
     matrix: wire                                # conformance only: a declared matrix
@@ -87,6 +95,24 @@ file name ends `.toml`, with the same keys: `[site]` for `site:`,
 `[[source]]` entries for the `source:` list. `--sources` defaults to
 `sources.yaml`, else `sources.toml`. YAML keys are strings, values untagged
 and finite; a key twice is an error, and `<<` merges apply.
+
+**Schema.** `schema/inputs/` has CUE definitions for these files:
+`#Sources`, `#Catalog` (`#CatalogJSON` for `.json`), `#BenchLedger` and
+`#ConformanceLedger`; `schema/reports/` has them for the reports CI writes,
+so far `#Claims` (see "`conformance`"). Check one with
+`cue vet -c -d '#Sources' ./schema/inputs sources.yaml`. They reject keys the
+collector would ignore, but can't check across files (a catalog's project,
+a suite's ids); the collector has the last word.
+
+Each has a JSON Schema beside it, generated from the CUE (`schema/generate.sh`),
+for editors, served with the book as `schema/<name>.json`
+(`schema/inputs/sources.schema.json` as `schema/sources.json`). Name it in
+the file: a line
+`# $schema: https://kinflou.github.io/langsframew/schema/sources.json`
+in YAML (yaml-language-server reads it from 1.24; older versions want
+`# yaml-language-server: $schema=…`), a `"$schema"` key in JSON. The JSON
+Schemas check each entry's shape, not names between entries (an unknown repo,
+a duplicate id); CUE does both.
 
 A source's **branch** is walked first-parent, oldest first; each commit that
 changed `path` is one **version**.
@@ -539,6 +565,7 @@ Two formats, by extension:
 - `.yaml` (or `.toml`), the general one:
 
   ```yaml
+  # $schema: https://kinflou.github.io/langsframew/schema/catalog.json
   project: example                              # the declared project it belongs to
   suite: tests.json                             # optional: see below
 

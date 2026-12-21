@@ -30,7 +30,7 @@ keep the history.
 ## Who decides what
 
 | Question | Decided by | Written in |
-|---|---|---|
+| --- | --- | --- |
 | Which features does the language have? | the language | the catalog |
 | What kinds of evidence exist, and which is stronger? | the language | the catalog's ladders |
 | How much evidence proves a given feature? | the language | the feature's `requires` |
@@ -53,7 +53,7 @@ A small language, Lox, has two implementations: `jlox` (Java) and `clox` (C).
 Its test suite is a directory of programs, each with the output it must
 produce:
 
-```
+```sh
 test/closures/close_over_later_variable.lox
 test/closures/nested_closure.lox
 test/classes/inherit_methods.lox
@@ -62,8 +62,9 @@ test/classes/inherit_methods.lox
 
 ### 1. The language writes a catalog
 
+`lox/features.yaml`
 ```yaml
-# lox/features.yaml
+# $schema: https://kinflou.github.io/langsframew/schema/catalog.json
 project: lox                    # the project declared in sources.yaml
 
 ladder:
@@ -105,9 +106,12 @@ implementation saying `supported`, with no evidence needed.
 `clox`'s CI runs the suite as usual. A runner then groups the results by
 feature (here, a test directory maps to a feature) and writes:
 
+`clox.claims.json`
 ```json
 {
-  "format": 1, "commit": "4be1…", "run": "https://github.com/…/runs/1234",
+  "$schema": "https://kinflou.github.io/langsframew/schema/claims.json",
+  "format": 1,
+  "run": "https://github.com/…/runs/1234", "commit": "4be1…",
   "subjects": [{
     "name": "clox",
     "claims": {
@@ -167,7 +171,7 @@ that names no targets drops too.
 Then, for each claim, at each version:
 
 | clox claim | state | level | requires | verdict |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | closures/upvalue-capture | supported | fuzzed (checked) | passes | **proven** |
 | classes/inheritance | supported | builds | passes | **unproven**: claimed, not shown |
 
@@ -186,7 +190,10 @@ corrected. The implementation then **acknowledges** it in its ledger, a file
 in its own repository, with the pull request (or commit) that made the
 change and the reason:
 
-```yaml
+`clox/conformance/acknowledged.yaml`
+
+``` yaml
+# $schema: https://kinflou.github.io/langsframew/schema/conformance-ledger.json
 acknowledged:
   - subject: clox
     feature: closures/upvalue-capture
@@ -246,11 +253,3 @@ fuzz targets are good ones, only that the ones named ran clean. The defences are
 it regrades the whole history on the next collection. Raising a bar turns
 past `proven` cells into `unproven`; that's intended, since the history then
 shows which versions would meet today's standard.
-
-
-## Proposed, not built
-
-[Design](../design.md) has two proposals that extend this: proving that a
-feature is *absent* (negative tests, verdicts `excluded` and `declined`), and
-features made of *parts* (a parent rolled up from its children). Neither is
-implemented yet.
