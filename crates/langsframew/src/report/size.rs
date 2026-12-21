@@ -1,12 +1,17 @@
 //! A `size` report (DATA.md): bytes and gzip -9 bytes per artifact.
 //! `commit` is $GITHUB_SHA, `run` the workflow run's URL.
 
-use super::{github_sha, or_none, run_url};
-use crate::Result;
-use flate2::{Compression, write::GzEncoder};
-use serde_json::{Map, Value, json};
+//
 use std::io::Write;
 use std::path::PathBuf;
+
+//
+use super::{github_sha, or_none, run_url};
+use crate::Result;
+
+//
+use flate2::{Compression, write::GzEncoder};
+use serde_json::{Map, Value, json};
 
 /// `id=path` lines (blank lines and `#` comments skipped), each path a glob
 /// matching exactly one file: `[(id, path)]`.

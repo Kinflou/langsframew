@@ -1,14 +1,19 @@
 //! One repository, read through `git`. A `--local` checkout is only read;
 //! clone and fetch run only in the cache, through `sync`.
 
-use super::{RepoCfg, SourceError, UNRELEASED, utc};
-use regex::Regex;
+//
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::LazyLock;
+
+//
+use super::{RepoCfg, SourceError, UNRELEASED, utc};
+
+//
+use regex::Regex;
 
 static PR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^Merge pull request #(\d+) |\(#(\d+)\)$").unwrap());
 

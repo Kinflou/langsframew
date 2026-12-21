@@ -11,13 +11,18 @@ pub(crate) mod publish;
 pub(crate) mod summary;
 pub(crate) mod verdicts;
 
-use config::{Config, RepoCfg, Source, load_config, parse_config};
-use git::{Repo, Tag};
-use indexmap::IndexMap;
-use publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
-use serde_json::{Map, Value, json};
+//
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+
+//
+use config::{Config, RepoCfg, Source, load_config, parse_config};
+use git::{Repo, Tag};
+use publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
+
+//
+use indexmap::IndexMap;
+use serde_json::{Map, Value, json};
 
 pub const FORMAT: i64 = 5;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];

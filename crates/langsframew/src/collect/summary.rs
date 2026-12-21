@@ -1,10 +1,15 @@
 //! What the site's source cards show (`sources/summary.<hash>.json`).
 
-use super::publish::put;
-use super::verdicts::VERDICTS;
-use serde_json::{Map, Value, json};
+//
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+
+//
+use super::publish::put;
+use super::verdicts::VERDICTS;
+
+//
+use serde_json::{Map, Value, json};
 
 pub const SPARK_POINTS: usize = 40;
 

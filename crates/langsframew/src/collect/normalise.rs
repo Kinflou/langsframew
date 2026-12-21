@@ -1,7 +1,10 @@
 //! Each kind's report, normalised to rows (DATA.md, per kind).
 
+//
 use super::{Key, Norm, Row, key};
 use crate::Result;
+
+//
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
 

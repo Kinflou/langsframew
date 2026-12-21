@@ -1,10 +1,15 @@
 //! A `ci` source's workflow runs, from the GitHub API (DATA.md, kind `ci`).
 
-use super::SourceError;
-use regex::Regex;
-use serde_json::Value;
+//
 use std::collections::HashMap;
 use std::sync::LazyLock;
+
+//
+use super::SourceError;
+
+//
+use regex::Regex;
+use serde_json::Value;
 
 const CI_EVENTS: [&str; 3] = ["push", "schedule", "workflow_dispatch"];
 const CI_LIMIT: usize = 1000;

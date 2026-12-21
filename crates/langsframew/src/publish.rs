@@ -22,11 +22,14 @@
 //! A dry run builds the commit and prints what it would push, and pushes
 //! nothing; it needs no write access.
 
-use serde_json::Value;
+//
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+//
+use serde_json::Value;
 
 const REMOTE: &str = "origin";
 const ATTEMPTS: u64 = 5;

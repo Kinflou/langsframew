@@ -1,13 +1,18 @@
 //! Writing the dataset (DATA.md "Output layout").
 
+//
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+
+//
 use super::catalog::Features;
 use super::config::Component;
 use super::git::Tag;
 use super::{Key, UNRELEASED, Version, summary, warn};
+
+//
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
 
 /// What `publish_source` needs to know about a source.
 pub struct Meta {

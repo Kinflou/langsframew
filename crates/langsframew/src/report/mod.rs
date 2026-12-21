@@ -6,10 +6,14 @@ pub mod coverage;
 pub mod fuzz;
 pub mod size;
 
-use serde_json::Value;
+//
 use std::path::Path;
 
+//
 use crate::Result;
+
+//
+use serde_json::Value;
 
 /// The workflow run's URL, from GitHub Actions' environment.
 pub fn run_url() -> Option<String> {

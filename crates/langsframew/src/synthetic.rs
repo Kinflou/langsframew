@@ -4,6 +4,11 @@
 //! normalisers and writers, so the format can't drift. A fixed seed makes it
 //! the same on every run.
 
+//
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+
+//
 use crate::collect::catalog::{Check, Feature, Features};
 use crate::collect::config::Component;
 use crate::collect::git::Tag;
@@ -12,10 +17,10 @@ use crate::collect::normalise::{self, normaliser};
 use crate::collect::publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
 use crate::collect::verdicts;
 use crate::collect::{Norm, UNRELEASED, Version, iso};
+
+//
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
 
 const RELEASES: [&str; 3] = ["0.1.0", "0.2.0", "0.3.0"]; // then unreleased
 

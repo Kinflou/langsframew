@@ -18,13 +18,18 @@
 //! property's is the one line in git's `.rs` files declaring `fn <name>`, its
 //! name's last segment.
 
-use crate::Result;
-use crate::collect::iso;
-use regex::Regex;
-use serde_json::{Map, Value, json};
+//
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+
+//
+use crate::Result;
+use crate::collect::iso;
+
+//
+use regex::Regex;
+use serde_json::{Map, Value, json};
 
 static STAT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^stat::number_of_executed_units:\s+(\d+)\s*$").unwrap());

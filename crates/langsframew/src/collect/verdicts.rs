@@ -2,12 +2,17 @@
 //! levels lowered to what their evidence shows, each claim's verdict, and
 //! parents' verdicts from their parts.
 
+//
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+//
 use super::catalog::{Feature, Features};
 use super::{Key, Row, UNRELEASED, Version, key, prefix};
 use crate::Result;
+
+//
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub const VERDICTS: [&str; 6] = ["proven", "unproven", "regressed", "partial", "ignored", "unsupported"];
 /// The verdict of a feature newer than the version a subject was checked against.

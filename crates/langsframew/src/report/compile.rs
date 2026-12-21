@@ -4,13 +4,18 @@
 //! workspace crate (build scripts included) and the total is the end of the
 //! last unit.
 
-use super::{github_sha, or_none, run_url};
-use crate::Result;
-use regex::Regex;
-use serde_json::{Map, Value, json};
+//
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+
+//
+use super::{github_sha, or_none, run_url};
+use crate::Result;
+
+//
+use regex::Regex;
+use serde_json::{Map, Value, json};
 
 static UNIT_DATA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?sm)^const UNIT_DATA = (\[.*?^\]);?$").unwrap());
 
