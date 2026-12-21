@@ -22,7 +22,7 @@ fn text(t: &Map<String, Value>, k: &str) -> Option<String> {
     t.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// `{id: {title, description, requires, levels, checks, tests, since, replaces}}`
+/// `{id: {title, description, requires, levels, checks, tests, since, replaces, parent, optional}}`
 /// from a JSON catalog: a catalog whose features are under `features`.
 pub fn feature_map(doc: &Value) -> Result<Map<String, Value>> {
     let items = doc.get("features").filter(|f| f.is_array()).ok_or("no `features` list")?;
@@ -52,9 +52,10 @@ fn level(l: &Value) -> Option<(&str, Option<Value>)> {
     }
 }
 
-/// `{id: {title, description, requires, levels, checks, tests, since, replaces}}`
+/// `{id: {title, description, requires, levels, checks, tests, since, replaces, parent, optional}}`
 /// from a catalog, `tests` as written (see `expand_tests`) and `since` unchecked
-/// (see `check_since`). `replaces` names ids not in the catalog, each once.
+/// (see `check_since`). `replaces` names ids not in the catalog, each once; a
+/// `parent` is in the catalog, and a part's id extends its parent's.
 pub fn catalog_map(doc: &Value) -> Result<Map<String, Value>> {
     let mut ladders: std::collections::HashMap<String, (Value, Value)> = std::collections::HashMap::new();
     for lad in tables(doc, "ladder")? {
@@ -114,12 +115,29 @@ pub fn catalog_map(doc: &Value) -> Result<Map<String, Value>> {
                 _ => return Err(format!("feature {fid}: `replaces` must be a non-empty list of distinct ids")),
             },
         };
+        let parent = match f.get("parent") {
+            None => Value::Null,
+            Some(Value::String(p)) if fid.strip_prefix(p.as_str()).is_some_and(|r| r.starts_with('/')) => json!(p),
+            Some(_) => return Err(format!("feature {fid}: `parent` must be a feature whose id {fid} extends")),
+        };
+        let optional = match f.get("optional") {
+            None => false,
+            Some(Value::Bool(o)) if !parent.is_null() || !o => *o,
+            Some(_) => return Err(format!("feature {fid}: `optional` is true or false, on a feature with a `parent`")),
+        };
         let title = f.get("title").cloned().unwrap_or_else(|| json!(fid));
         out.insert(
             fid,
             json!({"title": title, "description": f.get("description"), "requires": requires, "levels": levels,
-                   "checks": checks, "tests": tests, "since": since, "replaces": replaces}),
+                   "checks": checks, "tests": tests, "since": since, "replaces": replaces,
+                   "parent": parent, "optional": optional}),
         );
+    }
+    // A part's parent is in the catalog; since a part's id extends its parent's, there's no cycle.
+    for (fid, f) in &out {
+        if let Some(p) = f["parent"].as_str().filter(|p| !out.contains_key(*p)) {
+            return Err(format!("feature {fid}: its parent {p} isn't in the catalog"));
+        }
     }
     // A feature replaces ids that have left the catalog.
     for (fid, f) in &out {
@@ -131,7 +149,8 @@ pub fn catalog_map(doc: &Value) -> Result<Map<String, Value>> {
 }
 
 /// Each feature's `since` names one of `releases` (the project's, oldest
-/// first), or is `unreleased`: newer than every release.
+/// first), or is `unreleased`: newer than every release. A part is no older
+/// than its parent.
 pub fn check_since(features: &Map<String, Value>, releases: &[String]) -> Result<()> {
     for (fid, f) in features {
         match f["since"].as_str() {
@@ -139,6 +158,15 @@ pub fn check_since(features: &Map<String, Value>, releases: &[String]) -> Result
                 return Err(format!("feature {fid}: `since` {v} isn't a release of the project, nor `{UNRELEASED}`"));
             }
             _ => {}
+        }
+    }
+    // A feature without `since` is older than every release.
+    let rank = |f: &Value| f["since"].as_str().map(|v| releases.iter().position(|r| r == v).unwrap_or(releases.len()));
+    for (fid, f) in features {
+        if let Some(p) = f["parent"].as_str()
+            && rank(f) < rank(&features[p])
+        {
+            return Err(format!("feature {fid}: it is older than its parent {p} (`since`)"));
         }
     }
     Ok(())
@@ -262,6 +290,13 @@ mod tests {
             json!({"feature": [{"id": "f", "replaces": ["a", "a"]}]}),
             json!({"feature": [{"id": "f", "replaces": "a"}]}),
             json!({"feature": [{"id": "f", "replaces": ["g"]}, {"id": "g"}]}),
+            json!({"feature": [{"id": "f/g", "parent": "f"}]}),
+            json!({"feature": [{"id": "f"}, {"id": "g", "parent": "f"}]}),
+            json!({"feature": [{"id": "f"}, {"id": "fg", "parent": "f"}]}),
+            json!({"feature": [{"id": "f"}, {"id": "f/g", "parent": 1}]}),
+            json!({"feature": [{"id": "f", "parent": "f"}]}),
+            json!({"feature": [{"id": "f", "optional": true}]}),
+            json!({"feature": [{"id": "f"}, {"id": "f/g", "parent": "f", "optional": "yes"}]}),
         ] {
             assert!(catalog_map(&doc).is_err(), "{doc}");
         }
@@ -275,7 +310,8 @@ mod tests {
         assert_eq!(
             m["f"],
             json!({"title": "F", "description": null, "requires": "b", "levels": ["a", "b", "c"],
-                   "checks": {"b": {"by": "fuzz", "within": 7}}, "tests": null, "since": null, "replaces": null})
+                   "checks": {"b": {"by": "fuzz", "within": 7}}, "tests": null, "since": null, "replaces": null,
+                   "parent": null, "optional": false})
         );
         assert_eq!((&m["g"]["levels"], &m["g"]["checks"]), (&Value::Null, &Value::Null));
         assert!(feature_map(&json!({"features": [{"id": "f", "ladder": "l"}]})).is_err());
@@ -291,6 +327,29 @@ mod tests {
         let releases = ["0.9".to_string(), "1.0".to_string()];
         assert_eq!(check_since(&m, &releases), Ok(()));
         assert!(check_since(&m, &releases[..1]).unwrap_err().contains("feature f: `since` 1.0"));
+    }
+
+    #[test]
+    fn parents_and_parts() {
+        let doc = json!({"feature": [{"id": "c", "since": "1.0"}, {"id": "c/a", "parent": "c"},
+                                     {"id": "c/a/x", "parent": "c/a", "optional": true}, {"id": "c/b", "parent": "c", "optional": false}]});
+        let m = catalog_map(&doc).unwrap();
+        let of = |id: &str| (m[id]["parent"].clone(), m[id]["optional"].clone());
+        assert_eq!(
+            [of("c"), of("c/a"), of("c/a/x"), of("c/b")],
+            [
+                (Value::Null, json!(false)),
+                (json!("c"), json!(false)),
+                (json!("c/a"), json!(true)),
+                (json!("c"), json!(false))
+            ]
+        );
+        let releases = ["0.9".to_string(), "1.0".to_string()];
+        // `c/a` has no `since`, so it's older than `c`.
+        assert!(check_since(&m, &releases).unwrap_err().contains("feature c/a: it is older than its parent c"));
+        let doc = json!({"feature": [{"id": "c", "since": "0.9"}, {"id": "c/a", "parent": "c", "since": "1.0"},
+                                     {"id": "c/b", "parent": "c", "since": "unreleased"}]});
+        assert_eq!(check_since(&catalog_map(&doc).unwrap(), &releases), Ok(()));
     }
 
     #[test]

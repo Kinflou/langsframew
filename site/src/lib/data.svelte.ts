@@ -142,6 +142,10 @@ export interface Feature {
 	replaces: string[] | null;
 	/** No longer in the catalog, but claimed at some version (DATA.md "Renames"). */
 	retired: boolean;
+	/** The feature it is a part of (DATA.md "Composition"). */
+	parent: string | null;
+	/** A part an implementation may leave out: it doesn't decide its parent's verdict. */
+	optional: boolean;
 }
 /** Why a claim's level is below the one it reported (DATA.md "Evidence"). */
 export interface Lowered {
@@ -173,7 +177,14 @@ export interface ConfShard {
 	against: Record<string, string>;
 	/** The evidence source's version the checks read. */
 	evidence: { fuzz: string | null };
+	/** Per subject and parent, its counted parts: those `proven` and those not (DATA.md "Composition"). */
+	parts?: Record<string, Record<string, Parts>>;
 	locations: Record<string, Location>;
+}
+/** A parent's counted parts in a column: the required ones that apply to the version. */
+export interface Parts {
+	proven: string[];
+	missing: string[];
 }
 /** Where a key's or a test's file is, at a commit (DATA.md "Locations"); every shard but ci's has them. */
 export interface Location {
@@ -194,7 +205,7 @@ export function locTitle(loc: Location): string {
 export const whyText = (l: Lowered) => l.why.map((w) => (w.key ? `${w.key}: ${w.reason}` : w.reason)).join(', ');
 /** A claim's flags (DATA.md "Verdicts"), in legend order: the mark beside its verdict, and what it says. */
 export const FLAGS = {
-	contradicted: { glyph: '!', text: 'claimed supported, but tests fail' },
+	contradicted: { glyph: '!', text: 'the claim and its evidence disagree: claimed supported with failing tests, or against its parts' },
 	weakened: { glyph: '−', text: 'still proven, by fewer tests than the version before' },
 	premature: { glyph: '»', text: 'claimed for a feature newer than the version it was checked against' }
 } as const;

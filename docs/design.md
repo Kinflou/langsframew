@@ -233,7 +233,7 @@ report stays `format` 1; the dataset becomes `format` 3.
 
 ### Absence
 
-Status: **proposal**
+Status: **proposal** ([#47](https://github.com/Kinflou/langsframew/issues/47))
 
 A `supported` claim can be proven; an `unsupported` or `ignored` one is only
 said. Absence is proven the way compilers already test it, with negative
@@ -298,10 +298,10 @@ quiet `unsupported`. It is the same flag as a declared axis value's
 
 ### Composition
 
-Status: **proposal**
+Status: **built** ([#14](https://github.com/Kinflou/langsframew/issues/14))
 
 A feature can have parts, so `partial` says which parts are missing instead
-of a `note`. A child names its parent; a part the language allows an
+of a `note`. A part names its parent; a part the language allows an
 implementation to leave out is `optional`:
 
 ```yaml
@@ -315,19 +315,33 @@ feature:
     optional: true                               # default false
 ```
 
-A parent no subject claims directly is rolled up from its children:
+- **A part's id extends its parent's** (`classes/inheritance` under
+  `classes`), and the parent is in the catalog. Feature pages already follow
+  the id's segments, the check catches a misplaced `parent`, and there's no
+  cycle. `parent` stays explicit, since not every prefix is a feature: a
+  catalog may use `closures/` only to group rows.
+- **Nesting is any depth:** a part can be a parent.
+- **A part is no older than its parent** (its `since`): a part can't exist
+  before the whole.
+- **Whether a part is optional belongs to the language,** like `requires`.
+
+A parent no subject claims is rolled up from its **counted** parts: the
+required ones that apply to the version. Optional parts, `n/a` ones and
+`premature` claims are shown but don't count.
 
 | Rolled-up verdict | When |
 |---|---|
-| `proven` | every required child is `proven` |
-| `partial` | some required child is `proven`, but not all; the rest are listed |
-| `excluded` | every required child is `excluded` or `declined` |
-| `unproven` | none of the above |
+| `proven` | every counted part is `proven` |
+| `partial` | some counted parts are `proven`, but not all; the rest are listed |
+| `unproven` | none is |
 
-Optional children are shown under the parent but don't decide it, so an
-unproven part isn't counted against an implementation the language lets
-leave it out. Whether a part is optional belongs to the language, like
-`requires`.
+- **Any other verdict counts as not proven:** `unproven`, `regressed`,
+  `partial`, `ignored`, `unsupported`, and no claim.
+- **A column that claims none of the counted parts** has no roll-up, rather
+  than an `unproven` it never claimed.
+- **Proven absence adds `excluded`** to the table (every counted part
+  `excluded` or `declined`), with
+  [#47](https://github.com/Kinflou/langsframew/issues/47).
 
 Which optional parts an implementation offers is an axis, not a
 declaration: a build configuration (a feature set, a `no_std` build) is
@@ -337,19 +351,30 @@ there either.
 
 A subject may also claim a parent directly, with evidence of its own (an
 umbrella test, or a claim made before the catalog splits the feature). Its
-verdict is then its own claim's, and if that disagrees with its children's
-roll-up the cell is flagged `contradicted` rather than one silently winning.
+verdict is then its own claim's, and if that disagrees with its parts'
+roll-up on `proven` the cell is flagged `contradicted`, naming the parts that
+disagree, rather than one silently winning. `contradicted` already means "the
+claim and its evidence disagree" for `failing` tests, and the parts are
+evidence too.
 
-Nesting is any depth: a child can be a parent.
+A parent that was `proven`, by its own claim or rolled up, and isn't now is
+`regressed`, like any claim, and the ledger acknowledges it the same way.
+This is what a split looks like: the old id stays as the parent, its
+history its own claims up to the split and its roll-up after, and a drop
+from `proven` there is `regressed` until the parts catch up, or the ledger
+says it was meant.
 
-Absence and composition only add: catalog fields (`rejects`, `parent`,
-`optional`), verdicts and flags. Old catalogs and reports read as they do
-now, so the data contract stays `format` 1.
+The site nests parts under their parent, and its rollups count parts, not
+parents, so nothing is counted twice.
+
+Composition only adds to catalogs (`parent`, `optional`), so the claims
+report stays `format` 1. The dataset gains `parent` and `optional` in
+`index.features`, roll-up `verdict` rows and the shard's `parts`; it stays
+`format` 5, which no release has yet.
 
 ### Catalog versions
 
-Status: **built** ([#25](https://github.com/Kinflou/langsframew/issues/25)),
-but for a split whose old id stays as the parent, which waits for Composition
+Status: **built** ([#25](https://github.com/Kinflou/langsframew/issues/25))
 
 The catalog is read at the tip, which is right for `requires` (raising the
 bar regrades the history) but wrong for the features themselves: a feature
@@ -387,7 +412,8 @@ feature:
   feature's ids in one version is an error.
 - **A split** (several features listing one old id) carries no history: the
   old id stays as a **retired** row. With Composition, the old id usually
-  stays in the catalog as the parent instead, and isn't listed.
+  stays in the catalog as the parent instead, isn't listed in `replaces`,
+  and keeps its history (see Composition).
 - **A feature removed with no replacement** is retired: greyed out, after
   the catalog's rows, while any version has a claim on it.
 - **`replaces` names only ids not in the catalog**, each once per feature.

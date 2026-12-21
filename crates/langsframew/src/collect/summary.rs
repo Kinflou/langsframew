@@ -153,7 +153,13 @@ pub fn card_summary(index: &Value, cols: &Cols) -> Value {
             (format!("pass rate, last {W} runs"), spark, badge(text, cls))
         }
         _ => {
-            let verdicts = rows(&|m| m["metric"] == "verdict");
+            // A parent's verdict comes from its parts, which are counted instead.
+            let parents: HashSet<&str> =
+                index["features"].as_object().into_iter().flatten().filter_map(|(_, f)| f["parent"].as_str()).collect();
+            let counted = |m: &Value| {
+                m["key"].as_str().and_then(|k| k.split_once('/')).is_some_and(|(_, f)| !parents.contains(f))
+            };
+            let verdicts = rows(&|m| m["metric"] == "verdict" && counted(m));
             let spark =
                 vs.iter().map(|&v| Some(verdicts.iter().filter(|&&i| get(i, v) == "proven").count() as f64)).collect();
             let mut counts: HashMap<&str, usize> = HashMap::new();

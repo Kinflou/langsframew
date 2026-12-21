@@ -520,9 +520,11 @@ version of the project the claims were checked against; a subject's
     ladder: the reported level, lowered to the highest one whose checks pass
     (see "Evidence"), or `null`. Only when the claim has a `level` field. A
     level that isn't on the feature's ladder is `null`.
-  - `metric` = `"verdict"`: computed by the collector, see "Verdicts".
+  - `metric` = `"verdict"`: computed by the collector, see "Verdicts". A
+    parent's, rolled up from its parts, has no `state` row (see
+    "Composition").
   - `metric` = `"contradicted"`, `"weakened"`, `"premature"`: `true` when the claim is
-    flagged (see "Verdicts"). Only at the versions where it is.
+    flagged (see "Verdicts" and "Composition"). Only at the versions where it is.
 
 - `index.features`: the source's catalog: `features` in the sources file, else
   its project's `catalog`; `{}` when it has neither.
@@ -534,13 +536,16 @@ version of the project the claims were checked against; a subject's
   `reported_level` is as reported. `lowered` is `null`, or why `level` is
   below `reported_level` (see "Evidence"). `flags` is `null`, or
   `{ "<flag>": [ids] }` for each flag the claim carries: for `contradicted`,
-  its `failing` ids; for `weakened`, the ids that left `proven_by` (see
-  "Verdicts"). `absent` is `null` when the feature has no `tests`, else the
+  its `failing` ids, or the parts that disagree with it (see "Composition");
+  for `weakened`, the ids that left `proven_by` (see "Verdicts"). `absent` is `null` when the feature has no `tests`, else the
   feature's tests (expanded) in neither `proven_by` nor `failing`; for
   `premature`, the feature's `since`. A shard also carries
   `"against": { "<subject>": "<version>" }`, each subject's `against` (`{}`
-  when none says), and `"evidence": { "fuzz": "<version id>" | null }`: the
-  evidence source's version the checks read.
+  when none says), `"evidence": { "fuzz": "<version id>" | null }`: the
+  evidence source's version the checks read, and, when the catalog has
+  parents, `"parts": { "<subject>": { "<parent>": { "proven": [ids], "missing": [ids] } } }`:
+  each parent's counted parts, those `proven` and the rest (see
+  "Composition").
 
 #### Catalogs
 
@@ -563,6 +568,7 @@ Two formats, by extension:
       levels: [builds, passes, { id: fuzzed, by: fuzz, within: 30 }]
 
   feature:
+    - id: closures                              # a parent: see below
     - id: closures/upvalue-capture              # unique
       title: Closures capture upvalues          # default: the id
       description: "…"                          # optional
@@ -571,11 +577,13 @@ Two formats, by extension:
       tests: [test/closures/*]                  # optional: ids or globs, see below
       since: "1.1"                              # optional: a release, or `unreleased`; see below
       replaces: [closures/capture]              # optional: ids it had before, see below
+      parent: closures                          # optional: the feature it is a part of, see below
+      optional: true                            # optional, with a `parent`: default false
   ```
 
 - `.json`: the same, with the features under `features` instead of
   `feature`: `{ "project", "suite"?, "ladder"?: [...], "features": [{ id, title,
-  description, ladder?, requires?, tests?, since?, replaces? }] }` (as the specification's
+  description, ladder?, requires?, tests?, since?, replaces?, parent?, optional? }] }` (as the specification's
   `features.json`). Without `ladder`, it's a plain features list.
 
 A feature's `tests` are the tests that prove it, named by the language (see
@@ -603,6 +611,16 @@ distinct ids, none of them still in the catalog, or it's an error. Both are
 carried to `index.features` as written; `since` decides which features
 apply to a claims report (see "Catalog versions"), and `replaces` renames
 claims (see "Renames").
+
+A feature's `parent` is the feature it is a part of: a feature in the
+catalog whose id its own extends, by a `/` and more (`classes` for
+`classes/inheritance`), so there's no cycle. A part may have parts of its
+own. `optional`, `true` or `false` (the default), marks a part the language
+lets an implementation leave out, and only a feature with a `parent` may set
+it to `true`. A part can't be older than its parent: its `since` is at or
+after the parent's, and a parent with a `since` can't have a part without
+one. Both are carried to `index.features` (`parent` is `null` without one);
+they decide parents' verdicts (see "Composition").
 
 A catalog that doesn't parse, breaks a rule above, or names no `project` or
 another project than its source's matrix's, unpublishes the source.
@@ -694,9 +712,38 @@ the feature:
   claim can be picked.
 - **A claimed id not in the catalog** after renaming (a split's old id, or a
   feature removed with no replacement) is **retired**: it joins
-  `index.features` with `retired: true`, its `title` the id and every other
-  field `null`. The site shows it greyed out, after the catalog's features,
+  `index.features` with `retired: true`, its `title` the id, `optional`
+  `false` and every other field `null`. The site shows it greyed out, after the catalog's features,
   at versions with a claim on it, and leaves it out of rollups.
+
+#### Composition
+
+A parent's verdict, in each column at each version, comes from its parts,
+after every part's own:
+
+- **A part counts** when it isn't `optional` and applies to the version:
+  not `n/a`, nor flagged `premature`.
+- **A parent with counted parts, at least one of them claimed**, rolls up:
+  `"proven"` when every counted part is `proven`, `"partial"` when some are,
+  `"unproven"` when none is. Any other verdict of a part, or no claim, counts
+  as not proven. The shard's `parts` lists the counted parts, `proven` and
+  `missing` (the rest), each sorted by id.
+- **A part that is a parent** is rolled up first, and counts with its
+  rolled-up verdict.
+- **A parent the column claims** keeps its own claim's verdict. When that and
+  the roll-up disagree on `proven` (one is, the other isn't), the claim is
+  flagged `contradicted`, and its shard `flags` names the parts that
+  disagree: the `missing` ones when the claim is `proven`, else the `proven`
+  ones. A claim its `failing` tests already contradict keeps those ids.
+- **A parent that was `proven`** at an earlier version, by its own claim or
+  rolled up, is `"regressed"` when it isn't now. An `acknowledged` entry on
+  the parent's id forgets that, as for any claim.
+- **A parent with no counted part claimed**, and no claim of its own, has no
+  `verdict` row; one that is `n/a` stays so.
+
+The site nests parts under their parent, and its rollups and the summary
+count parts rather than parents, so a parent and its parts aren't counted
+twice.
 
 #### Verdicts
 

@@ -21,6 +21,14 @@
                 "ladder": {
                     "type": "string"
                 },
+                "optional": {
+                    "type": "boolean",
+                    "description": "A part the language lets an implementation leave out; it doesn't decide\nits parent's verdict."
+                },
+                "parent": {
+                    "description": "The feature it is a part of, whose id its own extends (`classes` for\n`classes/inheritance`).",
+                    "$ref": "#/$defs/Text"
+                },
                 "replaces": {
                     "type": "array",
                     "description": "The ids it had before, none of them still in the catalog: one for a\nrename, the same one on each part of a split.",

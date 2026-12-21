@@ -5,7 +5,7 @@
 	import { UrlState } from './url.svelte';
 	import { FLAGS, FLAG_NAMES, VERDICTS, featureHref, testMatches, loadManifest, loadSource, mark, parseSubject, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
-	import type { AckEntry, Claim, ConfShard, Feature, Location } from './data.svelte';
+	import type { AckEntry, Claim, ConfShard, Feature, Location, Parts } from './data.svelte';
 	import VirtualTable from './VirtualTable.svelte';
 	import Code from './Code.svelte';
 	import Flags from './Flags.svelte';
@@ -87,20 +87,41 @@
 	let features = $derived.by(() => {
 		const seen = new Map<string, Feature>();
 		for (const s of srcs) for (const [id, f] of Object.entries(s.index.features ?? {})) if (!seen.has(id)) seen.set(id, f);
-		for (const c of columns) for (const f of c.rows.keys()) if (!seen.has(f)) seen.set(f, { title: f, description: null, requires: null, levels: null, checks: null, tests: null, since: null, replaces: null, retired: true });
+		for (const c of columns) for (const f of c.rows.keys()) if (!seen.has(f)) seen.set(f, { title: f, description: null, requires: null, levels: null, checks: null, tests: null, since: null, replaces: null, retired: true, parent: null, optional: false });
 		// Titles may carry Markdown code spans; show them as plain text.
 		const listed = new Set(srcs.flatMap((s) => Object.entries(s.index.features ?? {}).filter(([, f]) => !f.retired).map(([id]) => id)));
 		// A retired feature (no longer in the catalog) comes after the catalog's.
 		const all = [...seen.entries()].sort(([a], [b]) => Number(!listed.has(a)) - Number(!listed.has(b)));
-		return all.map(([id, f]) => ({
+		const rows = all.map(([id, f]) => ({
 			id,
 			listed: listed.has(id),
 			retired: !listed.has(id),
 			title: (f.title ?? id).replaceAll('`', ''),
-			description: [f.description, f.requires && `proven at "${f.requires}" or above (${f.levels!.join(' < ')})`, !listed.has(id) && 'retired: no longer in the catalog'].filter(Boolean).join('\n'),
+			description: [
+				f.description,
+				f.requires && `proven at "${f.requires}" or above (${f.levels!.join(' < ')})`,
+				f.optional && "optional: an implementation may leave it out, so it doesn't decide its parent",
+				!listed.has(id) && 'retired: no longer in the catalog'
+			]
+				.filter(Boolean)
+				.join('\n'),
 			requires: f.requires,
-			tests: f.tests
+			tests: f.tests,
+			parent: f.parent ?? null,
+			optional: !!f.optional
 		}));
+		// Parts under their parent, depth first (DATA.md "Composition"); `parts` marks a parent,
+		// whose verdict comes from them.
+		const ids = new Set(rows.map((f) => f.id));
+		const kids = new Map<string, typeof rows>();
+		for (const f of rows) if (f.parent && ids.has(f.parent)) kids.set(f.parent, [...(kids.get(f.parent) ?? []), f]);
+		const out: ((typeof rows)[number] & { depth: number; parts: boolean })[] = [];
+		const visit = (f: (typeof rows)[number], depth: number) => {
+			out.push({ ...f, depth, parts: kids.has(f.id) });
+			for (const k of kids.get(f.id) ?? []) visit(k, depth + 1);
+		};
+		for (const f of rows) if (!f.parent || !ids.has(f.parent)) visit(f, 0);
+		return out;
 	});
 
 	// Versions of every source, merged by date. A matrix version is a point in time:
@@ -175,27 +196,39 @@
 	const flagsOf = (c: Column, feat: string, vi: number | null) => FLAG_NAMES.filter((fl) => stateOf(c, feat, vi, fl) === true);
 
 	// Rows grouped by the feature id's first segment (`closures/upvalue-capture` → `closures`),
-	// in catalog order; a catalog with one group is shown flat.
+	// a part by its outermost parent's, in catalog order; a catalog with one group is shown flat.
+	// A group named after a feature has no heading of its own: that feature's row is one.
 	let groups = $derived.by(() => {
+		const byId = new Map(features.map((f) => [f.id, f]));
 		const by = new Map<string, typeof atFeatures>();
 		for (const f of atFeatures) {
-			const cut = f.id.indexOf('/');
-			const g = cut < 0 ? '' : f.id.slice(0, cut);
+			let root = f;
+			while (root.parent && byId.has(root.parent)) root = byId.get(root.parent)!;
+			const cut = root.id.indexOf('/');
+			const g = cut >= 0 ? root.id.slice(0, cut) : root.parts ? root.id : '';
 			if (!by.has(g)) by.set(g, []);
 			by.get(g)!.push(f);
 		}
-		return [...by].map(([name, feats]) => ({ name, feats }));
+		const grouped = by.size > 1;
+		return [...by].map(([name, feats]) => ({ name, feats, heading: grouped && !feats.some((f) => f.id === name) }));
 	});
-	let grouped = $derived(groups.length > 1);
-	/** How many of `feats` the rollups count: the catalog's, not the retired. */
-	const live = (feats: { retired: boolean }[]) => feats.filter((f) => !f.retired).length;
+	/** How many of `feats` the rollups count: the catalog's, not the retired, and parts rather than their parents. */
+	const live = (feats: { retired: boolean; parts: boolean }[]) => feats.filter((f) => !f.retired && !f.parts).length;
+	/** Folded groups, by name, and parents, by `f:<id>`. */
 	const folded = new SvelteSet<string>();
+	let parentOf = $derived(new Map(features.map((f) => [f.id, f.parent])));
+	/** Whether a folded parent hides feature `f`. */
+	function hidden(f: { parent: string | null }) {
+		for (let p = f.parent; p; p = parentOf.get(p) ?? null) if (folded.has(`f:${p}`)) return true;
+		return false;
+	}
 	const GLYPH: Record<string, string> = { proven: '✓', supported: '✓', unproven: '○', regressed: '↓', partial: '◐', ignored: '–', unsupported: '✕', 'n/a': '·', none: '' };
-	/** How many of `feats` column `c` has at each verdict at version `vi`; retired and `n/a` features don't count. */
-	function tally(c: Column, feats: { id: string; retired: boolean }[], vi: number | null) {
+	/** How many of `feats` column `c` has at each verdict at version `vi`; retired and `n/a` features don't
+	 * count, nor parents, whose parts do. */
+	function tally(c: Column, feats: { id: string; retired: boolean; parts: boolean }[], vi: number | null) {
 		const n = new Map<string, number>();
 		for (const f of feats) {
-			if (f.retired) continue;
+			if (f.retired || f.parts) continue;
 			const st = String(stateOf(c, f.id, vi) ?? 'none');
 			if (st === 'n/a') continue;
 			n.set(st, (n.get(st) ?? 0) + 1);
@@ -228,6 +261,8 @@
 	/** The version the cell's column was checked against, when it says. */
 	let cellAgainst = $state<string | null>(null);
 	let cellLocs = $state<Record<string, Location>>({});
+	/** The cell's counted parts, when its feature is a parent. */
+	let cellParts = $state<Parts | null>(null);
 	/** The cell's fuzz and bench keys' files: fuzz at the version its checks read, bench at the newest. */
 	let cellEvLocs = $state<{ fuzz: Record<string, Location>; bench: Record<string, Location> }>({ fuzz: {}, bench: {} });
 	let cellShardFor = $state('');
@@ -242,6 +277,7 @@
 		s.shard<ConfShard>(vi).then((sh) => {
 			cellShard = sh.subjects?.[subject]?.[feat] ?? null;
 			cellAgainst = sh.against?.[subject] ?? null;
+			cellParts = sh.parts?.[subject]?.[feat] ?? null;
 			cellLocs = sh.locations ?? {};
 			cellShardFor = key;
 			cellEvLocs = { fuzz: {}, bench: {} };
@@ -369,6 +405,17 @@
 	{#each FLAG_NAMES as fl (fl)}<span class="state" title={FLAGS[fl].text}><Flags flags={[fl]} />{fl}</span>{/each}
 </p>
 
+{#snippet partsOf(c: Column, p: Parts)}
+	<dt>parts</dt>
+	<dd>
+		{p.proven.length} of {p.proven.length + p.missing.length} proven
+		<div class="muted small">optional parts, and those newer than the version checked against, don't count</div>
+		{#if p.missing.length}
+			<div class="small">not proven: {#each p.missing as id, i (id)}{#if i}{', '}{/if}<button class="link" onclick={() => openCell(c, id)}>{features.find((f) => f.id === id)?.title ?? id}</button>{/each}</div>
+		{/if}
+	</dd>
+{/snippet}
+
 {#snippet rollup(t: Map<string, number>)}
 	{@const n = [...t.values()].reduce((a, b) => a + b, 0)}
 	<span class="rollup" title={[...t].map(([k, v]) => `${v} ${k === 'none' ? 'not listed' : k}`).join(', ')}>
@@ -444,7 +491,7 @@
 			<tbody>
 				{#each groups as g (g.name)}
 					{@const open = !folded.has(g.name)}
-					{#if grouped}
+					{#if g.heading}
 						<tr class="grp">
 							<th>
 								<button class="grpbtn" aria-expanded={open} onclick={() => (open ? folded.add(g.name) : folded.delete(g.name))}>
@@ -455,9 +502,12 @@
 						</tr>
 					{/if}
 					{#if open}
-						{#each g.feats as f (f.id)}
-							<tr class:retired={f.retired}>
-								<th class:sub={grouped} title={f.description}><a class="flink" href={featureHref(matrix, f.id)}>{f.title}</a></th>
+						{#each g.feats.filter((f) => !hidden(f)) as f (f.id)}
+							{@const shut = folded.has(`f:${f.id}`)}
+							<tr class:retired={f.retired} class:grp={f.id === g.name}>
+								<th style:padding-left="{8 + 16 * (f.depth + Number(g.heading)) + (f.parts ? 0 : 16)}px" title={f.description}>
+									{#if f.parts}<button class="fold" aria-expanded={!shut} aria-label="{shut ? 'show' : 'hide'} the parts of {f.title}" onclick={() => (shut ? folded.delete(`f:${f.id}`) : folded.add(`f:${f.id}`))}><span class="caret">▾</span></button>{/if}<a class="flink" href={featureHref(matrix, f.id)}>{f.title}</a>{#if f.optional}<span class="opt">optional</span>{/if}
+								</th>
 								{#each columns as c (c.k + c.subject)}
 									{@const st = stateOf(c, f.id, atVs[c.k])}
 									{@const lv = stateOf(c, f.id, atVs[c.k], 'level')}
@@ -494,6 +544,12 @@
 				<p class="muted">loading…</p>
 			{:else if !cellShard && stateOf(cell.col, cell.feat, vi) === 'n/a'}
 				<p class="muted">n/a: added after {cellAgainst}, the version this column was checked against.</p>
+			{:else if !cellShard && cellParts}
+				{@const vd = stateOf(cell.col, cell.feat, vi, 'verdict')}
+				<dl>
+					<dt>verdict</dt><dd class="state"><span class="swatch s-{vd ?? 'none'}"></span>{vd ?? '–'}<span class="muted">(from its parts: no claim of its own)</span></dd>
+					{@render partsOf(cell.col, cellParts)}
+				</dl>
 			{:else if !cellShard}
 				<p class="muted">Not listed at this version.</p>
 			{:else}
@@ -522,6 +578,7 @@
 						</dd>
 						{#if absent.length}<dt>absent</dt><dd>{#each absent as p, i (p)}{#if i}{', '}{/if}<Code text={p} loc={cellLocs[p]} />{/each}</dd>{/if}
 					{/if}
+					{#if cellParts}{@render partsOf(cell.col, cellParts)}{/if}
 					<dt>state</dt><dd>{cellShard.state ?? '–'}</dd>
 					<dt>level</dt>
 					<dd>
@@ -675,8 +732,18 @@
 		color: var(--link);
 		text-decoration: underline;
 	}
-	.matrix th.sub {
-		padding-left: 24px;
+	.grp .flink {
+		font-weight: 600;
+	}
+	.fold {
+		border: 0;
+		background: none;
+		padding: 0 6px 0 0;
+	}
+	.opt {
+		margin-left: 6px;
+		font-size: 11px;
+		color: var(--text-muted);
 	}
 	/* No longer in the catalog: shown while a version has a claim on it. */
 	.matrix tr.retired {
@@ -702,7 +769,7 @@
 		color: var(--text-muted);
 		transition: transform 0.12s;
 	}
-	.grpbtn[aria-expanded='false'] .caret {
+	[aria-expanded='false'] > .caret {
 		transform: rotate(-90deg);
 	}
 	.colhead,

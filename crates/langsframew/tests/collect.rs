@@ -178,6 +178,14 @@ fn fixture() -> &'static Fixture {
                 ("suite/no-suite.yaml", "project: lox\nsuite: suite/nope.json\nfeature:\n  - id: strings\n".into()),
                 ("suite/other.yaml", "project: other\nfeature:\n  - id: strings\n".into()),
                 ("suite/anonymous.yaml", "feature:\n  - id: strings\n".into()),
+                (
+                    "suite/parts.yaml",
+                    "project: lox\nfeature:\n  - id: core\n  - id: core/closures\n    parent: core\n    replaces: [closures]\n  \
+                     - id: core/strings\n    parent: core\n    replaces: [strings]\n  \
+                     - id: core/classes\n    parent: core\n    optional: true\n    replaces: [classes]\n"
+                        .into(),
+                ),
+                ("suite/orphan.yaml", "project: lox\nfeature:\n  - id: core/closures\n    parent: core\n".into()),
                 ("suite/catalog.toml", "project = \"lox\"\n".into()),
             ],
             "Merge pull request #6 from x/ledger",
@@ -805,9 +813,9 @@ fn conformance_runtime_shape() {
     assert_eq!(
         idx["features"],
         json!({"envelope": {"title": "Envelope", "description": "d1", "requires": null, "levels": null, "checks": null, "tests": null,
-                            "since": null, "replaces": null, "retired": false},
+                            "since": null, "replaces": null, "parent": null, "optional": false, "retired": false},
                "handshake": {"title": "Handshake", "description": "d2", "requires": null, "levels": null, "checks": null, "tests": null,
-                             "since": null, "replaces": null, "retired": false}})
+                             "since": null, "replaces": null, "parent": null, "optional": false, "retired": false}})
     );
     let keys: Vec<(Value, Value)> =
         idx["metrics"].as_array().unwrap().iter().map(|m| (m["key"].clone(), m["metric"].clone())).collect();
@@ -856,7 +864,7 @@ fn claims_verdicts() {
     assert_eq!(
         idx["features"]["closures"],
         json!({"title": "Closures", "description": null, "requires": "passes", "levels": ["builds", "passes", "fuzzed"],
-               "checks": {"fuzzed": {"by": "fuzz", "within": null}}, "tests": null, "since": null, "replaces": null,
+               "checks": {"fuzzed": {"by": "fuzz", "within": null}}, "tests": null, "since": null, "replaces": null, "parent": null, "optional": false,
                "retired": false})
     );
     assert_eq!(idx["features"]["strings"]["requires"], Value::Null);
@@ -1219,6 +1227,8 @@ fn catalog_tests_decide() {
         ("since", "since.yaml"),
         ("rename", "rename.yaml"),
         ("clash", "clash.yaml"),
+        ("parts", "parts.yaml"),
+        ("orphan", "orphan.yaml"),
     ];
     let o = f.opts("out-suite", &srcs.map(|(id, c)| src(id, c)).concat(), "suite.yaml");
     assert_eq!(collect::run(&o, None), 0);
@@ -1229,6 +1239,7 @@ fn catalog_tests_decide() {
         ("toml", "TOML"),
         ("since", "`since` 9.9 isn't a release"),
         ("clash", "claims both closures and strings, which are strings"),
+        ("orphan", "its parent core isn't in the catalog"),
     ] {
         let (entry, _) = load(&o.out, id);
         assert_eq!(entry["status"], "unpublished");
@@ -1284,4 +1295,29 @@ fn catalog_tests_decide() {
         .unwrap();
     let values = &chunk(&o.out, &idx["cycles"].as_array().unwrap().last().unwrap()["chunk"])["values"][at];
     assert_eq!(values.as_array().unwrap().last().unwrap(), "regressed", "{values}");
+
+    // `core` rolls up from its required parts, `classes` being optional: partial, proven, then regressed.
+    let idx = load(&o.out, "parts").1.unwrap();
+    assert_eq!(
+        (&idx["features"]["core/classes"]["parent"], &idx["features"]["core/classes"]["optional"]),
+        (&json!("core"), &json!(true))
+    );
+    let series = |k: &str, m: &str| -> Vec<Value> {
+        let at = idx["metrics"].as_array().unwrap().iter().position(|x| x["key"] == k && x["metric"] == m).unwrap();
+        let cycles = idx["cycles"].as_array().unwrap();
+        cycles.iter().flat_map(|c| chunk(&o.out, &c["chunk"])["values"][at].as_array().unwrap().clone()).collect()
+    };
+    assert_eq!(
+        series(&format!("{col}/core"), "verdict"),
+        json!(["partial", "proven", "regressed"]).as_array().unwrap().clone()
+    );
+    assert!(
+        idx["metrics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| !(m["key"] == format!("{col}/core") && m["metric"] == "state"))
+    );
+    let shard = chunk(&o.out, &idx["versions"][2]["shard"]);
+    assert_eq!(shard["parts"][col]["core"], json!({"proven": ["core/strings"], "missing": ["core/closures"]}));
 }

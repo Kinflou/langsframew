@@ -278,7 +278,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
     // requires it, every other one `passes`; every sixth names its tests, `<feature>/*` (a, b and c)
     let ladder = ["builds", "passes", "fuzzed"];
     let feats: Vec<String> = (0..20 * scale).map(|f| format!("group-{}/feature-{f}", f / 5)).collect();
-    let features: Map<String, Value> = feats
+    let mut features: Map<String, Value> = feats
         .iter()
         .enumerate()
         .map(|(k, f)| {
@@ -297,9 +297,17 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                                "requires": requires, "levels": ladder, "checks": {"fuzzed": {"by": "fuzz", "within": 3}},
                                "tests": tests, "required": required,
                                "since": since,
-                               "replaces": (k == 1).then(|| json!([format!("{f}-old")]))}))
+                               "replaces": (k == 1).then(|| json!([format!("{f}-old")])),
+                               // The second group's features are parts of `group-1`, the last of them optional.
+                               "parent": (k / 5 == 1).then_some("group-1"), "optional": k == 9}))
         })
         .collect();
+    features.insert(
+        "group-1".into(),
+        json!({"title": "group 1", "description": "synthetic group-1: made of its features", "requires": null,
+               "levels": null, "checks": null, "tests": null, "required": null, "since": null, "replaces": null,
+               "parent": null, "optional": false}),
+    );
     // Runtime A's claims name its fuzz targets (0-3) and benchmarks; runtime B has no fuzz source, so
     // its `fuzzed` claims are lowered; the generators' name targets 4-6. Every source renames the second
     // feature and retires `group-0/dropped`.
@@ -343,7 +351,10 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         let column = normalise::claims_column(Some(&json!(subjects[0])), axes.as_ref()).expect("a column");
         let ack = json!({"kind": "acknowledged", "subject": column, "feature": feats[2], "pr": 42, "commit": null,
                          "reason": "claimed before it was tested", "version": tl.0.len() / 2});
-        let ack = [ack.as_object().expect("an object").clone()];
+        // The umbrella claim on `group-1` goes once its parts are claimed instead.
+        let split = json!({"kind": "acknowledged", "subject": column, "feature": "group-1", "pr": 43, "commit": null,
+                           "reason": "claimed by its parts from here", "version": tl.0.len().div_ceil(4)});
+        let ack = [ack, split].map(|a| a.as_object().expect("an object").clone());
         // Progress over the history: a claim is first listed at `from` (later groups later),
         // its evidence climbs the ladder, and now and then drops back (a regression) and recovers.
         let n = tl.0.len() as f64;
@@ -418,6 +429,10 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                         // The second feature was called `<id>-old` for the first third (a rename).
                         let id = if k == 1 && (i as f64) < n / 3.0 { format!("{f}-old") } else { f.clone() };
                         claims.insert(id, claim);
+                    }
+                    // `group-1` claimed directly for the first quarter, before its parts are (an umbrella test).
+                    if (i as f64) < n / 4.0 {
+                        claims.insert("group-1".into(), json!({"state": "supported"}));
                     }
                     // A feature the catalog dropped, claimed for the first half (retired).
                     if (i as f64) < n / 2.0 {
