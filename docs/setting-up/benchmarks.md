@@ -69,7 +69,7 @@ Publish it from the job that runs the benchmarks, and add the source to
 `sources.yaml`:
 
 ```yaml
-- uses: Kinflou/langsframew/.github/actions/publish-report@v0.6.0
+- uses: Kinflou/langsframew/.github/actions/publish-report@v0.7.0
   with:
     reports: reports/rust.bench.json
 ```
