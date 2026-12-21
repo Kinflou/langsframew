@@ -54,6 +54,7 @@ benchmarks and a fuzz campaign.
 
 ```yaml
 # lox/features.yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/catalog.schema.json
 project: lox
 
 ladder:
@@ -74,6 +75,7 @@ covered in [How a feature gets proven](proving-features.md).
 
 ```yaml
 # sources.yaml, in the config repository
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/sources.schema.json
 site:
   title: Lox Observatory
 
@@ -81,21 +83,42 @@ project:
   - id: lox
     title: Lox
     description: A small scripting language.
-    repo: lox                        # its tags are the language's releases
-    catalog: features.yaml           # a path in that repository
+    repo: lox               # its tags are the language's releases
+    catalog: features.yaml  # a path in that repository
+
 
 repo:
-  - { name: lox,  url: https://github.com/example/lox,  default_branch: main, tag: '^v(?P<version>.+)$' }
-  - { name: jlox, url: https://github.com/example/jlox, default_branch: main, tag: '^v(?P<version>.+)$' }
-  - { name: clox, url: https://github.com/example/clox, default_branch: main, tag: '^v(?P<version>.+)$' }
+  - name: lox
+    url: https://github.com/example/lox
+    default_branch: main
+    tag: '^v(?P<version>.+)$'
+
+  - name: jlox
+    url: https://github.com/example/jlox
+    default_branch: main
+    tag: '^v(?P<version>.+)$'
+
+  - name: clox
+    url: https://github.com/example/clox
+    default_branch: main
+    tag: '^v(?P<version>.+)$'
+
 
 matrix:
   - id: lox
     description: Lox features × implementations.
     project: lox
 
+
 source:
-  - { id: jlox-claims, kind: conformance, matrix: lox, title: jlox, repo: jlox, branch: reports, path: jlox.claims.json }
+  - id: jlox-claims
+    kind: conformance
+    matrix: lox
+    title: jlox
+    repo: jlox
+    branch: reports
+    path: jlox.claims.json
+
   - id: clox-claims
     kind: conformance
     matrix: lox
@@ -104,8 +127,20 @@ source:
     branch: reports
     path: clox.claims.json
     evidence: { fuzz: clox-fuzz, bench: clox-bench }
-  - { id: clox-bench, kind: bench, title: clox, repo: clox, branch: reports, path: clox.bench.json }
-  - { id: clox-fuzz,  kind: fuzz,  title: clox, repo: clox, branch: reports, path: clox.fuzz.json }
+
+  - id: clox-bench
+    kind: bench
+    title: clox
+    repo: clox
+    branch: reports
+    path: clox.bench.json
+
+  - id: clox-fuzz
+    kind: fuzz
+    title: clox
+    repo: clox
+    branch: reports
+    path: clox.fuzz.json
 
 component:
   - id: jlox
@@ -113,6 +148,7 @@ component:
     project: lox
     match:
       jlox-claims: [jlox]            # conformance: the subject's name
+
   - id: clox
     type: binary
     project: lox

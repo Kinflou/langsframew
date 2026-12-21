@@ -53,7 +53,7 @@ A small language, Lox, has two implementations: `jlox` (Java) and `clox` (C).
 Its test suite is a directory of programs, each with the output it must
 produce:
 
-```
+```sh
 test/closures/close_over_later_variable.lox
 test/closures/nested_closure.lox
 test/classes/inherit_methods.lox
@@ -64,6 +64,7 @@ test/classes/inherit_methods.lox
 
 ```yaml
 # lox/features.yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/catalog.schema.json
 project: lox                    # the project declared in sources.yaml
 
 ladder:
@@ -107,7 +108,9 @@ feature (here, a test directory maps to a feature) and writes:
 
 ```json
 {
-  "format": 1, "commit": "4be1…", "run": "https://github.com/…/runs/1234",
+  "$schema": "https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/reports/claims.schema.json",
+  "format": 1,
+  "run": "https://github.com/…/runs/1234", "commit": "4be1…",
   "subjects": [{
     "name": "clox",
     "claims": {
@@ -246,11 +249,3 @@ fuzz targets are good ones, only that the ones named ran clean. The defences are
 it regrades the whole history on the next collection. Raising a bar turns
 past `proven` cells into `unproven`; that's intended, since the history then
 shows which versions would meet today's standard.
-
-
-## Proposed, not built
-
-[Design](../design.md) has two proposals that extend this: proving that a
-feature is *absent* (negative tests, verdicts `excluded` and `declined`), and
-features made of *parts* (a parent rolled up from its children). Neither is
-implemented yet.
