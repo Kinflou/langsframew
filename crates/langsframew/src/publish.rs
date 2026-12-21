@@ -46,12 +46,6 @@ pub struct Git {
     pub vars: HashMap<String, String>,
 }
 
-pub struct Out {
-    pub code: i32,
-    pub stdout: String,
-    pub stderr: String,
-}
-
 impl Git {
     pub fn from_env() -> Git {
         Git { dir: None, vars: std::env::vars().filter(|(k, _)| k.starts_with("GITHUB_")).collect() }
@@ -235,6 +229,12 @@ impl Git {
 
         Ok((Some(self.ok(&args, Some(&message))?.trim().to_string()), published))
     }
+}
+
+pub struct Out {
+    pub code: i32,
+    pub stdout: String,
+    pub stderr: String,
 }
 
 pub fn main(reports: &[PathBuf], branch: &str, readme: Option<&Path>, dry_run: bool) -> Result<()> {

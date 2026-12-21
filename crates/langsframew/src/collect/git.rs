@@ -34,52 +34,6 @@ pub struct Repo {
     cycles: RefCell<Option<Cycles>>,
 }
 
-/// Clone `url` into `path` (blobless) unless it's there, then fetch its tags
-/// and `branches` into `origin/*`, in one fetch when every branch exists.
-pub fn sync(path: &Path, url: &str, branches: &[&str]) -> Result<(), String> {
-    let git = |args: &[&str]| {
-        Command::new("git").args(args).env("GIT_TERMINAL_PROMPT", "0").output().map_err(|e| e.to_string())
-    };
-
-    let dir = path.to_string_lossy();
-    if !path.join(".git").exists() && !path.join("HEAD").exists() {
-        let p = git(&["clone", "--quiet", "--filter=blob:none", "--no-checkout", url, &dir])?;
-        if !p.status.success() {
-            let _ = std::fs::remove_dir_all(path);
-            return Err(format!("cannot clone {url}: {}", last_line(&p)));
-        }
-    }
-
-    let spec = |b: &str| format!("+refs/heads/{b}:refs/remotes/origin/{b}");
-    let fetch = |specs: Vec<String>| {
-        let mut args = vec!["-C", &dir, "fetch", "--quiet", "--force", "--tags", "origin"];
-        args.extend(specs.iter().map(String::as_str));
-
-        git(&args)
-    };
-
-    let p = fetch(branches.iter().map(|b| spec(b)).collect())?;
-    if p.status.success() {
-        return Ok(());
-    }
-
-    if !String::from_utf8_lossy(&p.stderr).contains("couldn't find remote ref") {
-        return Err(format!("git fetch failed for {url}: {}", last_line(&p)));
-    }
-
-    // One of the branches is missing: fetch them one by one; reading it then says which.
-    for b in branches {
-        fetch(vec![spec(b)])?;
-    }
-
-    Ok(())
-}
-
-fn last_line(out: &Output) -> String {
-    let err = String::from_utf8_lossy(&out.stderr);
-    err.trim().lines().last().map_or_else(|| format!("{}", out.status), str::to_string)
-}
-
 impl Repo {
     pub fn new(cfg: &RepoCfg, path: &Path) -> Repo {
         Repo {
@@ -379,4 +333,50 @@ impl Repo {
 
         Ok(res)
     }
+}
+
+/// Clone `url` into `path` (blobless) unless it's there, then fetch its tags
+/// and `branches` into `origin/*`, in one fetch when every branch exists.
+pub fn sync(path: &Path, url: &str, branches: &[&str]) -> Result<(), String> {
+    let git = |args: &[&str]| {
+        Command::new("git").args(args).env("GIT_TERMINAL_PROMPT", "0").output().map_err(|e| e.to_string())
+    };
+
+    let dir = path.to_string_lossy();
+    if !path.join(".git").exists() && !path.join("HEAD").exists() {
+        let p = git(&["clone", "--quiet", "--filter=blob:none", "--no-checkout", url, &dir])?;
+        if !p.status.success() {
+            let _ = std::fs::remove_dir_all(path);
+            return Err(format!("cannot clone {url}: {}", last_line(&p)));
+        }
+    }
+
+    let spec = |b: &str| format!("+refs/heads/{b}:refs/remotes/origin/{b}");
+    let fetch = |specs: Vec<String>| {
+        let mut args = vec!["-C", &dir, "fetch", "--quiet", "--force", "--tags", "origin"];
+        args.extend(specs.iter().map(String::as_str));
+
+        git(&args)
+    };
+
+    let p = fetch(branches.iter().map(|b| spec(b)).collect())?;
+    if p.status.success() {
+        return Ok(());
+    }
+
+    if !String::from_utf8_lossy(&p.stderr).contains("couldn't find remote ref") {
+        return Err(format!("git fetch failed for {url}: {}", last_line(&p)));
+    }
+
+    // One of the branches is missing: fetch them one by one; reading it then says which.
+    for b in branches {
+        fetch(vec![spec(b)])?;
+    }
+
+    Ok(())
+}
+
+fn last_line(out: &Output) -> String {
+    let err = String::from_utf8_lossy(&out.stderr);
+    err.trim().lines().last().map_or_else(|| format!("{}", out.status), str::to_string)
 }
