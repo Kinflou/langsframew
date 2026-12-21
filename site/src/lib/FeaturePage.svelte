@@ -7,6 +7,8 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import Code from './Code.svelte';
+	import Tests from './Tests.svelte';
+	import Flags from './Flags.svelte';
 	import VerdictStrip from './VerdictStrip.svelte';
 	import { fmtNum, loadManifest, loadMembers, loadSource, parseSubject, shortCommit, shortDate, under, whyText, type AckEntry, type Claim, type ComponentInfo, type ConfShard, type Feature, type Location, type ManifestSource, type Source, type Value } from './data.svelte';
 
@@ -298,7 +300,7 @@
 			<div class="scroll">
 				<table class="support">
 					<thead>
-						<tr><th>column</th><th>verdict</th><th>since</th><th>level</th><th>proven by</th><th>note</th></tr>
+						<tr><th>column</th><th>verdict</th><th>since</th><th>level</th><th>tests</th><th>note</th></tr>
 					</thead>
 					<tbody>
 						{#each columns as c (`${c.s.index.id}.${c.subject}`)}
@@ -312,7 +314,7 @@
 									<div class="muted small">{c.s.index.title} {c.s.index.versions[c.s.latest()].label}</div>
 								</th>
 								<td>
-									<a class="state" href={matrixHref(c)}><span class="swatch s-{cur.v ?? 'none'}"></span>{cur.v ?? 'not listed'}</a>
+									<a class="state" href={matrixHref(c)}><span class="swatch s-{cur.v ?? 'none'}"></span>{cur.v ?? 'not listed'}<Flags flags={Object.keys(claim?.flags ?? {})} /></a>
 									{#if acked}<div class="muted small" title="a drop of this claim is acknowledged in the ledger">acknowledged</div>{/if}
 								</td>
 								<td class="muted">{cur.since === null ? '…' : c.s.index.versions[cur.since].label}</td>
@@ -321,13 +323,7 @@
 									{#if claim?.lowered}<div class="small lowered" title={whyText(claim.lowered)}>claimed {claim.lowered.from} · {whyText(claim.lowered)}</div>{/if}
 								</td>
 								<td>
-									{#if claim?.proven_by?.length || claim?.failing?.length}
-										{@const n = (claim.proven_by?.length ?? 0) + (claim.failing?.length ?? 0)}
-										<div class="tests">
-											{#each claim.proven_by ?? [] as t, i (t)}<span><Code text={t} loc={shards[c.s.index.id]?.locations?.[t]} />{#if i < n - 1},{/if}</span>{/each}
-											{#each claim.failing ?? [] as t, i (t)}<span><Code text="✕ {t}" cls="failing" loc={shards[c.s.index.id]?.locations?.[t]} />{#if (claim.proven_by?.length ?? 0) + i < n - 1},{/if}</span>{/each}
-										</div>
-									{:else}<span class="muted">–</span>{/if}
+									<Tests {claim} locs={shards[c.s.index.id]?.locations} dash />
 								</td>
 								<td>
 									{claim?.note ?? ''}
@@ -509,15 +505,6 @@
 	}
 	.below {
 		color: var(--serious);
-	}
-	.tests {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 2px 6px;
-		font-size: 12px;
-	}
-	.failing {
-		color: var(--critical);
 	}
 	.timeline,
 	.plain {

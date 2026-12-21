@@ -268,7 +268,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         "unsupported",
     ];
     // `fuzzed` is checked against the fuzz source, no more than three days old; every fourth feature
-    // requires it, every other one `passes`
+    // requires it, every other one `passes`; every sixth names its tests, `<feature>/*` (a, b and c)
     let ladder = ["builds", "passes", "fuzzed"];
     let feats: Vec<String> = (0..20 * scale).map(|f| format!("group-{}/feature-{f}", f / 5)).collect();
     let features: Map<String, Value> = feats
@@ -276,8 +276,13 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         .enumerate()
         .map(|(k, f)| {
             let requires = if k % 4 == 3 { Some("fuzzed") } else { (k % 2 == 1).then_some("passes") };
+            let (tests, required) = match k % 6 == 5 {
+                true => (json!([format!("{f}/*")]), json!(["a", "b", "c"].map(|t| format!("{f}/{t}")))),
+                false => (Value::Null, Value::Null),
+            };
             (f.clone(), json!({"title": f.rsplit('/').next().unwrap().replace('-', " "), "description": format!("synthetic {f}"),
-                               "requires": requires, "levels": ladder, "checks": {"fuzzed": {"by": "fuzz", "within": 3}}}))
+                               "requires": requires, "levels": ladder, "checks": {"fuzzed": {"by": "fuzz", "within": 3}},
+                               "tests": tests, "required": required}))
         })
         .collect();
     // Runtime A's claims name its fuzz targets (0-3) and benchmarks; runtime B has no fuzz source, so
@@ -366,8 +371,19 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                         }
                         let level = level.map(|l| ladder[l]);
                         let k = feats.iter().position(|x| x == f).expect("a feature");
-                        let mut claim =
-                            json!({"state": state, "level": level, "proven_by": [format!("{f}/a"), format!("{f}/b")]});
+                        // A feature with tests runs its third some time after it's listed; every seventh,
+                        // from k = 2, now and then fails one (contradicted); from k = 4, drops one late on (weakened).
+                        let mut proven_by = vec![format!("{f}/a"), format!("{f}/b")];
+                        if k % 6 == 5 && i >= *from + 5 {
+                            proven_by.push(format!("{f}/c"));
+                        }
+                        if k % 7 == 4 && i as f64 > n * 0.8 {
+                            proven_by.pop();
+                        }
+                        let mut claim = json!({"state": state, "level": level, "proven_by": proven_by});
+                        if k % 7 == 2 && *state == "supported" && rng.chance(0.2) {
+                            claim["failing"] = json!([format!("{f}/b")]);
+                        }
                         // Most claims at `fuzzed` name their targets, some none; every third names a benchmark.
                         if level == Some("fuzzed") && !targets.is_empty() && k % 5 != 4 {
                             claim["fuzzed_by"] =

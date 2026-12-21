@@ -170,7 +170,7 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 2,
+  "format": 3,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
   "project": { "title": "Example Observatory",
@@ -389,7 +389,7 @@ commit on the default branch whose subject starts `Merge pull request #<pr> `
 or ends `(#<pr>)`. A ledger file that is missing or doesn't parse gives `[]`
 and a warning; the source is still published.
 
-A conformance source's ledger acknowledges regressions instead:
+A conformance source's ledger acknowledges regressions, and weakened claims, instead:
 `acknowledged` entries (`subject`, the column as in "conformance";
 `feature`; one of `pr` or `commit`; `reason`?), written as
 `{ "kind": "acknowledged", "subject", "feature", "pr", "commit", "reason", "version" }`
@@ -479,17 +479,23 @@ Input, any of three shapes:
     (see "Evidence"), or `null`. Only when the claim has a `level` field. A
     level that isn't on the feature's ladder is `null`.
   - `metric` = `"verdict"`: computed by the collector, see "Verdicts".
+  - `metric` = `"contradicted"`, `"weakened"`: `true` when the claim is
+    flagged (see "Verdicts"). Only at the versions where it is.
 
 - `index.features`: the source's catalog: `features` in the sources file, else
   its matrix's `catalog`, else the newest version's own `features` list (a
   generator file has one).
 
-- Shard: `{ "subjects": { "<subject>": { "<feature>": { state, level, reported_level, lowered, proven_by, failing, fuzzed_by, benched_by, note, tracking } } } }`
+- Shard: `{ "subjects": { "<subject>": { "<feature>": { state, level, reported_level, lowered, proven_by, failing, fuzzed_by, benched_by, note, tracking, flags, absent } } } }`
   with absent fields as `null` and `proven_by` / `failing` / `fuzzed_by` /
   `benched_by` as sorted lists (`null` when absent). `level` is the checked
   level, as in the `level` row (`null` for a level not on the ladder);
   `reported_level` is as reported. `lowered` is `null`, or why `level` is
-  below `reported_level` (see "Evidence"). A shard also carries
+  below `reported_level` (see "Evidence"). `flags` is `null`, or
+  `{ "<flag>": [ids] }` for each flag the claim carries: for `contradicted`,
+  its `failing` ids; for `weakened`, the ids that left `proven_by` (see
+  "Verdicts"). `absent` is `null` when the feature has no `tests`, else the
+  feature's tests (expanded) in neither `proven_by` nor `failing`. A shard also carries
   `"evidence": { "fuzz": "<version id>" | null }`: the evidence source's
   version the checks read. `since` is not carried.
 
@@ -502,6 +508,8 @@ Two formats, by extension:
 - `.yaml` (or `.toml`), the general one:
 
   ```yaml
+  suite: tests.json                             # optional: see below
+
   ladder:
     - id: behaviour
       # weakest first, distinct; a level may be `{ id, by, within? }`: checked
@@ -515,12 +523,29 @@ Two formats, by extension:
       description: "…"                          # optional
       ladder: behaviour                         # optional
       requires: passes                          # optional: a level of its ladder
+      tests: [test/closures/*]                  # optional: ids or globs, see below
   ```
 
 - `.json`: the same, with the features under `features` instead of
-  `feature`: `{ "ladder"?: [...], "features": [{ id, title, description,
-  ladder?, requires? }] }` (as the specification's `features.json`). Without
-  `ladder`, it's a plain features list.
+  `feature`: `{ "suite"?, "ladder"?: [...], "features": [{ id, title,
+  description, ladder?, requires?, tests? }] }` (as the specification's
+  `features.json`). Without `ladder`, it's a plain features list.
+
+A feature's `tests` are the tests that prove it, named by the language (see
+"Verdicts"): a non-empty list of test ids and globs. `suite` is the path of a
+file in the catalog's repository, read at the same tip, listing every test id
+in the language's suite as a JSON array of distinct non-empty strings (a
+script writes it). Globs expand against it: `*` and `?` stay within a `/`
+segment, `**` crosses them, `[…]` is a class, and an entry without `*`, `?`
+or `[` is an exact id. These are errors:
+
+- a glob in `tests` without a `suite`, since only the suite's list can say
+  which tests a glob means;
+- with a `suite`, an exact id it doesn't list, or a glob that matches none of
+  its ids;
+- a `suite` file that's missing, or isn't an array of distinct ids.
+
+`index.features` carries each feature's `tests` as written.
 
 A catalog that doesn't parse, or breaks a rule above, unpublishes the source.
 
@@ -576,8 +601,8 @@ Per claim (a column and a feature) per version, in version order:
 
 | `verdict` | When |
 |---|---|
-| `"proven"` | `state` is `supported`, and the feature has no `requires` or `level` is at or above it |
-| `"unproven"` | `state` is `supported`, and `level` is below `requires` or `null` |
+| `"proven"` | `state` is `supported`, `failing` is empty or absent, every one of the feature's `tests` is in `proven_by` or `failing`, and the feature has no `requires` or `level` is at or above it |
+| `"unproven"` | `state` is `supported`, and `level` is below `requires` or `null`, `failing` isn't empty, or some of the feature's `tests` are `absent` |
 | `"partial"` / `"ignored"` / `"unsupported"` | the `state` |
 | `"regressed"` | any of the above but `proven`, when an earlier version of the same source had it `proven` |
 | `null` | `state` is `null` |
@@ -587,13 +612,34 @@ from its version on, that its claim was ever proven: a drop at that version is
 its state, not `regressed`. A later drop, after the claim is proven again, is
 a regression again.
 
+A `supported` claim with `failing` tests is flagged **`contradicted`**: the
+claim says one thing, its evidence another, so it isn't `proven` at any
+level. `partial` with `failing` isn't flagged, since that's how `partial`
+explains itself.
+
+A `proven` claim whose `proven_by` lost ids since the last version that had
+the claim is flagged **`weakened`**: a deleted failing test leaves it proven
+with less behind it. The verdict stays; the flag says to look. An
+`acknowledged` entry at that version clears it (a rename, a deliberate trim),
+as it clears a regression. A feature with `tests` isn't flagged, since the
+catalog decides which tests count.
+
+A feature's `tests` decide its evidence: a `supported` claim is `proven` only
+when it ran every one of them (in `proven_by` or `failing`) and none failed,
+whatever `level` it reports, so an implementation can't prove a feature with
+its easiest tests. `proven_by` ids beyond them don't count. A feature without
+`tests` is read as before.
+
 `level` here is the checked level (see "Evidence"): a claim reported at
 `fuzzed` whose fuzz target found a crash is `unproven` when the feature
 requires `fuzzed`.
 
 Without `requires` the state decides, which is how every claim was read
 before catalogs. The catalog is read at the default branch's tip, so a
-change to `requires` regrades the whole history on the next run.
+change to `requires` or `tests` (or the suite) regrades the whole history on
+the next run. A test added to a feature makes every version that didn't run
+it `unproven`, so a later one isn't `regressed`: the bar moved, not the
+implementation.
 
 **A matrix combines sources.** The site shows every source with the same
 `matrix` as one table. Their histories are separate, so a matrix "version" is

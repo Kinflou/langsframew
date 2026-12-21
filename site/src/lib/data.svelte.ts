@@ -1,4 +1,4 @@
-// Reads the dataset described in DATA.md (format 2) and nothing else.
+// Reads the dataset described in DATA.md (format 3) and nothing else.
 // Every file is fetched at most once and kept in memory.
 import { resolve } from '$app/paths';
 
@@ -15,7 +15,7 @@ export const KINDS: { kind: Kind; label: string }[] = [
 	{ kind: 'ci', label: 'CI' }
 ];
 export const kindLabel = (k: string) => KINDS.find((x) => x.kind === k)?.label ?? k;
-export type Value = number | string | null;
+export type Value = number | string | boolean | null;
 
 export interface ManifestSource {
 	id: string;
@@ -122,6 +122,8 @@ export interface Feature {
 	levels: string[] | null;
 	/** Its levels checked against evidence: by what, and the evidence's greatest age in days. */
 	checks: Record<string, { by: string; within: number | null }> | null;
+	/** The tests that prove it, ids or globs as the catalog wrote them (DATA.md "Catalogs"). */
+	tests: string[] | null;
 }
 /** Why a claim's level is below the one it reported (DATA.md "Evidence"). */
 export interface Lowered {
@@ -142,6 +144,10 @@ export interface Claim {
 	benched_by: string[] | null;
 	note: string | null;
 	tracking: string | null;
+	/** Each flag the claim carries, with its ids (DATA.md "Verdicts"). */
+	flags: Partial<Record<Flag, string[]>> | null;
+	/** The catalog's tests for the feature that the claim didn't run; null when it names none. */
+	absent: string[] | null;
 }
 export interface ConfShard {
 	subjects: Record<string, Record<string, Claim>>;
@@ -166,6 +172,35 @@ export function locTitle(loc: Location): string {
 }
 /** `why` as a line: `t2: missing, proptest/p: failing`. */
 export const whyText = (l: Lowered) => l.why.map((w) => (w.key ? `${w.key}: ${w.reason}` : w.reason)).join(', ');
+/** A claim's flags (DATA.md "Verdicts"), in legend order: the mark beside its verdict, and what it says. */
+export const FLAGS = {
+	contradicted: { glyph: '!', text: 'claimed supported, but tests fail' },
+	weakened: { glyph: '−', text: 'still proven, by fewer tests than the version before' }
+} as const;
+export type Flag = keyof typeof FLAGS;
+export const FLAG_NAMES = Object.keys(FLAGS) as Flag[];
+export const isFlag = (f: string): f is Flag => f in FLAGS;
+/** Whether test `id` is one a catalog's `tests` entry names (DATA.md "Catalogs"): an exact id, or a
+ * glob whose `*`, `?` and `[…]` stay within a `/` segment and whose `**` crosses them. */
+export function testMatches(pattern: string, id: string): boolean {
+	if (!/[*?[]/.test(pattern)) return pattern === id;
+	let re = '';
+	for (let i = 0; i < pattern.length; i++) {
+		const ch = pattern[i];
+		if (pattern.startsWith('**/', i)) ((re += '(?:.*/)?'), (i += 2));
+		else if (pattern.startsWith('**', i)) ((re += '.*'), i++);
+		else if (ch === '*') re += '[^/]*';
+		else if (ch === '?') re += '[^/]';
+		else if (ch === '[') {
+			const end = pattern.indexOf(']', i + 2);
+			if (end < 0) return false;
+			const body = pattern.slice(i + 1, end).replaceAll('\\', '\\\\');
+			re += body.startsWith('!') ? `[^/${body.slice(1)}]` : `(?!/)[${body}]`;
+			i = end;
+		} else re += ch.replace(/[.+^${}()|\\\]]/g, '\\$&');
+	}
+	return new RegExp(`^${re}$`).test(id);
+}
 /** A claim's verdict (DATA.md "Verdicts"), in legend order. */
 export const VERDICTS = ['proven', 'unproven', 'regressed', 'partial', 'ignored', 'unsupported'] as const;
 export interface AckEntry {
@@ -193,7 +228,7 @@ interface Chunk {
 	spread?: ((number | null)[] | null)[];
 }
 
-export const FORMAT = 2;
+export const FORMAT = 3;
 
 const files = new Map<string, Promise<unknown>>();
 
@@ -405,6 +440,7 @@ export function directionOf(m: Metric, kind: Kind): number {
 export function fmtUnit(v: Value | undefined, unit: string | null, signed = false): string {
 	if (v === null || v === undefined) return '–';
 	if (typeof v === 'string') return v;
+	if (typeof v === 'boolean') return v ? 'yes' : '–';
 	const sign = signed && v > 0 ? '+' : '';
 	if (unit === 'bytes') {
 		const a = Math.abs(v);

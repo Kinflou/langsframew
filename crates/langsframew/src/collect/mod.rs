@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-pub const FORMAT: i64 = 2;
+pub const FORMAT: i64 = 3;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];
 pub const UNRELEASED: &str = "unreleased";
 const CI_EVENTS: [&str; 3] = ["push", "schedule", "workflow_dispatch"];
@@ -246,15 +246,31 @@ impl<'a> Collector<'a> {
             let branch = &self.cfgs[&spec.repo].default_branch;
             return Err(SourceError(format!("features file {} not found on {branch}", spec.path)));
         };
-        let parsed = if spec.path.ends_with(".json") {
-            serde_json::from_slice(&raw).map_err(|e| e.to_string()).and_then(|d| catalog::feature_map(&d))
+        let json = spec.path.ends_with(".json");
+        let doc = if json {
+            serde_json::from_slice(&raw).map_err(|e| e.to_string())
         } else {
-            String::from_utf8(raw)
-                .map_err(|e| e.to_string())
-                .and_then(|t| parse_config(&spec.path, &t))
-                .and_then(|d| catalog::catalog_map(&d))
+            String::from_utf8(raw).map_err(|e| e.to_string()).and_then(|t| parse_config(&spec.path, &t))
         };
-        parsed.map_err(|e| SourceError(format!("features file doesn't parse: {e}")))
+        let bad = |e: String| SourceError(format!("features file doesn't parse: {e}"));
+        let doc = doc.map_err(bad)?;
+        let mut features = if json { catalog::feature_map(&doc) } else { catalog::catalog_map(&doc) }.map_err(bad)?;
+        // The suite is in the catalog's repository, at the same tip.
+        let suite = match doc.get("suite") {
+            None => None,
+            Some(Value::String(path)) if !path.is_empty() => match self.read_default(&spec.repo, path)? {
+                None => {
+                    return Err(SourceError(format!(
+                        "suite {path} not found on {}",
+                        self.cfgs[&spec.repo].default_branch
+                    )));
+                }
+                Some(raw) => Some(catalog::suite(&raw).map_err(|e| SourceError(format!("suite {path}: {e}")))?),
+            },
+            Some(_) => return Err(bad("`suite` must be a path".into())),
+        };
+        catalog::expand_tests(&mut features, suite.as_deref()).map_err(bad)?;
+        Ok(features)
     }
 
     /// The source's ledger (DATA.md), each entry with the index of the first

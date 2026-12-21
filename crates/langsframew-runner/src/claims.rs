@@ -62,8 +62,8 @@ impl Claim {
     }
 
     /// A claim from the outcomes of the cases a feature names: `unsupported`
-    /// when every case was not implemented, `partial` when some were,
-    /// `supported` when none were. `proven_by` lists the cases that ran,
+    /// when every case was not implemented, `partial` when some were or some
+    /// failed, `supported` when every case passed. `proven_by` lists the cases that ran,
     /// `failing` those of them that didn't pass (a case missing from
     /// `outcomes` didn't). `level` is left to the caller: what each level
     /// means is the language's, such as `passes` when `failing` is empty.
@@ -80,8 +80,10 @@ impl Claim {
                 }
             }
         }
-        if missing > 0 {
-            claim.state = if missing == cases.len() { State::Unsupported } else { State::Partial };
+        if missing == cases.len() && missing > 0 {
+            claim.state = State::Unsupported;
+        } else if missing > 0 || !claim.failing.is_empty() {
+            claim.state = State::Partial;
         }
         claim
     }
@@ -200,9 +202,10 @@ mod tests {
         outcomes.insert("a/none".to_string(), Outcome::NotImplemented("x".into()));
 
         let c = Claim::tested(&ids(&["a/ok", "a/bad", "a/unrun"]), &outcomes);
-        assert_eq!((c.state, c.proven_by.len()), (State::Supported, 3));
+        assert_eq!((c.state, c.proven_by.len()), (State::Partial, 3));
         assert_eq!(c.failing, ids(&["a/bad", "a/unrun"]));
         assert_eq!(Claim::tested(&ids(&["a/ok", "a/none"]), &outcomes).state, State::Partial);
+        assert_eq!(Claim::tested(&ids(&["a/ok"]), &outcomes).state, State::Supported);
         let none = Claim::tested(&ids(&["a/none"]), &outcomes);
         assert_eq!(none, Claim::new(State::Unsupported));
     }

@@ -6,11 +6,12 @@
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import VirtualTable from './VirtualTable.svelte';
-	import Code from './Code.svelte';
+	import Tests from './Tests.svelte';
+	import Flags from './Flags.svelte';
 	import FileLink from './FileLink.svelte';
-	import { KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, loadSource, parseSubject, shortDate, under, type ComponentInfo, type Kind, type Location, type Metric, type Source, type Value } from './data.svelte';
+	import { KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, loadSource, parseSubject, shortDate, under, type Claim, type ComponentInfo, type Kind, type Location, type Metric, type Source, type Value } from './data.svelte';
 
-	type ConfShard = { subjects: Record<string, Record<string, { proven_by: string[] | null; failing: string[] | null }>>; locations?: Record<string, Location> };
+	type ConfShard = { subjects: Record<string, Record<string, Pick<Claim, 'proven_by' | 'failing' | 'absent' | 'flags'>>>; locations?: Record<string, Location> };
 	interface Column {
 		src: Source;
 		subject: string;
@@ -235,14 +236,8 @@
 											{#if v === undefined}
 												<span class="muted">–</span>
 											{:else}
-												<a class="state" href={cellHref(sec.matrix, c, f.id)}><span class="swatch s-{v ?? 'none'}"></span>{v ?? 'not listed'}</a>
-												{#if claim?.proven_by?.length || claim?.failing?.length}
-													{@const n = (claim.proven_by?.length ?? 0) + (claim.failing?.length ?? 0)}
-													<div class="tests">
-											{#each claim.proven_by ?? [] as t, i (t)}<span><Code text={t} loc={shards[c.src.index.id]?.locations?.[t]} />{#if i < n - 1},{/if}</span>{/each}
-														{#each claim.failing ?? [] as t, i (t)}<span><Code text="✕ {t}" cls="failing" loc={shards[c.src.index.id]?.locations?.[t]} />{#if (claim.proven_by?.length ?? 0) + i < n - 1},{/if}</span>{/each}
-													</div>
-												{/if}
+												<a class="state" href={cellHref(sec.matrix, c, f.id)}><span class="swatch s-{v ?? 'none'}"></span>{v ?? 'not listed'}<Flags flags={Object.keys(claim?.flags ?? {})} /></a>
+												<Tests {claim} locs={shards[c.src.index.id]?.locations} />
 											{/if}
 										</td>
 									{/each}
@@ -332,13 +327,6 @@
 	}
 	.features a.state:hover {
 		text-decoration: underline;
-	}
-	.tests {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 2px 6px;
-		margin-top: 2px;
-		font-size: 12px;
 	}
 	section :global(.vt) {
 		margin-top: 8px;

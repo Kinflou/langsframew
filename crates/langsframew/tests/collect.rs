@@ -186,6 +186,9 @@ fn fixture() -> &'static Fixture {
                 ("ledger.toml", LEDGER.into()),
                 ("catalog.toml", CATALOG.into()),
                 ("claims-ledger.toml", claims_ledger),
+                ("suite/tests.json", json!(["t/a", "t/b", "u/c"]).to_string()),
+                ("suite/catalog.yaml", "suite: suite/tests.json\nfeature:\n  - id: strings\n    tests: [t/*]\n".into()),
+                ("suite/no-suite.yaml", "suite: suite/nope.json\nfeature:\n  - id: strings\n".into()),
             ],
             "Merge pull request #6 from x/ledger",
             "2026-01-06T13:00:00+00:00",
@@ -623,7 +626,7 @@ fn unpublished_path_missing() {
 #[test]
 fn manifest() {
     let m = read(&out().join("manifest.json"));
-    assert_eq!(m["format"], 2);
+    assert_eq!(m["format"], 3);
     assert_eq!(
         strs(&m["sources"], "id"),
         json!(["bench", "wire", "claims", "fuzz", "gone"]).as_array().unwrap().clone()
@@ -801,8 +804,8 @@ fn conformance_runtime_shape() {
     assert_eq!(idx["matrix"], "wire");
     assert_eq!(
         idx["features"],
-        json!({"envelope": {"title": "Envelope", "description": "d1", "requires": null, "levels": null, "checks": null},
-               "handshake": {"title": "Handshake", "description": "d2", "requires": null, "levels": null, "checks": null}})
+        json!({"envelope": {"title": "Envelope", "description": "d1", "requires": null, "levels": null, "checks": null, "tests": null},
+               "handshake": {"title": "Handshake", "description": "d2", "requires": null, "levels": null, "checks": null, "tests": null}})
     );
     let keys: Vec<(Value, Value)> =
         idx["metrics"].as_array().unwrap().iter().map(|m| (m["key"].clone(), m["metric"].clone())).collect();
@@ -831,13 +834,15 @@ fn conformance_runtime_shape() {
         shard,
         json!({"subjects": {"rust": {"envelope": {"state": "supported", "level": null, "reported_level": null,
                                                   "lowered": null, "proven_by": ["a", "b"], "fuzzed_by": null,
-                                                  "benched_by": null, "note": null, "tracking": null, "failing": null}}},
+                                                  "benched_by": null, "note": null, "tracking": null, "failing": null,
+                                                  "flags": null, "absent": null}}},
                "evidence": {"fuzz": null}})
     );
     assert_eq!(
         chunk(out, &idx["versions"][1]["shard"])["subjects"]["rust"]["handshake"],
         json!({"state": "ignored", "level": null, "reported_level": null, "lowered": null, "proven_by": null,
-               "fuzzed_by": null, "benched_by": null, "note": null, "tracking": null, "failing": ["y", "z"]})
+               "fuzzed_by": null, "benched_by": null, "note": null, "tracking": null, "failing": ["y", "z"],
+               "flags": null, "absent": null})
     );
     assert_eq!(idx["evidence"], json!({"fuzz": null, "bench": null}));
 }
@@ -849,7 +854,7 @@ fn claims_verdicts() {
     assert_eq!(
         idx["features"]["closures"],
         json!({"title": "Closures", "description": null, "requires": "passes", "levels": ["builds", "passes", "fuzzed"],
-               "checks": {"fuzzed": {"by": "fuzz", "within": null}}})
+               "checks": {"fuzzed": {"by": "fuzz", "within": null}}, "tests": null})
     );
     assert_eq!(idx["features"]["strings"]["requires"], Value::Null);
     assert_eq!(strs(&idx["versions"], "commit"), [&f.c[0], &f.c[2], &f.c[3]].map(|c| json!(c)).to_vec());
@@ -1197,4 +1202,35 @@ fn bad_component() {
     ] {
         assert!(config(&format!("{src}{c}")).is_err(), "{c}");
     }
+}
+
+#[test]
+fn catalog_tests_decide() {
+    let f = fixture();
+    let src = |id: &str, catalog: &str| {
+        format!(
+            "[[source]]\nid = \"{id}\"\nkind = \"conformance\"\nmatrix = \"wire\"\ntitle = \"S\"\nrepo = \"r\"\nbranch = \"reports\"\npath = \"claims.json\"\nfeatures = {{ repo = \"r\", path = \"suite/{catalog}\" }}\n"
+        )
+    };
+    let o = f.opts("out-suite", &(src("suite", "catalog.yaml") + &src("nosuite", "no-suite.yaml")), "suite.toml");
+    assert_eq!(collect::run(&o, None), 0);
+    let (entry, _) = load(&o.out, "nosuite");
+    assert_eq!(entry["status"], "unpublished");
+    assert!(entry["reason"].as_str().unwrap().contains("suite/nope.json"), "{entry}");
+    let idx = load(&o.out, "suite").1.unwrap();
+    // The index keeps `tests` as written.
+    assert_eq!(idx["features"]["strings"]["tests"], json!(["t/*"]));
+    assert!(idx["features"]["strings"].get("required").is_none());
+    // `strings` is supported with no `requires` at cl2, but names none of its tests.
+    let col = "clox[target=x86]";
+    let shard = chunk(&o.out, &idx["versions"][1]["shard"]);
+    assert_eq!(shard["subjects"][col]["strings"]["absent"], json!(["t/a", "t/b"]));
+    let at = idx["metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|m| m["key"] == format!("{col}/strings") && m["metric"] == "verdict")
+        .unwrap();
+    let values = &chunk(&o.out, &idx["cycles"].as_array().unwrap().last().unwrap()["chunk"])["values"][at];
+    assert!(values.as_array().unwrap().iter().all(|v| *v != "proven"), "{values}");
 }

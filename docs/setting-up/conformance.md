@@ -68,7 +68,8 @@ std::fs::write("clox.claims.json", serde_json::to_string_pretty(&report)?)?;
 ```
 
 `Claim::tested` sets `state` from the outcomes (`unsupported` when every case
-was not implemented, `partial` when some were), and `proven_by` and `failing`
+was not implemented, `partial` when some were or some failed, `supported`
+when every case passed), and `proven_by` and `failing`
 from the cases that ran. A feature the implementation deliberately leaves
 out is `Claim::new(State::Ignored)`. `fuzzed_by` and `benched_by` are the
 caller's to fill, like `level`. A case whose `Case::location` says where its

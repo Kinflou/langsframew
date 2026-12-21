@@ -119,7 +119,7 @@ feature (here, a test directory maps to a feature) and writes:
         "benched_by": ["closures/capture/256"]
       },
       "classes/inheritance": {
-        "state": "supported",
+        "state": "partial",
         "level": "builds",
         "proven_by": ["test/classes/inherit_methods.lox"],
         "failing": ["test/classes/inherit_methods.lox"]
@@ -137,9 +137,10 @@ Each claim answers two separate questions:
   this out: all of the feature's tests passed, so `passes`; some failed but
   the build succeeded, so only `builds`.
 
-`proven_by` and `failing` name the tests behind the claim. langsframew
-doesn't read them to decide anything; the site shows them on the cell, so a
-reader can open the tests behind any verdict.
+`proven_by` and `failing` name the tests behind the claim. The site shows
+them on the cell, so a reader can open the tests behind any verdict. A
+`supported` claim with `failing` tests is never `proven`: it's flagged
+`contradicted`, since the claim says one thing and its evidence another.
 
 `fuzzed_by` and `benched_by` name the rest of the evidence: the fuzz targets
 that exercise the feature and the benchmarks that measure what it costs, as
@@ -215,9 +216,9 @@ A checked level guarantees more: the fuzz targets the claim names ran, at
 the newest fuzz run on or before it, and found nothing.
 
 **It doesn't guarantee** that the tests are good tests. For unchecked levels
-langsframew trusts the report: it doesn't run the tests, look at
-`proven_by`, or check that `failing` is empty. If a runner reports `passes`
-while tests fail, the cell says proven. Nor does a checked level say the
+langsframew trusts the report: it doesn't run the tests or look at
+`proven_by`, beyond checking that `failing` is empty. If a runner leaves a
+failing test out of the report, the cell says proven. Nor does a checked level say the
 fuzz targets are good ones, only that the ones named ran clean. The defences are outside langsframew:
 
 - **Shared tests.** When every implementation runs the language's own suite

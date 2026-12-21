@@ -23,4 +23,7 @@
 	code.failing {
 		color: var(--critical);
 	}
+	code.absent {
+		color: var(--text-muted);
+	}
 </style>
