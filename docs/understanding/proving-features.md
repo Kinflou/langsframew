@@ -64,7 +64,7 @@ test/classes/inherit_methods.lox
 
 ```yaml
 # lox/features.yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/catalog.schema.json
+# $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/catalog.schema.json
 project: lox                    # the project declared in sources.yaml
 
 ladder:
@@ -191,7 +191,7 @@ change and the reason:
 
 ```yaml
 # clox/conformance/acknowledged.yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/conformance-ledger.schema.json
+# $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/conformance-ledger.schema.json
 acknowledged:
   - subject: clox
     feature: closures/upvalue-capture

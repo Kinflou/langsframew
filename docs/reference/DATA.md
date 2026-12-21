@@ -8,7 +8,7 @@ request, and bump `format` when the shape changes.
 ## Inputs: `sources.yaml`
 
 ```yaml
-# yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/sources.schema.json
+# $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/sources.schema.json
 site:
   title: Example Observatory                    # the site's name; default "Observatory"
   # The bench source the ratio page compares against, and what to call it
@@ -106,10 +106,11 @@ a suite's ids); the collector has the last word.
 
 Each has a JSON Schema beside it, generated from the CUE (`schema/generate.sh`),
 for editors. Name it in the file: a line
-`# yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/sources.schema.json`
-in YAML, a `"$schema"` key in JSON. The JSON Schemas check each entry's
-shape, not names between entries (an unknown repo, a duplicate id); CUE does
-both.
+`# $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/sources.schema.json`
+in YAML (yaml-language-server reads it from 1.24; older versions want
+`# yaml-language-server: $schema=…`), a `"$schema"` key in JSON. The JSON
+Schemas check each entry's shape, not names between entries (an unknown repo,
+a duplicate id); CUE does both.
 
 A source's **branch** is walked first-parent, oldest first; each commit that
 changed `path` is one **version**.
@@ -562,7 +563,7 @@ Two formats, by extension:
 - `.yaml` (or `.toml`), the general one:
 
   ```yaml
-  # yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/catalog.schema.json
+  # $schema: https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/catalog.schema.json
   project: example                              # the declared project it belongs to
   suite: tests.json                             # optional: see below
 

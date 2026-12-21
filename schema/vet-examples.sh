@@ -1,7 +1,6 @@
 #!/bin/sh
-# Vets each example in the docs that names its JSON Schema (a
-# `# yaml-language-server: $schema=…` line, or a `"$schema"` key) against that
-# schema's CUE definition.
+# Vets each example in the docs that names its JSON Schema (a `# $schema: …`
+# line, or a `"$schema"` key) against that schema's CUE definition.
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
