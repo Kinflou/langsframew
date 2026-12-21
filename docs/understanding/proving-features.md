@@ -30,7 +30,7 @@ keep the history.
 ## Who decides what
 
 | Question | Decided by | Written in |
-|---|---|---|
+| --- | --- | --- |
 | Which features does the language have? | the language | the catalog |
 | What kinds of evidence exist, and which is stronger? | the language | the catalog's ladders |
 | How much evidence proves a given feature? | the language | the feature's `requires` |
@@ -170,7 +170,7 @@ that names no targets drops too.
 Then, for each claim, at each version:
 
 | clox claim | state | level | requires | verdict |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | closures/upvalue-capture | supported | fuzzed (checked) | passes | **proven** |
 | classes/inheritance | supported | builds | passes | **unproven**: claimed, not shown |
 
@@ -190,6 +190,8 @@ in its own repository, with the pull request (or commit) that made the
 change and the reason:
 
 ```yaml
+# clox/conformance/acknowledged.yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/conformance-ledger.schema.json
 acknowledged:
   - subject: clox
     feature: closures/upvalue-capture
