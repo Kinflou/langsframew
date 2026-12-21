@@ -106,6 +106,7 @@ implementation saying `supported`, with no evidence needed.
 `clox`'s CI runs the suite as usual. A runner then groups the results by
 feature (here, a test directory maps to a feature) and writes:
 
+`clox.claims.json`
 ```json
 {
   "$schema": "https://kinflou.github.io/langsframew/schema/claims.json",
