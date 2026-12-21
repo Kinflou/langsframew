@@ -84,6 +84,7 @@ collector reads it as measuring the commit that changed it.
 ```json
 // clox.claims.json
 {
+  "$schema": "https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/reports/claims.schema.json",
   "format": 1, "commit": "4be1…", "run": "https://github.com/…/runs/1234",
   "toolchain": "gcc 15.2.1",
   "subjects": [{

@@ -8,6 +8,7 @@ request, and bump `format` when the shape changes.
 ## Inputs: `sources.yaml`
 
 ```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/sources.schema.json
 site:
   title: Example Observatory                    # the site's name; default "Observatory"
   # The bench source the ratio page compares against, and what to call it
@@ -95,12 +96,20 @@ file name ends `.toml`, with the same keys: `[site]` for `site:`,
 `sources.yaml`, else `sources.toml`. YAML keys are strings, values untagged
 and finite; a key twice is an error, and `<<` merges apply.
 
-**Schema.** `schema/` has CUE definitions for these files: `#Sources`,
-`#Catalog` (`#CatalogJSON` for `.json`), `#BenchLedger` and
-`#ConformanceLedger`. Check one with
-`cue vet -c -d '#Sources' ./schema sources.yaml`. They reject keys the
+**Schema.** `schema/inputs/` has CUE definitions for these files:
+`#Sources`, `#Catalog` (`#CatalogJSON` for `.json`), `#BenchLedger` and
+`#ConformanceLedger`; `schema/reports/` has them for the reports CI writes,
+so far `#Claims` (see "`conformance`"). Check one with
+`cue vet -c -d '#Sources' ./schema/inputs sources.yaml`. They reject keys the
 collector would ignore, but can't check across files (a catalog's project,
 a suite's ids); the collector has the last word.
+
+Each has a JSON Schema beside it, generated from the CUE (`schema/generate.sh`),
+for editors. Name it in the file: a line
+`# yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/sources.schema.json`
+in YAML, a `"$schema"` key in JSON. The JSON Schemas check each entry's
+shape, not names between entries (an unknown repo, a duplicate id); CUE does
+both.
 
 A source's **branch** is walked first-parent, oldest first; each commit that
 changed `path` is one **version**.
@@ -553,6 +562,7 @@ Two formats, by extension:
 - `.yaml` (or `.toml`), the general one:
 
   ```yaml
+  # yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/catalog.schema.json
   project: example                              # the declared project it belongs to
   suite: tests.json                             # optional: see below
 

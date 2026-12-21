@@ -1,0 +1,62 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "description": "A conformance source's ledger: acknowledged regressions and weakened claims.",
+    "additionalProperties": false,
+    "properties": {
+        "acknowledged": {
+            "type": "array",
+            "description": "Anchored by one of `pr` or `commit`.",
+            "items": {
+                "anyOf": [
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "feature": {
+                                "type": "string"
+                            },
+                            "pr": {
+                                "type": "integer"
+                            },
+                            "reason": {
+                                "type": "string"
+                            },
+                            "subject": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "feature",
+                            "pr",
+                            "subject"
+                        ]
+                    },
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "commit": {
+                                "type": "string"
+                            },
+                            "feature": {
+                                "type": "string"
+                            },
+                            "reason": {
+                                "type": "string"
+                            },
+                            "subject": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "commit",
+                            "feature",
+                            "subject"
+                        ]
+                    }
+                ]
+            }
+        }
+    }
+}

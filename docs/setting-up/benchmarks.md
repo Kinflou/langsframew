@@ -114,6 +114,7 @@ pull request:
 
 ```yaml
 # core/benches/accepted-regressions.yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Kinflou/langsframew/main/schema/inputs/bench-ledger.schema.json
 accepted:
   - pr: 76
     bench: framing/decode/jsonrpc@1/16

@@ -1,4 +1,4 @@
-package schema
+package inputs
 
 // A bench source's ledger, `accepted-regressions.yaml` (DATA.md "Ledgers"):
 // the instruction-count growths its CI gate let through.
@@ -19,10 +19,12 @@ package schema
 
 // A conformance source's ledger: acknowledged regressions and weakened claims.
 #ConformanceLedger: {
-	acknowledged: [...{
-		subject!: string
-		feature!: string
-		reason?:  string
-		{pr!: int} | {commit!: string}
-	}]
+	// Anchored by one of `pr` or `commit`.
+	acknowledged: [...{_acknowledged, pr!: int} | {_acknowledged, commit!: string}]
+}
+
+_acknowledged: {
+	subject!: string
+	feature!: string
+	reason?:  string
 }

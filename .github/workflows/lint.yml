@@ -1,7 +1,8 @@
 name: Lint
 
 # actionlint on the workflows, the Renovate config checked with `--strict`,
-# and `sources.yaml` and DATA.md's examples against the CUE schemas.
+# and the CUE schemas: formatted, their JSON Schemas current, and
+# `sources.yaml` and the docs' examples vetted against them.
 
 on:
   push:
@@ -61,17 +62,14 @@ jobs:
           tar xzf cue.tar.gz cue
           echo "$RUNNER_TEMP" >>"$GITHUB_PATH"
       - name: Format
-        run: cue fmt --check ./schema
-      - name: Vet sources.yaml
-        run: cue vet -c -d '#Sources' ./schema sources.yaml
-      # DATA.md's YAML examples, in order: the sources file, then a catalog.
-      - name: Vet DATA.md's examples
+        run: cue fmt --check ./schema/inputs ./schema/reports
+      - name: JSON Schemas are current
         run: |
-          awk -v dir="$RUNNER_TEMP" '
-            /^ *```yaml$/ { n++; match($0, /^ */); pad = RLENGTH; out = dir "/data-" n ".yaml"; next }
-            /^ *```/ { out = ""; next }
-            out { print substr($0, pad + 1) > out }
-            END { if (n != 2) { print "DATA.md: expected 2 YAML examples, found " n > "/dev/stderr"; exit 1 } }
-          ' docs/reference/DATA.md
-          cue vet -c -d '#Sources' ./schema "$RUNNER_TEMP/data-1.yaml"
-          cue vet -c -d '#Catalog' ./schema "$RUNNER_TEMP/data-2.yaml"
+          ./schema/generate.sh
+          git status --porcelain schema
+          test -z "$(git status --porcelain schema)"
+      - name: Vet sources.yaml
+        run: cue vet -c -d '#Sources' ./schema/inputs sources.yaml
+      # Every example in the docs that names its schema.
+      - name: Vet the docs' examples
+        run: ./schema/vet-examples.sh

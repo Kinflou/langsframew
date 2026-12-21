@@ -1,0 +1,200 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "Claim": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "benched_by": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "failing": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "fuzzed_by": {
+                    "type": "array",
+                    "description": "Keys of the source's `evidence.fuzz` and `evidence.bench` sources\n(DATA.md \"Evidence\").",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "level": {
+                    "type": "string",
+                    "description": "A level of the feature's ladder (DATA.md \"Catalogs\").",
+                    "not": {
+                        "const": ""
+                    }
+                },
+                "note": {
+                    "type": "string"
+                },
+                "proven_by": {
+                    "type": "array",
+                    "description": "Test ids (DATA.md \"Verdicts\").",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "state": {
+                    "enum": [
+                        "supported",
+                        "partial",
+                        "ignored",
+                        "unsupported"
+                    ]
+                },
+                "tracking": {
+                    "type": "string",
+                    "description": "An issue or pull request."
+                }
+            },
+            "required": [
+                "state"
+            ]
+        },
+        "Sources": {
+            "type": "object",
+            "description": "Where each key's file is (DATA.md \"Locations\"): key → its location.",
+            "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "commit": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    },
+                    "path": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    },
+                    "repo": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    },
+                    "span": {
+                        "type": "array",
+                        "description": "`[first, last]`, 1-based and inclusive.",
+                        "prefixItems": [
+                            {
+                                "allOf": [
+                                    {
+                                        "type": "number"
+                                    },
+                                    {
+                                        "type": "integer",
+                                        "minimum": 1
+                                    }
+                                ]
+                            },
+                            {
+                                "allOf": [
+                                    {
+                                        "type": "number"
+                                    },
+                                    {
+                                        "type": "integer",
+                                        "minimum": 1
+                                    }
+                                ]
+                            }
+                        ],
+                        "maxItems": 2,
+                        "minItems": 2
+                    }
+                },
+                "required": [
+                    "path"
+                ]
+            }
+        },
+        "Subject": {
+            "type": "object",
+            "description": "An implementation; its column is its `name`, then its `axes` in key order:\n`clox[target=x86_64-unknown-linux-gnu]`.",
+            "additionalProperties": false,
+            "properties": {
+                "axes": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "patternProperties": {
+                        "^[^/]*$": {
+                            "type": "string",
+                            "not": {
+                                "pattern": "/"
+                            }
+                        }
+                    }
+                },
+                "claims": {
+                    "type": "object",
+                    "description": "Feature id → what the implementation claims for it.",
+                    "additionalProperties": {
+                        "$ref": "#/$defs/Claim"
+                    }
+                },
+                "name": {
+                    "allOf": [
+                        {
+                            "not": {
+                                "pattern": "/"
+                            }
+                        },
+                        {
+                            "type": "string",
+                            "not": {
+                                "const": ""
+                            }
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "name"
+            ]
+        }
+    },
+    "type": "object",
+    "description": "A claims report, `<name>.claims.json` (DATA.md \"conformance\").",
+    "additionalProperties": false,
+    "properties": {
+        "$schema": {
+            "type": "string",
+            "description": "The JSON Schema editors check it against."
+        },
+        "commit": {
+            "type": "string"
+        },
+        "format": {
+            "const": 1
+        },
+        "run": {
+            "type": "string"
+        },
+        "sources": {
+            "$ref": "#/$defs/Sources"
+        },
+        "subjects": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/Subject"
+            }
+        },
+        "toolchain": {
+            "type": "string"
+        }
+    },
+    "required": [
+        "subjects"
+    ]
+}

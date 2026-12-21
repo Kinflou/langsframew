@@ -1,36 +1,54 @@
-package schema
+package inputs
 
 import "list"
 
 // A catalog, `.yaml` or `.toml` (DATA.md "Catalogs").
 #Catalog: {
-	#catalog
+	_catalog
+	ladder: [...#Ladder]
 	feature: [...#Feature]
-	_features: feature
+	_check: #check & {ladders: ladder, features: feature}
 }
 
 // A catalog, `.json`: its features under `features`.
 #CatalogJSON: {
-	#catalog
+	_catalog
+
+	// The JSON Schema editors check it against.
+	"$schema"?: string
+	ladder: [...#Ladder]
 	features!: [...#Feature]
-	_features: features
+	let fs = features
+	_check: #check & {ladders: ladder, features: fs}
 }
 
-#catalog: {
+_catalog: {
 	// The declared project it belongs to.
 	project!: #Id
 	// A file in the catalog's repo listing the suite's test ids, which
 	// `tests` globs expand against.
 	suite?: #Text
-	ladder: [...#Ladder]
+}
 
-	_features: [...{
-		ladder?:   or(_ladders)
-		requires?: or(_levels[ladder])
-	}]
-	_ids: [for f in _features {f.id}] & list.UniqueItems()
-	_levels: {for l in ladder {(l.id): l._ids}}
-	_ladders: [for l in ladder {l.id}] & list.UniqueItems()
+// What JSON Schema can't say: distinct ids, and each feature's ladder and
+// `requires` naming a declared ladder and one of its levels (`true` when
+// they do).
+#check: {
+	ladders: [...]
+	features: [...]
+	_ids: [for f in features {f.id}] & list.UniqueItems()
+	_levels: {for l in ladders {(l.id): l._ids}}
+	_ladders: [for l in ladders {l.id}] & list.UniqueItems()
+	for f in features {
+		"feature \(f.id)": {
+			if f.ladder != _|_ {
+				ladder: true & list.Contains(_ladders, f.ladder)
+			}
+			if f.requires != _|_ && _levels[f.ladder] != _|_ {
+				requires: true & list.Contains(_levels[f.ladder], f.requires)
+			}
+		}
+	}
 }
 
 #Ladder: {
