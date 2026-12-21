@@ -322,9 +322,10 @@
 								</td>
 								<td>
 									{#if claim?.proven_by?.length || claim?.failing?.length}
+										{@const n = (claim.proven_by?.length ?? 0) + (claim.failing?.length ?? 0)}
 										<div class="tests">
-											{#each claim.proven_by ?? [] as t (t)}<Code text={t} loc={shards[c.s.index.id]?.locations?.[t]} />{/each}
-											{#each claim.failing ?? [] as t (t)}<Code text="✕ {t}" cls="failing" loc={shards[c.s.index.id]?.locations?.[t]} />{/each}
+											{#each claim.proven_by ?? [] as t, i (t)}<span><Code text={t} loc={shards[c.s.index.id]?.locations?.[t]} />{#if i < n - 1},{/if}</span>{/each}
+											{#each claim.failing ?? [] as t, i (t)}<span><Code text="✕ {t}" cls="failing" loc={shards[c.s.index.id]?.locations?.[t]} />{#if (claim.proven_by?.length ?? 0) + i < n - 1},{/if}</span>{/each}
 										</div>
 									{:else}<span class="muted">–</span>{/if}
 								</td>
