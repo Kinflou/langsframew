@@ -119,7 +119,7 @@
         }
     },
     "type": "object",
-    "description": "A catalog, `.yaml` or `.toml` (DATA.md \"Catalogs\").",
+    "description": "A catalog, `.yaml` (DATA.md \"Catalogs\").",
     "additionalProperties": false,
     "properties": {
         "feature": {

@@ -90,11 +90,11 @@ component:                                      # optional; see "Components"
       wire-rust: [rust]                         # conformance: the subjects' names
 ```
 
-**TOML.** The sources file, ledgers and catalogs are YAML, or TOML when the
-file name ends `.toml`, with the same keys: `[site]` for `site:`,
-`[[source]]` entries for the `source:` list. `--sources` defaults to
-`sources.yaml`, else `sources.toml`. YAML keys are strings, values untagged
-and finite; a key twice is an error, and `<<` merges apply.
+**YAML.** The sources file, ledgers and catalogs are YAML, or JSON, which
+YAML reads too. `--sources` defaults to `sources.yaml`. Keys are strings,
+values untagged and finite; a key twice is an error, and `<<` merges apply.
+A file ending `.toml` is an error: a sources file's stops the run, a
+catalog's or ledger's is read as one that doesn't parse.
 
 **Schema.** `schema/inputs/` has CUE definitions for these files:
 `#Sources`, `#Catalog` (`#CatalogJSON` for `.json`), `#BenchLedger` and
@@ -562,7 +562,7 @@ A catalog lists a project's features and how strong the evidence for each
 must be. It lives in the project's repository; the sources file points at it.
 Two formats, by extension:
 
-- `.yaml` (or `.toml`), the general one:
+- `.yaml`, the general one:
 
   ```yaml
   # $schema: https://kinflou.github.io/langsframew/schema/catalog.json

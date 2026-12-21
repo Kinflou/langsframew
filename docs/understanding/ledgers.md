@@ -24,7 +24,7 @@ Other kinds have no ledger.
 
 ## Where it lives
 
-The ledger is a YAML (or TOML) file in the measured repository, at a path
+The ledger is a YAML file in the measured repository, at a path
 the source names in the config repository's `sources.yaml`:
 
 ```yaml

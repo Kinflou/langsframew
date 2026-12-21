@@ -16,9 +16,9 @@ struct Cli {
 enum Cmd {
     /// Read the report histories a sources file names and write the dataset (DATA.md).
     Collect {
-        /// YAML, or TOML when it ends `.toml` [default: sources.yaml, else sources.toml]
-        #[arg(long)]
-        sources: Option<PathBuf>,
+        /// YAML or JSON.
+        #[arg(long, default_value = "sources.yaml")]
+        sources: PathBuf,
         #[arg(long)]
         out: PathBuf,
         /// Where to keep blobless clones between runs.
@@ -184,10 +184,6 @@ fn main() -> ExitCode {
                     }
                 }
             }
-            let sources = sources.unwrap_or_else(|| {
-                let yaml = PathBuf::from("sources.yaml");
-                if yaml.exists() { yaml } else { PathBuf::from("sources.toml") }
-            });
             let opts = collect::Options { sources, out, cache, locals: map, strict, network: !no_network };
             ExitCode::from(collect::run(&opts, None) as u8)
         }
