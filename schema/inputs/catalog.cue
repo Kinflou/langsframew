@@ -1,6 +1,9 @@
 package inputs
 
-import "list"
+import (
+	"list"
+	"strings"
+)
 
 // A catalog, `.yaml` (DATA.md "Catalogs").
 #Catalog: {
@@ -31,8 +34,9 @@ _catalog: {
 }
 
 // What JSON Schema can't say: distinct ids, each feature's ladder and
-// `requires` naming a declared ladder and one of its levels, and its
-// `replaces` naming no id in the catalog (`true` when they do).
+// `requires` naming a declared ladder and one of its levels, its `parent`
+// naming a feature whose id its own extends, and its `replaces` naming no id
+// in the catalog (`true` when they do).
 #check: {
 	ladders: [...]
 	features: [...]
@@ -46,6 +50,9 @@ _catalog: {
 			}
 			if f.requires != _|_ && _levels[f.ladder] != _|_ {
 				requires: true & list.Contains(_levels[f.ladder], f.requires)
+			}
+			if f.parent != _|_ {
+				parent: true & list.Contains(_ids, f.parent) & strings.HasPrefix(f.id, f.parent+"/")
 			}
 			if f.replaces != _|_ {
 				for r in f.replaces {
@@ -89,4 +96,12 @@ _catalog: {
 	// The ids it had before, none of them still in the catalog: one for a
 	// rename, the same one on each part of a split.
 	replaces?: [#Text, ...#Text] & list.UniqueItems()
+
+	// The feature it is a part of, whose id its own extends (`classes` for
+	// `classes/inheritance`).
+	parent?: #Text
+	// A part the language lets an implementation leave out; it doesn't decide
+	// its parent's verdict.
+	optional?: bool
+	if (optional & true) != _|_ {parent!: _}
 }

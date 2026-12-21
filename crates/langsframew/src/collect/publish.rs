@@ -2,7 +2,7 @@
 
 use super::config::Component;
 use super::git::Tag;
-use super::normalise::{add_verdicts, check_levels};
+use super::normalise::{add_verdicts, check_levels, roll_up};
 use super::{Key, UNRELEASED, Version, summary, warn};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -70,6 +70,7 @@ pub fn publish_source(
         let features = features.unwrap_or(&empty);
         check_levels(versions, features, fuzz);
         add_verdicts(versions, features, ledger);
+        roll_up(versions, features, ledger);
     }
     let mut count: HashMap<String, usize> = HashMap::new();
     for v in versions.iter_mut() {

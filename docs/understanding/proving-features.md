@@ -255,6 +255,43 @@ past `proven` cells into `unproven`; that's intended, since the history then
 shows which versions would meet today's standard.
 
 
+## Features made of parts
+
+A feature can be made of parts, so a column that supports some of them says
+which, rather than `partial` and a note:
+
+```yaml
+feature:
+  - id: classes
+    title: Classes
+  - id: classes/inheritance
+    parent: classes
+  - id: classes/static-methods
+    parent: classes
+    optional: true                        # an implementation may leave it out
+```
+
+- **A part's id extends its parent's**, and its `parent` names it. Parts can
+  have parts of their own.
+- **A column that doesn't claim the parent** gets its verdict from the
+  required parts: `proven` when every one is, `partial` when some are,
+  `unproven` when none is. The cell lists the parts that aren't proven.
+  Optional parts, and parts newer than the version a report was checked
+  against, don't count.
+- **A column that claims the parent** (an umbrella test, or a claim from
+  before the catalog split the feature) keeps its own verdict. If its parts
+  say otherwise, the cell is flagged `contradicted`.
+- **A parent that was proven and isn't now** is `regressed`, like any claim.
+  When a feature is split into parts, its old id stays in the catalog as the
+  parent and keeps its history; if its parts aren't all proven yet, add an
+  `acknowledged` ledger entry for the drop.
+
+The matrix nests parts under their parent, and its counts take the parts,
+not the parent. Which optional parts a build offers is an axis
+(`axes: { features: alloc }`): a part a build leaves out is `unsupported`
+there, and doesn't decide its parent.
+
+
 ## When the catalog changes
 
 Raising `requires` should regrade old versions. Adding, renaming or removing
@@ -275,7 +312,7 @@ feature:
 - **`replaces`** carries a rename's history: claims, regressions and
   acknowledged ledger entries under the old id read as the new one. When
   several features list the same old id (a split), none of them inherits
-  it.
+  it; keep the old id as their parent instead (see above).
 - **A feature removed from the catalog** stays as a greyed-out row, after
   the others, while any version has a claim on it. Rollups leave it out.
 

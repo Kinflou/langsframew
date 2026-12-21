@@ -86,7 +86,8 @@ it doesn't check the tests itself, but it does check a level the
 ### Feature
 
 One thing a language has, named in its [catalog](#catalog) with a stable id
-such as `closures/upvalue-capture`. A row of the [matrix](#matrix).
+such as `closures/upvalue-capture`. A row of the [matrix](#matrix). It may
+be made of [parts](#part).
 
 ### Ladder
 
@@ -127,6 +128,17 @@ The table that puts every implementation's [claims](#claim) side by side:
 [axes](#axes) as columns, a [verdict](#verdict) in each cell. It belongs to
 one [project](#project), whose catalog gives its rows. Every conformance
 [source](#source) that names the same matrix joins its table.
+
+### Part
+
+A [feature](#feature) that names another as its `parent` in the
+[catalog](#catalog), with an id that extends the parent's
+(`classes/inheritance` under `classes`). A parent no subject claims takes
+its [verdict](#verdict) from its required parts: proven when they all are,
+partial when some are. An `optional` part is shown under its parent but
+doesn't decide it.
+[More](../understanding/proving-features.md#features-made-of-parts) ·
+[format](DATA.md#composition)
 
 ### Producer
 

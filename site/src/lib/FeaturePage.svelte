@@ -10,7 +10,7 @@
 	import Tests from './Tests.svelte';
 	import Flags from './Flags.svelte';
 	import VerdictStrip from './VerdictStrip.svelte';
-	import { fmtNum, loadManifest, loadMembers, loadSource, parseSubject, shortCommit, shortDate, under, whyText, type AckEntry, type Claim, type ComponentInfo, type ConfShard, type Feature, type Location, type ManifestSource, type Source, type Value } from './data.svelte';
+	import { featureHref, fmtNum, loadManifest, loadMembers, loadSource, parseSubject, shortCommit, shortDate, under, whyText, type AckEntry, type Claim, type ComponentInfo, type ConfShard, type Feature, type Location, type ManifestSource, type Source, type Value } from './data.svelte';
 
 	interface Column {
 		s: Source;
@@ -108,6 +108,15 @@
 	});
 	let title = $derived((info?.title ?? feature).replaceAll('`', ''));
 	let group = $derived(feature.includes('/') ? feature.slice(0, feature.indexOf('/')) : null);
+	/** Every feature of the matrix's catalogs, by id. */
+	let catalog = $derived.by(() => {
+		const out: Record<string, Feature> = {};
+		for (const s of srcs) for (const [id, f] of Object.entries(s.index.features ?? {})) out[id] ??= f;
+		return out;
+	});
+	/** Its parts (DATA.md "Composition"), in catalog order. */
+	let parts = $derived(Object.entries(catalog).filter(([, f]) => f.parent === feature));
+	const titleOf = (id: string) => (catalog[id]?.title ?? id).replaceAll('`', '');
 
 	function value(c: Column, i: number | undefined, vi: number): Value | undefined {
 		if (i === undefined) return undefined;
@@ -130,6 +139,7 @@
 		return `${under(`/conformance/${matrix}/`)}?${q}`;
 	}
 	const claimOf = (c: Column): Claim | undefined => shards[c.s.index.id]?.subjects?.[c.subject]?.[feature];
+	const partsOf = (c: Column) => shards[c.s.index.id]?.parts?.[c.subject]?.[feature];
 	const isUrl = (s: string) => /^https?:\/\//.test(s);
 
 	// Each column's named evidence: fuzz targets at the version its checks read, and
@@ -256,10 +266,10 @@
 <svelte:head><title>{title} · {matrix} conformance · {page.data.site.title}</title></svelte:head>
 
 <p class="muted crumbs">
-	<a href={under('/conformance/')}>Conformance</a> / <a href={under(`/conformance/${matrix}/`)}>{matrix}</a>{#if group}{' '}/ {group}{/if}
+	<a href={under('/conformance/')}>Conformance</a> / <a href={under(`/conformance/${matrix}/`)}>{matrix}</a>{#if info?.parent}{' '}/ <a href={featureHref(matrix, info.parent)}>{titleOf(info.parent)}</a>{:else if group}{' '}/ {group}{/if}
 </p>
 <h1>{title}</h1>
-<p class="muted mono">{feature}{#if info?.retired}{' '}· retired: no longer in the catalog{/if}</p>
+<p class="muted mono">{feature}{#if info?.optional}{' '}· optional: an implementation may leave it out{/if}{#if info?.retired}{' '}· retired: no longer in the catalog{/if}</p>
 {#if info?.description}<p class="secondary">{info.description}</p>{/if}
 {#if err}<p class="error">{err}</p>{/if}
 {#each unpublished as u (u.id)}
@@ -294,6 +304,18 @@
 		</p>
 	</section>
 
+	{#if parts.length}
+		<section>
+			<h2>Parts</h2>
+			<p class="secondary">Its verdict comes from its required parts, where a column doesn't claim it directly: proven when every one is, partial when some are. Optional parts are shown, but don't count.</p>
+			<ul class="plain">
+				{#each parts as [id, f] (id)}
+					<li><a href={featureHref(matrix, id)}>{titleOf(id)}</a><span class="muted mono small">{id}</span>{#if f.optional}<span class="muted small">optional</span>{/if}</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+
 	<section>
 		<h2>Support</h2>
 		{#if columns.length}
@@ -316,6 +338,10 @@
 								<td>
 									<a class="state" href={matrixHref(c)}><span class="swatch s-{cur.v ?? 'none'}"></span>{cur.v ?? 'not listed'}<Flags flags={Object.keys(claim?.flags ?? {})} /></a>
 									{#if acked}<div class="muted small" title="a drop of this claim is acknowledged in the ledger">acknowledged</div>{/if}
+									{#if partsOf(c)}
+										{@const p = partsOf(c)!}
+										<div class="muted small" title={p.missing.length ? `not proven: ${p.missing.map(titleOf).join(', ')}` : undefined}>{p.proven.length} of {p.proven.length + p.missing.length} parts proven{claim ? '' : ', no claim of its own'}</div>
+									{/if}
 								</td>
 								<td class="muted">{cur.since === null ? '…' : c.s.index.versions[cur.since].label}</td>
 								<td class:below={cur.v === 'unproven'}>

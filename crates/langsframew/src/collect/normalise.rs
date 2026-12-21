@@ -353,7 +353,8 @@ pub fn rename(
     for id in claimed {
         if !features.contains_key(&id) {
             let f = json!({"title": id, "description": null, "requires": null, "levels": null, "checks": null,
-                           "tests": null, "required": null, "since": null, "replaces": null, "retired": true});
+                           "tests": null, "required": null, "since": null, "replaces": null, "parent": null,
+                           "optional": false, "retired": true});
             features.insert(id, f);
         }
     }
@@ -395,6 +396,19 @@ pub fn applies(versions: &mut [Version], features: &Map<String, Value>, releases
     Ok(())
 }
 
+/// The `acknowledged` ledger entries, as `(<subject>/<feature>, version)`.
+fn acknowledged(ledger: Option<&[Map<String, Value>]>) -> HashSet<(String, usize)> {
+    let mut acks = HashSet::new();
+    for e in ledger.unwrap_or(&[]) {
+        let get = |k: &str| e.get(k).cloned().unwrap_or(Value::Null);
+        if let (Some(s), Some(f), Some(v)) = (get("subject").as_str(), get("feature").as_str(), get("version").as_u64())
+        {
+            acks.insert((format!("{s}/{f}"), v as usize));
+        }
+    }
+    acks
+}
+
 /// A `verdict` row beside every `state` row (DATA.md "Verdicts"). `versions`
 /// are in order, since a verdict depends on the ones before it. An
 /// acknowledged entry in `ledger` forgets that its claim was proven. A
@@ -406,14 +420,7 @@ pub fn applies(versions: &mut [Version], features: &Map<String, Value>, releases
 /// for a `supported` claim to be `proven`; the shard's `absent` lists the
 /// rest, and such a feature is never `weakened`.
 pub fn add_verdicts(versions: &mut [Version], features: &Map<String, Value>, ledger: Option<&[Map<String, Value>]>) {
-    let mut acks: HashSet<(String, usize)> = HashSet::new();
-    for e in ledger.unwrap_or(&[]) {
-        let get = |k: &str| e.get(k).cloned().unwrap_or(Value::Null);
-        if let (Some(s), Some(f), Some(v)) = (get("subject").as_str(), get("feature").as_str(), get("version").as_u64())
-        {
-            acks.insert((format!("{s}/{f}"), v as usize));
-        }
-    }
+    let acks = acknowledged(ledger);
     let mut proven: HashSet<String> = HashSet::new();
     // Each claim's `proven_by` at the last version that had it.
     let mut before: HashMap<String, Vec<Value>> = HashMap::new();
@@ -475,6 +482,99 @@ pub fn add_verdicts(versions: &mut [Version], features: &Map<String, Value>, led
                 verdict = Some("regressed".into());
             }
             rows.insert(key(&k, "verdict"), Row { value: json!(verdict), unit: None, typ: "state" });
+        }
+    }
+}
+
+/// Each parent's verdict from its parts (DATA.md "Composition"), after
+/// `add_verdicts`. A part counts when it's required and applies to the version
+/// (not `n/a`, nor `premature`); a parent with counted parts, one of them
+/// claimed, is `proven` when they all are, `partial` when some are and
+/// `unproven` when none is, and the shard's `parts` names which. A parent the
+/// subject claims keeps its own verdict, flagged `contradicted` when the parts
+/// disagree on `proven`. A parent that was `proven`, either way, and isn't now
+/// is `regressed`, unless acknowledged.
+pub fn roll_up(versions: &mut [Version], features: &Map<String, Value>, ledger: Option<&[Map<String, Value>]>) {
+    let mut parts: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (fid, f) in features {
+        if let Some(p) = f["parent"].as_str() {
+            let required = parts.entry(p).or_default();
+            if f["optional"] != true {
+                required.push(fid);
+            }
+        }
+    }
+    // A part's id extends its parent's, so the deepest parents come first and
+    // a part that is a parent is decided before its own parent.
+    let mut parents: Vec<&str> = parts.keys().copied().collect();
+    parents.sort_by_key(|p| (std::cmp::Reverse(p.matches('/').count()), *p));
+    let acks = acknowledged(ledger);
+    let mut proven: HashSet<String> = HashSet::new();
+    for (vi, v) in versions.iter_mut().enumerate() {
+        let (rows, shard) = (&mut v.norm.rows, &mut v.norm.shard);
+        let subjects: Vec<String> =
+            shard["subjects"].as_object().into_iter().flatten().map(|(s, _)| s.clone()).collect();
+        for subject in &subjects {
+            for &p in &parents {
+                let k = format!("{subject}/{p}");
+                if acks.contains(&(k.clone(), vi)) {
+                    proven.remove(&k);
+                }
+                let verdict_of = |id: &str| {
+                    rows.get(&key(format!("{subject}/{id}"), "verdict"))
+                        .and_then(|r| r.value.as_str())
+                        .map(str::to_string)
+                };
+                let mut verdict = verdict_of(p);
+                if verdict.as_deref() == Some(NA) {
+                    continue;
+                }
+                let premature = |id: &str| !shard["subjects"][subject][id]["flags"]["premature"].is_null();
+                let counted: Vec<(&str, Option<String>)> = parts[p]
+                    .iter()
+                    .map(|c| (*c, verdict_of(c)))
+                    .filter(|(c, vd)| vd.as_deref() != Some(NA) && !premature(c))
+                    .collect();
+                if counted.iter().any(|(_, vd)| vd.is_some()) {
+                    let (yes, no): (Vec<_>, Vec<_>) =
+                        counted.iter().partition(|(_, vd)| vd.as_deref() == Some("proven"));
+                    let ids = |xs: &[&(&str, Option<String>)]| -> Vec<String> {
+                        xs.iter().map(|(c, _)| c.to_string()).collect()
+                    };
+                    let (yes, no) = (ids(&yes), ids(&no));
+                    let rolled = match (yes.is_empty(), no.is_empty()) {
+                        (_, true) => "proven",
+                        (false, false) => "partial",
+                        (true, false) => "unproven",
+                    };
+                    shard["parts"][subject][p] = json!({"proven": yes, "missing": no});
+                    match shard["subjects"][subject].get_mut(p) {
+                        None => verdict = Some(rolled.into()),
+                        Some(claim) if (verdict.as_deref() == Some("proven")) != (rolled == "proven") => {
+                            // The parts that disagree; a claim its failing tests contradict keeps those.
+                            let disagree = if rolled == "proven" { yes } else { no };
+                            match claim["flags"].as_object_mut() {
+                                Some(f) => {
+                                    f.entry("contradicted").or_insert(json!(disagree));
+                                }
+                                None => claim["flags"] = json!({"contradicted": disagree}),
+                            }
+                            rows.insert(key(&k, "contradicted"), Row { value: json!(true), unit: None, typ: "state" });
+                        }
+                        Some(_) => {}
+                    }
+                }
+                let Some(vd) = verdict else { continue };
+                let vd = if vd == "proven" {
+                    proven.insert(k.clone());
+                    vd
+                } else if proven.contains(&k) {
+                    "regressed".into()
+                } else {
+                    vd
+                };
+                rows.insert(key(&k, "verdict"), Row { value: json!(vd), unit: None, typ: "state" });
+            }
         }
     }
 }
@@ -827,6 +927,46 @@ mod tests {
         {
             assert!(conformance(&rep).is_err(), "{rep}");
         }
+    }
+
+    #[test]
+    fn roll_ups() {
+        let features = crate::collect::catalog::catalog_map(&json!({"feature": [
+            {"id": "c"}, {"id": "c/a", "parent": "c"}, {"id": "c/b", "parent": "c"},
+            {"id": "c/b/x", "parent": "c/b"}, {"id": "c/b/y", "parent": "c/b", "optional": true},
+            {"id": "c/n", "parent": "c", "since": "unreleased"},
+            {"id": "d"}, {"id": "d/o", "parent": "d", "optional": true}, {"id": "e"}]}))
+        .unwrap();
+        let sup = json!({"state": "supported"});
+        let at = |id: &str, claims: Value| {
+            let rep = json!({"against": "1.0", "subjects": [{"name": "r", "claims": claims}]});
+            Version::new(id.into(), id.into(), id.into(), "unreleased".into(), conformance(&rep).unwrap())
+        };
+        let mut vs = [
+            // `c/b/y` is optional and `c/n` n/a: neither decides.
+            at("v1", json!({"c/a": sup, "c/b/x": sup, "d/o": sup})),
+            at("v2", json!({"c/a": sup, "c/b/x": {"state": "partial"}})),
+            // `c`'s own claim against its parts, acknowledged.
+            at("v3", json!({"c": {"state": "unsupported"}, "c/a": sup, "c/b/x": sup})),
+            at("v4", json!({"e": sup})),
+        ];
+        let ack = json!({"subject": "r", "feature": "c", "version": 2}).as_object().unwrap().clone();
+        applies(&mut vs, &features, &["1.0".to_string()]).unwrap();
+        add_verdicts(&mut vs, &features, Some(std::slice::from_ref(&ack)));
+        roll_up(&mut vs, &features, Some(&[ack]));
+        let row = |v: &Version, f: &str, m: &str| v.norm.rows.get(&key(format!("r/{f}"), m)).map(|r| r.value.clone());
+        let verdicts = |f: &str| vs.iter().map(|v| row(v, f, "verdict")).collect::<Vec<_>>();
+        let s = |x: &str| Some(json!(x));
+        assert_eq!(verdicts("c/b"), [s("proven"), s("regressed"), s("proven"), None]);
+        assert_eq!(verdicts("c"), [s("proven"), s("regressed"), s("unsupported"), None]);
+        assert_eq!(verdicts("d"), [None, None, None, None]);
+        assert_eq!(vs[0].norm.shard["parts"]["r"]["c"], json!({"proven": ["c/a", "c/b"], "missing": []}));
+        assert_eq!(vs[1].norm.shard["parts"]["r"]["c"], json!({"proven": ["c/a"], "missing": ["c/b"]}));
+        assert_eq!(vs[0].norm.shard["subjects"]["r"].get("c"), None);
+        assert_eq!(row(&vs[2], "c", "contradicted"), Some(json!(true)));
+        assert_eq!(vs[2].norm.shard["subjects"]["r"]["c"]["flags"], json!({"contradicted": ["c/a", "c/b"]}));
+        assert_eq!(row(&vs[2], "c", "state"), s("unsupported"));
+        assert_eq!(row(&vs[0], "c", "state"), None);
     }
 
     #[test]
