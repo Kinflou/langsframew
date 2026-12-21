@@ -52,8 +52,8 @@ benchmarks and a fuzz campaign.
 
 ### 1. The catalog names its project
 
+`lox/features.yaml`
 ```yaml
-# lox/features.yaml
 # $schema: https://kinflou.github.io/langsframew/schema/catalog.json
 project: lox
 
@@ -73,8 +73,8 @@ covered in [How a feature gets proven](proving-features.md).
 
 ### 2. The sources file declares the rest
 
+`sources.yaml`, in the config repository
 ```yaml
-# sources.yaml, in the config repository
 # $schema: https://kinflou.github.io/langsframew/schema/sources.json
 site:
   title: Lox Observatory

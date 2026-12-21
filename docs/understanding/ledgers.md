@@ -62,8 +62,8 @@ contains it.
 
 ## Benchmark ledgers
 
+`core/benches/accepted-regressions.yaml`
 ```yaml
-# core/benches/accepted-regressions.yaml
 # $schema: https://kinflou.github.io/langsframew/schema/bench-ledger.json
 accepted:
   - pr: 76
@@ -92,8 +92,8 @@ never need an entry. See [Benchmarks](../setting-up/benchmarks.md).
 
 ## Conformance ledgers
 
+`runtime/conformance/acknowledged.yaml`
 ```yaml
-# runtime/conformance/acknowledged.yaml
 # $schema: https://kinflou.github.io/langsframew/schema/conformance-ledger.json
 acknowledged:
   - subject: clox

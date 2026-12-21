@@ -62,8 +62,8 @@ test/classes/inherit_methods.lox
 
 ### 1. The language writes a catalog
 
+`lox/features.yaml`
 ```yaml
-# lox/features.yaml
 # $schema: https://kinflou.github.io/langsframew/schema/catalog.json
 project: lox                    # the project declared in sources.yaml
 
