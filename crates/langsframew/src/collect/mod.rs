@@ -343,14 +343,14 @@ impl<'a> Collector<'a> {
         // the API is newest first; walk oldest first
         for (r, full) in runs.iter().zip(resolved).rev() {
             let mut norm = normalise::run(r);
-            let mut cycle = UNRELEASED.to_string();
-            match full {
-                Some(full) => {
-                    cycle = repo.cycle_tag(&full)?.map_or(cycle, |t| t.version);
-                    norm.commit = Some(full);
+            let cycle = match &full {
+                Some(full) => repo.cycle(full)?,
+                None => {
+                    missing += 1;
+                    UNRELEASED.to_string()
                 }
-                None => missing += 1,
-            }
+            };
+            norm.commit = full.or(norm.commit.take());
             let started = r["run_started_at"].as_str().filter(|s| !s.is_empty()).or(r["created_at"].as_str());
             let date = started.and_then(utc).ok_or_else(|| SourceError("a run without a start time".into()))?;
             let commit = norm.commit.clone().unwrap_or_default();
@@ -401,7 +401,7 @@ impl<'a> Collector<'a> {
         for ((h, date, norm), full) in parsed.into_iter().zip(resolved) {
             let measured = norm.commit.clone().unwrap_or_else(|| h.clone());
             let (commit, cycle) = match full {
-                Some(full) => (full.clone(), repo.cycle_tag(&full)?.map_or(UNRELEASED.to_string(), |t| t.version)),
+                Some(full) => (full.clone(), repo.cycle(&full)?),
                 None => {
                     let (m, v) = (prefix(&measured, 12), prefix(&h, 10));
                     warn(&format!(

@@ -1,7 +1,7 @@
 //! One repository, read through `git`. A `--local` checkout is only read;
 //! clone and fetch run only in the cache, through `sync`.
 
-use super::{RepoCfg, SourceError, utc};
+use super::{RepoCfg, SourceError, UNRELEASED, utc};
 use regex::Regex;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -149,12 +149,13 @@ impl Repo {
         Ok(self.cycles.borrow().as_ref().expect("loaded").0.clone())
     }
 
-    /// The oldest tag whose history contains `commit` (a full hash), or None.
-    pub fn cycle_tag(&self, commit: &str) -> Result<Option<Tag>, SourceError> {
+    /// The version of the oldest tag whose history contains `commit` (a full
+    /// hash), or `unreleased`.
+    pub fn cycle(&self, commit: &str) -> Result<String, SourceError> {
         self.load_cycles()?;
         let c = self.cycles.borrow();
         let (tags, cycle) = c.as_ref().expect("loaded");
-        Ok(cycle.get(commit).map(|&i| tags[i].clone()))
+        Ok(cycle.get(commit).map_or(UNRELEASED, |&i| &tags[i].version).to_string())
     }
 
     /// `git cat-file --batch` over `revs`: each object's content, or None
