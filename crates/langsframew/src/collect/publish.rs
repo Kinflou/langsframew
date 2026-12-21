@@ -1,13 +1,18 @@
 //! Writing the dataset (DATA.md "Output layout").
 
-use super::config::Component;
-use super::git::Tag;
-use super::normalise::{add_verdicts, check_levels, roll_up};
-use super::{Key, UNRELEASED, Version, summary, warn};
-use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
+//
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+
+//
+use super::catalog::Features;
+use super::config::Component;
+use super::git::Tag;
+use super::{Key, UNRELEASED, Version, summary, warn};
+
+//
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 /// What `publish_source` needs to know about a source.
 pub struct Meta {
@@ -19,6 +24,7 @@ pub struct Meta {
     pub branch: String,
     pub path: Option<String>,
     pub matrix: Value,
+
     /// Conformance: `{fuzz, bench}`, the evidence sources' ids; null for other kinds.
     pub evidence: Value,
 }
@@ -32,6 +38,7 @@ pub fn put(out: &Path, directory: &str, stem: &str, v: &Value) -> std::io::Resul
     let path = out.join(&rel);
     std::fs::create_dir_all(path.parent().expect("a parent"))?;
     std::fs::write(path, data)?;
+
     Ok(rel)
 }
 
@@ -39,6 +46,7 @@ pub fn put(out: &Path, directory: &str, stem: &str, v: &Value) -> std::io::Resul
 pub fn split_key(key: &str) -> (Option<&str>, Option<u64>) {
     let Some((group, last)) = key.rsplit_once('/') else { return (None, None) };
     let canonical = last == "0" || (!last.starts_with('0') && last.bytes().all(|b| b.is_ascii_digit()));
+
     (Some(group), if canonical { last.parse().ok() } else { None })
 }
 
@@ -51,35 +59,29 @@ fn better(kind: &str, metric: &str, typ: &str) -> Option<&'static str> {
     }
 }
 
-/// Label `versions` (in order, `.cycle` set), write the source's files under
-/// `<out>/sources/<id>/`, return the index's relative path. `tags` maps a
-/// released cycle to its tag; `fuzz` is a conformance source's evidence
-/// source's versions, when it has one and it's published.
+/// Label `versions` (in order, `.cycle` set, a conformance source's judged),
+/// write the source's files under `<out>/sources/<id>/`, return the index's
+/// relative path. `tags` maps a released cycle to its tag.
 pub fn publish_source(
     out: &Path,
     src: &Meta,
     versions: &mut [Version],
     tags: &HashMap<String, Tag>,
-    features: Option<&Map<String, Value>>,
+    features: Option<&Features>,
     ledger: Option<&[Map<String, Value>]>,
-    fuzz: Option<&[Version]>,
 ) -> std::io::Result<String> {
     let base = format!("sources/{}", src.id);
-    if src.kind == "conformance" {
-        let empty = Map::new();
-        let features = features.unwrap_or(&empty);
-        check_levels(versions, features, fuzz);
-        add_verdicts(versions, features, ledger);
-        roll_up(versions, features, ledger);
-    }
     let mut count: HashMap<String, usize> = HashMap::new();
+
     for v in versions.iter_mut() {
         let n = count.entry(v.cycle.clone()).or_default();
         *n += 1;
         v.label = format!("{}-dev.{n}", v.cycle);
     }
+
     // A released cycle's last version is the release.
     let mut seen = HashSet::new();
+
     for v in versions.iter_mut().rev() {
         v.release = (v.cycle != UNRELEASED && seen.insert(v.cycle.clone())).then(|| v.cycle.clone());
     }
@@ -91,15 +93,18 @@ pub fn publish_source(
     }
 
     let mut defs: BTreeMap<&Key, (&Option<String>, &'static str)> = BTreeMap::new();
+
     for v in versions.iter() {
         for (k, r) in &v.norm.rows {
             defs.entry(k).or_insert((&r.unit, r.typ));
         }
     }
+
     let metrics: Vec<Value> = defs
         .iter()
         .map(|((key, metric), (unit, typ))| {
             let (group, param) = split_key(key);
+
             json!({"key": key, "metric": metric, "unit": unit, "type": typ,
                    "group": group, "param": param, "better": better(&src.kind, metric, typ)})
         })
@@ -120,10 +125,12 @@ pub fn publish_source(
                 .collect();
             doc["spread"] = s.into();
         }
+
         put(out, &base, name, &doc)
     };
 
     let mut index_versions = Vec::new();
+
     for v in versions.iter() {
         index_versions.push(json!({
             "id": v.id, "commit": v.commit, "date": v.date, "cycle": v.cycle, "label": v.label,
@@ -137,42 +144,42 @@ pub fn publish_source(
     released.sort_by(|a, b| (&tags[*a].date, a).cmp(&(&tags[*b].date, b)));
     released.dedup();
     let mut cycles = Vec::new();
+
     for c in released {
         let t = &tags[c];
         cycles
             .push(json!({"id": c, "tag": t.name, "date": t.date, "chunk": chunk(&format!("cycle-{c}"), &idxs_of(c))?}));
     }
+
     if versions.iter().any(|v| v.cycle == UNRELEASED) {
         let chunk = chunk(&format!("cycle-{UNRELEASED}"), &idxs_of(UNRELEASED))?;
         cycles.push(json!({"id": UNRELEASED, "tag": null, "date": null, "chunk": chunk}));
     }
+
     let rel: Vec<usize> = (0..versions.len()).filter(|&i| versions[i].release.is_some()).collect();
 
     let index = json!({
         "id": src.id, "kind": src.kind, "title": src.title, "repo": src.repo, "repo_url": src.repo_url,
         "branch": src.branch, "path": src.path, "matrix": src.matrix,
         "versions": index_versions, "cycles": cycles, "releases": chunk("releases", &rel)?, "metrics": metrics,
-        // Each feature's `tests` as written; `required`, expanded, can be a suite's size.
-        "features": features.filter(|_| src.kind == "conformance").map(|fs| fs.iter().map(|(id, f)| {
-            let mut f = f.clone();
-            f.as_object_mut().map(|f| f.remove("required"));
-            (id.clone(), f)
-        }).collect::<Map<_, _>>()),
+        "features": features.filter(|_| src.kind == "conformance"),
         "ledger": ledger, "evidence": src.evidence,
     });
+
     put(out, &base, "index", &index)
 }
 
 /// Remove stale hashed files; only ever touches `<out>/sources`.
 pub fn reset_out(out: &Path) -> std::io::Result<()> {
     let _ = std::fs::remove_dir_all(out.join("sources"));
+
     std::fs::create_dir_all(out)
 }
 
 fn now_utc() -> String {
     let epoch = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|e| e.parse::<i64>().ok());
-    let t = epoch.and_then(|e| chrono::DateTime::from_timestamp(e, 0)).unwrap_or_else(chrono::Utc::now);
-    t.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+
+    super::iso(epoch.and_then(|e| chrono::DateTime::from_timestamp(e, 0)).unwrap_or_else(chrono::Utc::now))
 }
 
 pub fn write_manifest(
@@ -189,6 +196,7 @@ pub fn write_manifest(
         "summary": summary::write_summary(out, entries)?, "site": site, "projects": projects, "matrices": matrices,
         "components": components,
     });
+
     std::fs::write(out.join("manifest.json"), serde_json::to_vec(&manifest)?)
 }
 
@@ -197,6 +205,7 @@ fn matched_part<'a>(kind: &str, key: &'a str) -> &'a str {
     if kind != "conformance" {
         return key;
     }
+
     let subject = key.split_once('/').map_or(key, |(s, _)| s);
     subject.split_once('[').map_or(subject, |(name, _)| name)
 }
@@ -204,12 +213,8 @@ fn matched_part<'a>(kind: &str, key: &'a str) -> &'a str {
 /// Write a component's members file (`sources/component-<id>.<hash>.json`): per
 /// published source, its keys that a pattern matches. Returns its manifest entry.
 fn write_component(out: &Path, entries: &[Value], c: &Component) -> std::io::Result<Value> {
-    const OPTS: glob::MatchOptions = glob::MatchOptions {
-        case_sensitive: true,
-        require_literal_separator: true,
-        require_literal_leading_dot: false,
-    };
     let mut members = Map::new();
+
     for (sid, pats) in &c.patterns {
         let Some(e) = entries.iter().find(|e| e["id"] == sid.as_str() && e["status"] == "ok") else { continue };
         let index = summary::read_json(&out.join(e["index"].as_str().expect("an index path")))?;
@@ -220,19 +225,24 @@ fn write_component(out: &Path, entries: &[Value], c: &Component) -> std::io::Res
         let mut used = vec![false; pats.len()];
         keys.retain(|k| {
             let part = matched_part(kind, k);
-            let hits: Vec<usize> = (0..pats.len()).filter(|&i| pats[i].matches_with(part, OPTS)).collect();
+            let hits: Vec<usize> = (0..pats.len()).filter(|&i| pats[i].matches_with(part, super::GLOB)).collect();
             hits.iter().for_each(|&i| used[i] = true);
+
             !hits.is_empty()
         });
+
         for (p, _) in pats.iter().zip(&used).filter(|(_, u)| !**u) {
             warn(&format!("component {}: {sid}: {:?} matches nothing", c.id, p.as_str()));
         }
+
         if !keys.is_empty() {
             members.insert(sid.clone(), keys.into());
         }
     }
+
     let sources: Vec<&String> = c.patterns.keys().filter(|s| members.contains_key(*s)).collect();
     let file = put(out, "sources", &format!("component-{}", c.id), &json!({ "sources": members }))?;
+
     Ok(json!({"id": c.id, "title": c.title, "type": c.typ, "description": c.description, "project": c.project,
               "sources": sources, "members": file}))
 }
@@ -243,6 +253,7 @@ pub fn manifest_entry(src: &Meta, index: Result<String, String>) -> Value {
         Ok(index) => (e["status"], e["index"]) = ("ok".into(), index.into()),
         Err(reason) => (e["status"], e["reason"]) = ("unpublished".into(), reason.into()),
     }
+
     e
 }
 

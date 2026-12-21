@@ -1,202 +1,50 @@
-//! A synthetic dataset in the real format, for the site's performance
-//! budget. `scale` multiplies both versions and metrics. Reports are
-//! generated in the collector's input shapes and pushed through its own
-//! normalisers and writers, so the format can't drift. A fixed seed makes it
-//! the same on every run.
+//! The site's test data: a made-up dataset in the format the collector
+//! writes (DATA.md), for the site's performance budget. Nothing here is real
+//! data, and nothing reads it but the site.
+//!
+//! `langsframew synthetic --scale N --out <dir>` writes it at N times today's
+//! size, in versions and metrics. The site's workflow writes it at ×10 into
+//! `site/static/data`, and `npm run test:budget` (site/tests/budget.spec.ts)
+//! holds the production build to its budget against it: first paint, the
+//! initial data's gzipped size, and switching what a comparison compares.
+//!
+//! Every kind of source is in it, with the cases the site draws: renames and
+//! retired features, parents and parts, features not yet applicable, levels
+//! lowered for stale or failing fuzzing, contradicted and weakened claims,
+//! and components. Reports are made in the collector's input shapes and go
+//! through its own normalisers, verdicts and writers, so the dataset can't
+//! drift from the real format. A fixed seed makes it the same on every run.
 
-use crate::collect::config::Component;
-use crate::collect::git::Tag;
-use crate::collect::locate::keys;
-use crate::collect::normalise::{self, normaliser};
-use crate::collect::publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
-use crate::collect::{Norm, UNRELEASED, Version};
-use chrono::DateTime;
-use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+mod emit;
+mod rng;
+mod timeline;
+
+//
+use std::collections::BTreeMap;
 use std::path::Path;
 
+//
+use crate::collect::UNRELEASED;
+use crate::collect::catalog::{Check, Feature, Features};
+use crate::collect::config::Component;
+use crate::collect::normalise;
+use crate::collect::publish::{reset_out, write_manifest};
+use emit::{Emitter, Evidence};
+use rng::{Rng, drift, spread};
+use timeline::{fmt, timeline};
+
+//
+use chrono::DateTime;
+use serde_json::{Map, Value, json};
+
 const RELEASES: [&str; 3] = ["0.1.0", "0.2.0", "0.3.0"]; // then unreleased
-
-/// SplitMix64: small, fast and good enough for made-up data.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    /// In [0, 1).
-    fn random(&mut self) -> f64 {
-        (self.next() >> 11) as f64 / (1u64 << 53) as f64
-    }
-
-    fn chance(&mut self, p: f64) -> bool {
-        self.random() < p
-    }
-
-    fn uniform(&mut self, a: f64, b: f64) -> f64 {
-        a + (b - a) * self.random()
-    }
-
-    /// In [a, b].
-    fn int(&mut self, a: i64, b: i64) -> i64 {
-        a + (self.next() % (b - a + 1) as u64) as i64
-    }
-
-    fn pick<'a, T>(&mut self, xs: &'a [T]) -> &'a T {
-        &xs[self.next() as usize % xs.len()]
-    }
-
-    fn hash(&mut self) -> String {
-        format!("{:016x}{:016x}{:08x}", self.next(), self.next(), self.next() as u32)
-    }
-}
-
-/// `(id, commit, date, cycle)` per version, and the release tags.
-type Timeline = (Vec<(String, String, String, String)>, HashMap<String, Tag>);
-
-fn fmt(t: i64) -> String {
-    DateTime::from_timestamp(t, 0).expect("in range").format("%Y-%m-%dT%H:%M:%SZ").to_string()
-}
-
-/// `n` versions about `step_hours` apart: three released cycles then unreleased.
-fn timeline(n: usize, step_hours: f64, rng: &mut Rng) -> Timeline {
-    let mut t = 1_767_258_000; // 2026-01-01T09:00:00Z
-    let dates: Vec<i64> = (0..n)
-        .map(|_| {
-            t += (step_hours * 3600.0 * rng.uniform(0.5, 1.5)) as i64;
-            t
-        })
-        .collect();
-    let bounds = [(n * 3 / 10).max(1), (n * 5 / 10).max(2), (n * 7 / 10).max(3)];
-    let tags = RELEASES
-        .iter()
-        .zip(bounds)
-        .map(|(v, b)| {
-            (v.to_string(), Tag { name: format!("v{v}"), version: v.to_string(), date: fmt(dates[b.min(n) - 1] + 300) })
-        })
-        .collect();
-    let rows = dates
-        .iter()
-        .enumerate()
-        .map(|(i, d)| {
-            let cycle = bounds.iter().position(|b| i < *b).map_or(UNRELEASED, |k| RELEASES[k]);
-            (rng.hash(), rng.hash(), fmt(*d), cycle.to_string())
-        })
-        .collect();
-    (rows, tags)
-}
-
-/// A conformance source's features and ledger.
-type Ledger<'a> = (&'a Map<String, Value>, &'a [Map<String, Value>]);
-
-/// A conformance source's evidence: `{fuzz, bench}`, and the fuzz source's versions.
-type Evidence<'a> = (Value, Option<&'a [Version]>);
-
-struct Emitter<'a> {
-    out: &'a Path,
-    entries: Vec<Value>,
-}
-
-impl Emitter<'_> {
-    /// One source: `make(i, commit, date)` writes version `i`'s report. Returns its versions.
-    fn emit(
-        &mut self,
-        (id, kind, title, matrix): (&str, &str, &str, Option<&str>),
-        (rows, tags): &Timeline,
-        ledger: Option<Ledger>,
-        (evidence, fuzz): Evidence,
-        mut make: impl FnMut(usize, &str, &str) -> Value,
-    ) -> std::io::Result<Vec<Version>> {
-        let mut versions = Vec::new();
-        for (i, (vid, commit, date, cycle)) in rows.iter().enumerate() {
-            let rep = make(i, commit, date);
-            let mut norm = if kind == "ci" {
-                normalise::run(&rep)
-            } else {
-                normaliser(kind)(&rep).expect("a synthetic report normalises")
-            };
-            norm.commit = Some(commit.clone());
-            norm.locations = locations(kind, &norm, commit);
-            versions.push(Version::new(vid.clone(), commit.clone(), date.clone(), cycle.clone(), norm));
-        }
-        let meta = Meta {
-            id: id.into(),
-            kind: kind.into(),
-            title: title.into(),
-            repo: "syn".into(),
-            repo_url: "https://example.invalid/syn".into(),
-            branch: "main".into(),
-            path: Some("report.json".into()),
-            matrix: json!(matrix),
-            evidence,
-        };
-        let (mut features, mut ledger) = ledger.map(|(f, l)| (f.clone(), l.to_vec())).unzip();
-        if let Some(fs) = features.as_mut() {
-            normalise::rename(&mut versions, fs, ledger.as_deref_mut()).expect("synthetic claims rename");
-            let mut releases: Vec<&Tag> = tags.values().collect();
-            releases.sort_by(|a, b| a.date.cmp(&b.date));
-            let releases: Vec<String> = releases.into_iter().map(|t| t.version.clone()).collect();
-            normalise::applies(&mut versions, fs, &releases).expect("synthetic `against` is a release");
-        }
-        let index = publish_source(self.out, &meta, &mut versions, tags, features.as_ref(), ledger.as_deref(), fuzz)?;
-        self.entries.push(manifest_entry(&meta, Ok(index)));
-        Ok(versions)
-    }
-}
-
-/// Where each key's file is, as a report's `sources` would say: benchmarks in a
-/// file per suite, fuzz targets in cargo-fuzz's layout, properties in one file,
-/// a conformance case in its feature's file; the rest nowhere.
-fn locations(kind: &str, norm: &Norm, commit: &str) -> Map<String, Value> {
-    let at = |path: String, first: u64, len: u64| {
-        let span = [first, first + len - 1];
-        let url = format!("https://example.invalid/syn/blob/{commit}/{path}#L{}-L{}", span[0], span[1]);
-        json!({"path": path, "span": span, "commit": commit, "pinned": true, "url": url})
-    };
-    // A key's place in its file: a stable number from its name.
-    let line = |k: &str| k.bytes().fold(0u64, |n, b| (n * 31 + b as u64) % 997) % 400 + 1;
-    keys(kind, norm)
-        .into_iter()
-        .filter_map(|k| {
-            let loc = match (kind, k.split_once('/')) {
-                ("bench", Some((suite, _))) => at(format!("benches/{suite}.rs"), line(&k), 14),
-                ("fuzz", Some(("proptest", p))) => at("tests/properties.rs".into(), line(p), 9),
-                ("fuzz", None) if k != "proptest" => {
-                    let path = format!("fuzz/fuzz_targets/{k}.rs");
-                    let url = format!("https://example.invalid/syn/blob/{commit}/{path}");
-                    json!({"path": path, "span": null, "commit": commit, "pinned": true, "url": url})
-                }
-                ("conformance", Some(_)) => {
-                    let (feature, case) = k.rsplit_once('/').expect("<feature>/<case>");
-                    at(format!("tests/{feature}.lox"), if case == "a" { 1 } else { 12 }, 10)
-                }
-                _ => return None,
-            };
-            Some((k, loc))
-        })
-        .collect()
-}
-
-/// A run-to-run spread like the real TypeScript report's, to 6 decimals.
-fn spread(rng: &mut Rng) -> f64 {
-    (rng.uniform(0.0, 4e-6) * 1e6).round() / 1e6
-}
-
-/// Moves `v` by -2% to +2.5% a tenth of the time, as instruction counts move in steps.
-fn drift(rng: &mut Rng, v: i64) -> i64 {
-    if rng.chance(0.1) { 10.max((v as f64 * rng.uniform(0.98, 1.025)) as i64) } else { v }
-}
 
 const NONE: Evidence = (Value::Null, None);
 
 pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
     let rng = &mut Rng(7);
     reset_out(out)?;
+
     let mut em = Emitter { out, entries: Vec::new() };
     let sizes = [16, 256, 4096];
 
@@ -207,26 +55,31 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
     let tl = timeline(50 * scale, 8.0, rng);
     let born: Vec<usize> =
         ids.iter().map(|_| if rng.chance(0.85) { 0 } else { rng.int(0, tl.0.len() as i64 - 1) as usize }).collect();
+
     em.emit(("syn-bench", "bench", "Synthetic bench", None), &tl, None, NONE, |i, commit, _| {
         let mut benches = Map::new();
         for (m, bid) in ids.iter().enumerate().filter(|(m, _)| i >= born[*m]) {
             base[m] = drift(rng, base[m]);
             benches.insert(bid.clone(), json!({"ir": base[m]}));
         }
+
         json!({"commit": commit, "toolchain": "rustc (synthetic)", "benches": benches})
     })?;
 
     // a second bench source (a "TypeScript" runtime): ~60% of the keys at 2-8x, plus its own,
     // in format 2 with an optimising tier and each one's spread
     let mut ts: Vec<(String, i64, f64)> = Vec::new();
+
     for (id, b) in ids.iter().zip(&base) {
         if rng.chance(0.6) {
             ts.push((id.clone(), (*b as f64 * rng.uniform(2.0, 8.0)) as i64, rng.uniform(0.2, 0.5)));
         }
     }
+
     for m in 0..(40 * scale).max(10) {
         ts.push((format!("ts{}/own{}/{}", m / 6, m % 6, sizes[m % 3]), rng.int(500, 400000), rng.uniform(0.2, 0.5)));
     }
+
     let tl = timeline((20 * scale).max(3), 16.0, rng);
     em.emit(("syn-bench-ts", "bench", "Synthetic TS bench", None), &tl, None, NONE, |_, commit, _| {
         let mut benches = Map::new();
@@ -239,6 +92,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                        "instructions-opt": {"value": opt_v, "spread": spread(rng)}}),
             );
         }
+
         json!({"commit": commit, "toolchain": "node (synthetic)", "benches": benches})
     })?;
 
@@ -258,6 +112,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         let props: Map<String, Value> = (0..8 * scale)
             .map(|p| (format!("property_{p}"), json!(if rng.chance(0.03) { "fail" } else { "pass" })))
             .collect();
+
         json!({"commit": commit, "toolchain": "nightly (synthetic)", "date": date, "run": null, "targets": targets,
                "proptest": {"cases": 100000, "properties": props}})
     })?;
@@ -274,46 +129,54 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         "ignored",
         "unsupported",
     ];
+
     // `fuzzed` is checked against the fuzz source, no more than three days old; every fourth feature
     // requires it, every other one `passes`; every sixth names its tests, `<feature>/*` (a, b and c)
     let ladder = ["builds", "passes", "fuzzed"];
     let feats: Vec<String> = (0..20 * scale).map(|f| format!("group-{}/feature-{f}", f / 5)).collect();
-    let mut features: Map<String, Value> = feats
+    let checks = BTreeMap::from([("fuzzed".to_string(), Check { within: Some(3) })]);
+    let mut features: Features = feats
         .iter()
         .enumerate()
         .map(|(k, f)| {
             let requires = if k % 4 == 3 { Some("fuzzed") } else { (k % 2 == 1).then_some("passes") };
-            let (tests, required) = match k % 6 == 5 {
-                true => (json!([format!("{f}/*")]), json!(["a", "b", "c"].map(|t| format!("{f}/{t}")))),
-                false => (Value::Null, Value::Null),
-            };
+            let tested = k % 6 == 5;
+
             // Two features are newer than the first releases.
             let since = match k {
                 17 => Some(RELEASES[2]),
                 18 => Some(UNRELEASED),
                 _ => None,
             };
-            (f.clone(), json!({"title": f.rsplit('/').next().unwrap().replace('-', " "), "description": format!("synthetic {f}"),
-                               "requires": requires, "levels": ladder, "checks": {"fuzzed": {"by": "fuzz", "within": 3}},
-                               "tests": tests, "required": required,
-                               "since": since,
-                               "replaces": (k == 1).then(|| json!([format!("{f}-old")])),
-                               // The second group's features are parts of `group-1`, the last of them optional.
-                               "parent": (k / 5 == 1).then_some("group-1"), "optional": k == 9}))
+            let feature = Feature {
+                title: json!(f.rsplit('/').next().unwrap().replace('-', " ")),
+                description: json!(format!("synthetic {f}")),
+                requires: requires.map(str::to_string),
+                levels: Some(ladder.map(str::to_string).to_vec()),
+                checks: Some(checks.clone()),
+                tests: tested.then(|| vec![format!("{f}/*")]),
+                required: tested.then(|| ["a", "b", "c"].map(|t| format!("{f}/{t}")).to_vec()),
+                since: since.map(str::to_string),
+                replaces: (k == 1).then(|| vec![format!("{f}-old")]),
+                // The second group's features are parts of `group-1`, the last of them optional.
+                parent: (k / 5 == 1).then(|| "group-1".to_string()),
+                optional: k == 9,
+                retired: false,
+            };
+
+            (f.clone(), feature)
         })
         .collect();
-    features.insert(
-        "group-1".into(),
-        json!({"title": "group 1", "description": "synthetic group-1: made of its features", "requires": null,
-               "levels": null, "checks": null, "tests": null, "required": null, "since": null, "replaces": null,
-               "parent": null, "optional": false}),
-    );
+    let group = json!("synthetic group-1: made of its features");
+    features.insert("group-1".into(), Feature { title: json!("group 1"), description: group, ..Feature::default() });
+
     // Runtime A's claims name its fuzz targets (0-3) and benchmarks; runtime B has no fuzz source, so
     // its `fuzzed` claims are lowered; the generators' name targets 4-6. Every source renames the second
     // feature and retires `group-0/dropped`.
     let (targets_a, targets_gen): (Vec<String>, Vec<String>) =
         (0..7 * scale).map(|t| format!("target_{t}")).partition(|t| t[7..].parse::<usize>().unwrap() % 7 < 4);
     let benches_ts: Vec<String> = ts.iter().map(|(k, _, _)| k.clone()).collect();
+
     for (sid, title, subjects, matrix, axes, evidence, targets, benches) in [
         ("syn-wire-a", "Synthetic runtime A", &["a"][..], "wire", None, ("syn-fuzz", "syn-bench"), &targets_a, &ids),
         (
@@ -351,10 +214,12 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         let column = normalise::claims_column(Some(&json!(subjects[0])), axes.as_ref()).expect("a column");
         let ack = json!({"kind": "acknowledged", "subject": column, "feature": feats[2], "pr": 42, "commit": null,
                          "reason": "claimed before it was tested", "version": tl.0.len() / 2});
+
         // The umbrella claim on `group-1` goes once its parts are claimed instead.
         let split = json!({"kind": "acknowledged", "subject": column, "feature": "group-1", "pr": 43, "commit": null,
                            "reason": "claimed by its parts from here", "version": tl.0.len().div_ceil(4)});
         let ack = [ack, split].map(|a| a.as_object().expect("an object").clone());
+
         // Progress over the history: a claim is first listed at `from` (later groups later),
         // its evidence climbs the ladder, and now and then drops back (a regression) and recovers.
         let n = tl.0.len() as f64;
@@ -365,6 +230,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                 (0..feats.len())
                     .map(|f| {
                         let from = ((f / 5) as f64 / groups * 0.6 + rng.uniform(0.0, 0.15)) * n;
+
                         (*rng.pick(&states), None, from as usize)
                     })
                     .collect()
@@ -373,6 +239,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         fn named(id: &str) -> Option<&str> {
             (!id.is_empty()).then_some(id)
         }
+
         let ev = json!({"fuzz": named(evidence.0), "bench": named(evidence.1)});
         let fuzz = named(evidence.0).map(|_| fuzz.as_slice());
         em.emit(
@@ -386,7 +253,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                 let cycle = RELEASES.iter().position(|r| *r == tl.0[i].3).unwrap_or(RELEASES.len());
                 let against = (sid == "syn-wire-b-wasm" && cycle > 0).then(|| RELEASES[cycle - 1]);
                 let newer = |k: usize| match against {
-                    Some(a) => features[&feats[k]]["since"].as_str().is_some_and(|s| s == UNRELEASED || s > a),
+                    Some(a) => features[&feats[k]].since.as_deref().is_some_and(|s| s == UNRELEASED || s > a),
                     None => false,
                 };
                 let mut subs = Vec::new();
@@ -405,6 +272,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                             *level = Some(level.map_or(0, |l| l + 1));
                         }
                         let level = level.map(|l| ladder[l]);
+
                         // A feature with tests runs its third some time after it's listed; every seventh,
                         // from k = 2, now and then fails one (contradicted); from k = 4, drops one late on (weakened).
                         let mut proven_by = vec![format!("{f}/a"), format!("{f}/b")];
@@ -418,6 +286,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                         if k % 7 == 2 && *state == "supported" && rng.chance(0.2) {
                             claim["failing"] = json!([format!("{f}/b")]);
                         }
+
                         // Most claims at `fuzzed` name their targets, some none; every third names a benchmark.
                         if level == Some("fuzzed") && !targets.is_empty() && k % 5 != 4 {
                             claim["fuzzed_by"] =
@@ -426,14 +295,17 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                         if !benches.is_empty() && k % 3 == 0 {
                             claim["benched_by"] = json!([benches[k * 7 % benches.len()]]);
                         }
+
                         // The second feature was called `<id>-old` for the first third (a rename).
                         let id = if k == 1 && (i as f64) < n / 3.0 { format!("{f}-old") } else { f.clone() };
                         claims.insert(id, claim);
                     }
+
                     // `group-1` claimed directly for the first quarter, before its parts are (an umbrella test).
                     if (i as f64) < n / 4.0 {
                         claims.insert("group-1".into(), json!({"state": "supported"}));
                     }
+
                     // A feature the catalog dropped, claimed for the first half (retired).
                     if (i as f64) < n / 2.0 {
                         claims.insert("group-0/dropped".into(), json!({"state": "supported"}));
@@ -447,6 +319,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                 if let Some(a) = against {
                     rep["against"] = json!(a);
                 }
+
                 rep
             },
         )?;
@@ -454,6 +327,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
 
     // size: 6 artifacts per scale
     let mut sz = Vec::new();
+
     for k in 0..scale {
         for p in ["ffi", "cli"] {
             for t in ["x86_64-linux-release", "aarch64-linux-release", "wasm32-release"] {
@@ -462,6 +336,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
             }
         }
     }
+
     let tl = timeline(20 * scale, 12.0, rng);
     em.emit(("syn-size", "size", "Synthetic size", None), &tl, None, NONE, |_, commit, _| {
         let mut artifacts = Map::new();
@@ -471,6 +346,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
             }
             artifacts.insert(a.clone(), json!({"bytes": *v, "gzip_bytes": (*v as f64 * 0.38) as i64}));
         }
+
         json!({"commit": commit, "toolchain": "rustc (synthetic)", "run": null, "artifacts": artifacts})
     })?;
 
@@ -486,6 +362,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
             .enumerate()
             .map(|(i, v)| (format!("crate-{i}"), json!({"seconds": (v * 100.0).round() / 100.0})))
             .collect();
+
         json!({"commit": commit, "toolchain": "nightly (synthetic)", "run": null, "runner": "github-hosted",
                "profile": "release", "total_seconds": ct.iter().sum::<f64>() * 0.7, "units": units})
     })?;
@@ -512,6 +389,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
             .zip(totals)
             .map(|((name, _), (c, t))| (name.to_string(), json!({"covered": c, "total": t})))
             .collect();
+
         json!({"commit": commit, "toolchain": "nightly (synthetic)", "run": null, "tool": "cargo-llvm-cov",
                "totals": totals, "units": units})
     })?;
@@ -530,6 +408,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         let (name, event) = flows[i % flows.len()];
         let start = DateTime::parse_from_rfc3339(date).expect("a date").timestamp();
         let secs = (rng.uniform(60.0, 900.0) * if name == "fuzz" { 3.0 } else { 1.0 }) as i64;
+
         json!({"id": 10_000 + i, "name": name, "head_sha": commit, "event": event,
                "conclusion": if rng.chance(0.08) { "failure" } else { "success" },
                "run_attempt": if rng.chance(0.05) { 2 } else { 1 }, "run_started_at": date, "created_at": date,
@@ -548,6 +427,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
             .map(|(sid, ps)| (sid.to_string(), ps.iter().map(|p| glob::Pattern::new(p).expect("a pattern")).collect()))
             .collect(),
     };
+
     let components = [
         component(
             "runtime-a",
@@ -582,6 +462,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
             ],
         ),
     ];
+
     write_manifest(
         out,
         &em.entries,

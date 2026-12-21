@@ -7,3 +7,5 @@ pub mod collect;
 pub mod publish;
 pub mod report;
 pub mod synthetic;
+
+pub type Result<T> = std::result::Result<T, String>;

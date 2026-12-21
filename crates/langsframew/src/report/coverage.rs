@@ -2,10 +2,16 @@
 //! report (DATA.md): units are the workspace's crates, found with `cargo
 //! metadata`.
 
-use super::{Result, github_sha, or_none, run_url};
-use serde_json::{Map, Value, json};
+//
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+//
+use super::{github_sha, or_none, run_url};
+use crate::Result;
+
+//
+use serde_json::{Map, Value, json};
 
 /// `{key: (covered, total)}`; branches only `with_branches`.
 type Counts = BTreeMap<&'static str, (u64, u64)>;
@@ -46,8 +52,10 @@ pub fn convert(
     if !data["totals"].is_object() {
         return Err("error: no `data[0].totals` in the llvm-cov export".into());
     }
+
     let with_branches = data["totals"]["branches"]["count"].as_u64().is_some_and(|n| n > 0);
     let mut units: BTreeMap<&str, Counts> = BTreeMap::new();
+
     for f in data["files"].as_array().into_iter().flatten() {
         let Some(krate) = crate_of(f["filename"].as_str().unwrap_or(""), packages) else { continue };
         let u = units.entry(krate).or_default();
@@ -56,8 +64,10 @@ pub fn convert(
             *e = (e.0 + c, e.1 + t);
         }
     }
+
     let units: Map<String, Value> = units.iter().map(|(k, c)| (k.to_string(), as_json(c))).collect();
     let tool = or_none(tool).unwrap_or("cargo-llvm-cov");
+
     Ok(json!({"format": 1, "commit": commit, "toolchain": or_none(toolchain), "run": run, "tool": tool,
               "totals": as_json(&counts(&data["totals"], with_branches)), "units": units}))
 }
@@ -66,19 +76,35 @@ fn workspace_packages() -> Result<Vec<(String, String)>> {
     let meta = super::cargo_metadata()?;
     let package = |p: &Value| {
         let dir = Path::new(p["manifest_path"].as_str()?).parent()?.to_string_lossy().into_owned();
+
         Some((p["name"].as_str()?.to_string(), dir))
     };
+
     Ok(meta["packages"].as_array().into_iter().flatten().filter_map(package).collect())
 }
 
-pub fn main(input: &Path, output: &Path, tool: &str, toolchain: &str) -> Result<()> {
-    let text = std::fs::read_to_string(input).map_err(|e| format!("error: {}: {e}", input.display()))?;
-    let llvm: Value = serde_json::from_str(&text).map_err(|e| format!("error: {}: {e}", input.display()))?;
-    let report = convert(&llvm, &workspace_packages()?, github_sha(), toolchain, run_url(), tool)?;
-    super::write(output, &report)?;
+#[derive(clap::Args)]
+pub struct Args {
+    #[arg(long)]
+    pub input: PathBuf,
+    #[arg(long)]
+    pub output: PathBuf,
+    #[arg(long, default_value = "")]
+    pub tool: String,
+    #[arg(long, default_value = "")]
+    pub toolchain: String,
+}
+
+pub fn main(a: &Args) -> Result<()> {
+    let bad = |e: &dyn std::fmt::Display| format!("error: {}: {e}", a.input.display());
+    let text = std::fs::read_to_string(&a.input).map_err(|e| bad(&e))?;
+    let llvm: Value = serde_json::from_str(&text).map_err(|e| bad(&e))?;
+    let report = convert(&llvm, &workspace_packages()?, github_sha(), &a.toolchain, run_url(), &a.tool)?;
+    super::write(&a.output, &report)?;
     let lines = &report["totals"]["lines"];
     let n = report["units"].as_object().map_or(0, Map::len);
-    println!("wrote {}: {n} crates, lines {}/{}", output.display(), lines["covered"], lines["total"]);
+    println!("wrote {}: {n} crates, lines {}/{}", a.output.display(), lines["covered"], lines["total"]);
+
     Ok(())
 }
 

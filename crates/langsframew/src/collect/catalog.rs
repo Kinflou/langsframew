@@ -1,20 +1,60 @@
 //! Catalogs (DATA.md "Catalogs") and ledgers (DATA.md "Ledgers").
 
-use super::UNRELEASED;
+//
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+//
+use super::config::tables;
+use super::{GLOB, UNRELEASED};
+use crate::Result;
+
+//
+use serde::Serialize;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeSet, HashSet};
 
-type Result<T> = std::result::Result<T, String>;
+/// A catalog's features by id, in id order.
+pub type Features = BTreeMap<String, Feature>;
 
-/// `key`: the list of tables, none when absent.
-fn tables<'a>(doc: &'a Value, key: &str) -> Result<Vec<&'a Map<String, Value>>> {
-    match doc.get(key) {
-        None => Ok(Vec::new()),
-        Some(Value::Array(a)) => {
-            a.iter().map(|x| x.as_object().ok_or(format!("`{key}` is not an array of tables"))).collect()
-        }
-        Some(_) => Err(format!("`{key}` is not an array of tables")),
-    }
+/// A catalog's feature (DATA.md "Catalogs"); a retired one is a claimed id
+/// no longer in it. It serializes as the index has it.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Feature {
+    pub title: Value,
+
+    pub description: Value,
+
+    /// A level of `levels`.
+    pub requires: Option<String>,
+
+    /// Its ladder's levels, and the ones checked by fuzz: none without a ladder.
+    pub levels: Option<Vec<String>>,
+
+    pub checks: Option<BTreeMap<String, Check>>,
+
+    /// Ids and globs, as written.
+    pub tests: Option<Vec<String>>,
+
+    /// `tests` expanded against the suite (see `expand_tests`); left out of
+    /// the index, since it can be a suite's size.
+    #[serde(skip)]
+    pub required: Option<Vec<String>>,
+
+    pub since: Option<String>,
+
+    pub replaces: Option<Vec<String>>,
+
+    pub parent: Option<String>,
+
+    pub optional: bool,
+
+    pub retired: bool,
+}
+
+/// A level checked by fuzz, no older than `within` days when given (DATA.md "Evidence").
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "by", rename = "fuzz")]
+pub struct Check {
+    pub within: Option<u64>,
 }
 
 /// A non-empty string field, or None.
@@ -22,17 +62,16 @@ fn text(t: &Map<String, Value>, k: &str) -> Option<String> {
     t.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// `{id: {title, description, requires, levels, checks, tests, since, replaces, parent, optional}}`
-/// from a JSON catalog: a catalog whose features are under `features`.
-pub fn feature_map(doc: &Value) -> Result<Map<String, Value>> {
+/// The features of a JSON catalog: a catalog whose features are under `features`.
+pub fn feature_map(doc: &Value) -> Result<Features> {
     let items = doc.get("features").filter(|f| f.is_array()).ok_or("no `features` list")?;
     let mut doc = doc.as_object().cloned().unwrap_or_default();
     doc.insert("feature".into(), items.clone());
     catalog_map(&Value::Object(doc))
 }
 
-/// A ladder's level: its id, and its check, `{by, within}` (DATA.md "Evidence").
-fn level(l: &Value) -> Option<(&str, Option<Value>)> {
+/// A ladder's level: its id, and its check (DATA.md "Evidence").
+fn level(l: &Value) -> Option<(&str, Option<Check>)> {
     match l {
         Value::String(id) => Some((id, None)),
         Value::Object(t) => {
@@ -42,9 +81,7 @@ fn level(l: &Value) -> Option<(&str, Option<Value>)> {
             };
             match (t.get("id").and_then(Value::as_str), t.get("by")) {
                 (Some(id), None) if within.is_none() => Some((id, None)),
-                (Some(id), Some(Value::String(by))) if by == "fuzz" => {
-                    Some((id, Some(json!({"by": by, "within": within}))))
-                }
+                (Some(id), Some(Value::String(by))) if by == "fuzz" => Some((id, Some(Check { within }))),
                 _ => None,
             }
         }
@@ -52,22 +89,36 @@ fn level(l: &Value) -> Option<(&str, Option<Value>)> {
     }
 }
 
-/// `{id: {title, description, requires, levels, checks, tests, since, replaces, parent, optional}}`
-/// from a catalog, `tests` as written (see `expand_tests`) and `since` unchecked
-/// (see `check_since`). `replaces` names ids not in the catalog, each once; a
-/// `parent` is in the catalog, and a part's id extends its parent's.
-pub fn catalog_map(doc: &Value) -> Result<Map<String, Value>> {
-    let mut ladders: std::collections::HashMap<String, (Value, Value)> = std::collections::HashMap::new();
+/// An optional field: `Some(None)` when absent, `Some(parsed)`, or None
+/// when it doesn't parse.
+fn field<T>(v: Option<&Value>, parse: impl FnOnce(&Value) -> Option<T>) -> Option<Option<T>> {
+    match v {
+        None => Some(None),
+        Some(v) => parse(v).map(Some),
+    }
+}
+
+/// The first of `xs` that is one before it.
+fn repeated<'a>(xs: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let mut seen = HashSet::new();
+    xs.into_iter().find(|x| !seen.insert(*x))
+}
+
+/// A catalog's features, `tests` as written (see `expand_tests`) and `since`
+/// unchecked (see `check_since`). `replaces` names ids not in the catalog,
+/// each once; a `parent` is in the catalog, and a part's id extends its
+/// parent's.
+pub fn catalog_map(doc: &Value) -> Result<Features> {
+    let mut ladders: HashMap<String, (Vec<String>, BTreeMap<String, Check>)> = HashMap::new();
     for lad in tables(doc, "ladder")? {
         let raw = lad.get("levels").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-        let levels: Vec<(&str, Option<Value>)> = raw.iter().filter_map(level).collect();
-        let distinct = levels.iter().enumerate().all(|(i, (l, _))| !levels[..i].iter().any(|(x, _)| x == l));
+        let levels: Vec<(&str, Option<Check>)> = raw.iter().filter_map(level).collect();
+        let distinct = repeated(levels.iter().map(|(l, _)| *l)).is_none();
         match lad.get("id").and_then(Value::as_str) {
             Some(id) if !raw.is_empty() && levels.len() == raw.len() && distinct => {
-                let checks: Map<String, Value> =
-                    levels.iter().filter_map(|(l, check)| Some((l.to_string(), check.clone()?))).collect();
-                let ids: Vec<&str> = levels.iter().map(|(l, _)| *l).collect();
-                ladders.insert(id.into(), (json!(ids), checks.into()))
+                let ids = levels.iter().map(|(l, _)| l.to_string()).collect();
+                let checks = levels.into_iter().filter_map(|(l, check)| Some((l.to_string(), check?))).collect();
+                ladders.insert(id.into(), (ids, checks))
             }
             _ => {
                 return Err(format!(
@@ -77,71 +128,55 @@ pub fn catalog_map(doc: &Value) -> Result<Map<String, Value>> {
             }
         };
     }
-    let mut out = Map::new();
+    let mut out = Features::new();
     for f in tables(doc, "feature")? {
         let fid = text(f, "id")
             .filter(|id| !out.contains_key(id))
             .ok_or(format!("feature {:?}: needs a unique `id`", f.get("id")))?;
-        let (levels, checks) = match f.get("ladder") {
-            None => (&Value::Null, &Value::Null),
-            Some(l) => {
-                let (levels, checks) =
-                    l.as_str().and_then(|l| ladders.get(l)).ok_or(format!("feature {fid}: unknown ladder {l}"))?;
-                (levels, checks)
-            }
+        let bad = |why: &str| format!("feature {fid}: {why}");
+        let ladder = field(f.get("ladder"), |l| ladders.get(l.as_str()?))
+            .ok_or_else(|| bad(&format!("unknown ladder {}", f["ladder"])))?;
+        let requires = field(f.get("requires").filter(|r| !r.is_null()), |r| {
+            r.as_str().filter(|r| ladder.is_some_and(|(ls, _)| ls.iter().any(|l| l == r))).map(str::to_string)
+        })
+        .ok_or_else(|| bad("`requires` must be a level of its ladder"))?;
+        let tests = field(f.get("tests"), |t| strings(t).filter(|ts| !ts.is_empty()))
+            .ok_or_else(|| bad("`tests` must be a non-empty list of ids or globs"))?;
+        let since = field(f.get("since"), |v| v.as_str().filter(|v| !v.is_empty()).map(str::to_string))
+            .ok_or_else(|| bad("`since` must be a release"))?;
+        let replaces = field(f.get("replaces"), |r| {
+            strings(r).filter(|ids| !ids.is_empty() && repeated(ids.iter().map(String::as_str)).is_none())
+        })
+        .ok_or_else(|| bad("`replaces` must be a non-empty list of distinct ids"))?;
+        let parent = field(f.get("parent"), |p| {
+            p.as_str().filter(|p| fid.strip_prefix(p).is_some_and(|r| r.starts_with('/'))).map(str::to_string)
+        })
+        .ok_or_else(|| bad(&format!("`parent` must be a feature whose id {fid} extends")))?;
+        let optional = field(f.get("optional"), |o| o.as_bool().filter(|o| parent.is_some() || !o))
+            .ok_or_else(|| bad("`optional` is true or false, on a feature with a `parent`"))?
+            .unwrap_or(false);
+        let feature = Feature {
+            title: f.get("title").cloned().unwrap_or_else(|| json!(fid)),
+            description: f.get("description").cloned().unwrap_or(Value::Null),
+            requires,
+            levels: ladder.map(|(ls, _)| ls.clone()),
+            checks: ladder.map(|(_, cs)| cs.clone()),
+            tests,
+            since,
+            replaces,
+            parent,
+            optional,
+            ..Feature::default()
         };
-        let requires = f.get("requires").cloned().unwrap_or(Value::Null);
-        if !requires.is_null() && !levels.as_array().is_some_and(|ls| ls.contains(&requires)) {
-            return Err(format!("feature {fid}: `requires` must be a level of its ladder"));
-        }
-        let tests = match f.get("tests") {
-            None => Value::Null,
-            Some(t) => match strings(t) {
-                Some(ts) if !ts.is_empty() => json!(ts),
-                _ => return Err(format!("feature {fid}: `tests` must be a non-empty list of ids or globs")),
-            },
-        };
-        let since = match f.get("since") {
-            None => Value::Null,
-            Some(Value::String(v)) if !v.is_empty() => json!(v),
-            Some(_) => return Err(format!("feature {fid}: `since` must be a release")),
-        };
-        let replaces = match f.get("replaces") {
-            None => Value::Null,
-            Some(r) => match strings(r) {
-                Some(ids) if !ids.is_empty() && ids.iter().enumerate().all(|(i, x)| !ids[..i].contains(x)) => {
-                    json!(ids)
-                }
-                _ => return Err(format!("feature {fid}: `replaces` must be a non-empty list of distinct ids")),
-            },
-        };
-        let parent = match f.get("parent") {
-            None => Value::Null,
-            Some(Value::String(p)) if fid.strip_prefix(p.as_str()).is_some_and(|r| r.starts_with('/')) => json!(p),
-            Some(_) => return Err(format!("feature {fid}: `parent` must be a feature whose id {fid} extends")),
-        };
-        let optional = match f.get("optional") {
-            None => false,
-            Some(Value::Bool(o)) if !parent.is_null() || !o => *o,
-            Some(_) => return Err(format!("feature {fid}: `optional` is true or false, on a feature with a `parent`")),
-        };
-        let title = f.get("title").cloned().unwrap_or_else(|| json!(fid));
-        out.insert(
-            fid,
-            json!({"title": title, "description": f.get("description"), "requires": requires, "levels": levels,
-                   "checks": checks, "tests": tests, "since": since, "replaces": replaces,
-                   "parent": parent, "optional": optional}),
-        );
+        out.insert(fid, feature);
     }
-    // A part's parent is in the catalog; since a part's id extends its parent's, there's no cycle.
     for (fid, f) in &out {
-        if let Some(p) = f["parent"].as_str().filter(|p| !out.contains_key(*p)) {
+        // A part's parent is in the catalog; since a part's id extends its parent's, there's no cycle.
+        if let Some(p) = f.parent.as_ref().filter(|p| !out.contains_key(*p)) {
             return Err(format!("feature {fid}: its parent {p} isn't in the catalog"));
         }
-    }
-    // A feature replaces ids that have left the catalog.
-    for (fid, f) in &out {
-        if let Some(old) = strings(&f["replaces"]).unwrap_or_default().into_iter().find(|x| out.contains_key(*x)) {
+        // A feature replaces ids that have left the catalog.
+        if let Some(old) = f.replaces.iter().flatten().find(|x| out.contains_key(*x)) {
             return Err(format!("feature {fid}: replaces {old}, which is still in the catalog"));
         }
     }
@@ -151,19 +186,16 @@ pub fn catalog_map(doc: &Value) -> Result<Map<String, Value>> {
 /// Each feature's `since` names one of `releases` (the project's, oldest
 /// first), or is `unreleased`: newer than every release. A part is no older
 /// than its parent.
-pub fn check_since(features: &Map<String, Value>, releases: &[String]) -> Result<()> {
+pub fn check_since(features: &Features, releases: &[String]) -> Result<()> {
+    // A feature without `since` is older than every release.
+    let rank = |f: &Feature| f.since.as_ref().map(|v| releases.iter().position(|r| r == v).unwrap_or(releases.len()));
     for (fid, f) in features {
-        match f["since"].as_str() {
-            Some(v) if v != UNRELEASED && !releases.iter().any(|r| r == v) => {
-                return Err(format!("feature {fid}: `since` {v} isn't a release of the project, nor `{UNRELEASED}`"));
-            }
-            _ => {}
+        if let Some(v) = f.since.as_ref().filter(|v| *v != UNRELEASED && !releases.contains(v)) {
+            return Err(format!("feature {fid}: `since` {v} isn't a release of the project, nor `{UNRELEASED}`"));
         }
     }
-    // A feature without `since` is older than every release.
-    let rank = |f: &Value| f["since"].as_str().map(|v| releases.iter().position(|r| r == v).unwrap_or(releases.len()));
     for (fid, f) in features {
-        if let Some(p) = f["parent"].as_str()
+        if let Some(p) = &f.parent
             && rank(f) < rank(&features[p])
         {
             return Err(format!("feature {fid}: it is older than its parent {p} (`since`)"));
@@ -173,50 +205,45 @@ pub fn check_since(features: &Map<String, Value>, releases: &[String]) -> Result
 }
 
 /// A list of non-empty strings, or None.
-fn strings(v: &Value) -> Option<Vec<&str>> {
-    v.as_array()?.iter().map(|x| x.as_str().filter(|s| !s.is_empty())).collect()
+fn strings(v: &Value) -> Option<Vec<String>> {
+    v.as_array()?.iter().map(|x| x.as_str().filter(|s| !s.is_empty()).map(str::to_string)).collect()
 }
 
 /// A suite file (DATA.md "Catalogs"): a JSON array of distinct test ids.
 pub fn suite(raw: &[u8]) -> Result<Vec<String>> {
     let doc: Value = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
     let ids = strings(&doc).ok_or("not an array of test ids")?;
-    let mut seen = HashSet::new();
-    match ids.iter().find(|id| !seen.insert(**id)) {
+    match repeated(ids.iter().map(String::as_str)) {
         Some(id) => Err(format!("{id} is listed twice")),
-        None => Ok(ids.into_iter().map(str::to_string).collect()),
+        None => Ok(ids),
     }
 }
 
 /// Each feature's `required`: its `tests` expanded against `suite`, sorted,
-/// `null` without `tests`. A glob's `*` and `?` stay within a `/` segment,
+/// none without `tests`. A glob's `*` and `?` stay within a `/` segment,
 /// `**` crosses them; an entry without `*`, `?` or `[` is an exact id.
-pub fn expand_tests(features: &mut Map<String, Value>, suite: Option<&[String]>) -> Result<()> {
-    const OPTS: glob::MatchOptions = glob::MatchOptions {
-        case_sensitive: true,
-        require_literal_separator: true,
-        require_literal_leading_dot: false,
-    };
+pub fn expand_tests(features: &mut Features, suite: Option<&[String]>) -> Result<()> {
     let listed: HashSet<&str> = suite.into_iter().flatten().map(String::as_str).collect();
     for (fid, f) in features.iter_mut() {
+        let Some(tests) = &f.tests else { continue };
         let mut required = BTreeSet::new();
-        for t in strings(&f["tests"]).unwrap_or_default() {
+        for t in tests {
             if !t.contains(['*', '?', '[']) {
-                if suite.is_some() && !listed.contains(t) {
+                if suite.is_some() && !listed.contains(t.as_str()) {
                     return Err(format!("feature {fid}: test {t} isn't in the suite"));
                 }
-                required.insert(t.to_string());
+                required.insert(t.clone());
                 continue;
             }
             let Some(suite) = suite else { return Err(format!("feature {fid}: glob {t} without a `suite`")) };
             let pat = glob::Pattern::new(t).map_err(|e| format!("feature {fid}: bad glob {t}: {e}"))?;
-            let matched: Vec<&String> = suite.iter().filter(|id| pat.matches_with(id, OPTS)).collect();
+            let matched: Vec<&String> = suite.iter().filter(|id| pat.matches_with(id, GLOB)).collect();
             if matched.is_empty() {
                 return Err(format!("feature {fid}: glob {t} matches no test in the suite"));
             }
             required.extend(matched.into_iter().cloned());
         }
-        f["required"] = if f["tests"].is_null() { Value::Null } else { json!(required) };
+        f.required = Some(required.into_iter().collect());
     }
     Ok(())
 }
@@ -306,14 +333,16 @@ mod tests {
     fn json_catalogs_carry_ladders() {
         let doc = json!({"ladder": [{"id": "l", "levels": ["a", {"id": "b", "by": "fuzz", "within": 7}, {"id": "c"}]}],
                          "features": [{"id": "f", "title": "F", "ladder": "l", "requires": "b"}, {"id": "g"}]});
+
         let m = feature_map(&doc).unwrap();
         assert_eq!(
-            m["f"],
+            json!(m["f"]),
             json!({"title": "F", "description": null, "requires": "b", "levels": ["a", "b", "c"],
                    "checks": {"b": {"by": "fuzz", "within": 7}}, "tests": null, "since": null, "replaces": null,
-                   "parent": null, "optional": false})
+                   "parent": null, "optional": false, "retired": false})
         );
-        assert_eq!((&m["g"]["levels"], &m["g"]["checks"]), (&Value::Null, &Value::Null));
+
+        assert!(m["g"].levels.is_none() && m["g"].checks.is_none());
         assert!(feature_map(&json!({"features": [{"id": "f", "ladder": "l"}]})).is_err());
     }
 
@@ -322,8 +351,10 @@ mod tests {
         let doc = json!({"feature": [{"id": "f", "since": "1.0", "replaces": ["e", "d"]}, {"id": "g", "since": "unreleased"},
                                      {"id": "h", "replaces": ["d"]}]});
         let m = catalog_map(&doc).unwrap();
-        assert_eq!((&m["f"]["since"], &m["f"]["replaces"]), (&json!("1.0"), &json!(["e", "d"])));
-        assert_eq!((&m["h"]["since"], &m["g"]["replaces"]), (&Value::Null, &Value::Null));
+        let j = |id: &str| json!(m[id]);
+        assert_eq!((&j("f")["since"], &j("f")["replaces"]), (&json!("1.0"), &json!(["e", "d"])));
+        assert_eq!((&j("h")["since"], &j("g")["replaces"]), (&Value::Null, &Value::Null));
+
         let releases = ["0.9".to_string(), "1.0".to_string()];
         assert_eq!(check_since(&m, &releases), Ok(()));
         assert!(check_since(&m, &releases[..1]).unwrap_err().contains("feature f: `since` 1.0"));
@@ -333,8 +364,10 @@ mod tests {
     fn parents_and_parts() {
         let doc = json!({"feature": [{"id": "c", "since": "1.0"}, {"id": "c/a", "parent": "c"},
                                      {"id": "c/a/x", "parent": "c/a", "optional": true}, {"id": "c/b", "parent": "c", "optional": false}]});
+
         let m = catalog_map(&doc).unwrap();
-        let of = |id: &str| (m[id]["parent"].clone(), m[id]["optional"].clone());
+        let of = |id: &str| (json!(m[id].parent), json!(m[id].optional));
+
         assert_eq!(
             [of("c"), of("c/a"), of("c/a/x"), of("c/b")],
             [
@@ -344,11 +377,15 @@ mod tests {
                 (json!("c"), json!(false))
             ]
         );
+
         let releases = ["0.9".to_string(), "1.0".to_string()];
+
         // `c/a` has no `since`, so it's older than `c`.
         assert!(check_since(&m, &releases).unwrap_err().contains("feature c/a: it is older than its parent c"));
+
         let doc = json!({"feature": [{"id": "c", "since": "0.9"}, {"id": "c/a", "parent": "c", "since": "1.0"},
                                      {"id": "c/b", "parent": "c", "since": "unreleased"}]});
+
         assert_eq!(check_since(&catalog_map(&doc).unwrap(), &releases), Ok(()));
     }
 
@@ -368,6 +405,7 @@ mod tests {
     #[test]
     fn suites() {
         assert_eq!(suite(br#"["a", "b/c"]"#), Ok(vec!["a".to_string(), "b/c".to_string()]));
+
         for raw in [&br#"{"a": 1}"#[..], br#"["a", "a"]"#, br#"["a", ""]"#, br#"[1]"#, b"nope"] {
             assert!(suite(raw).is_err(), "{}", String::from_utf8_lossy(raw));
         }
@@ -378,13 +416,15 @@ mod tests {
         let expand = |tests: Value, suite: Option<&[&str]>| {
             let mut fs = catalog_map(&json!({"feature": [{"id": "f", "tests": tests}, {"id": "g"}]})).unwrap();
             let suite: Option<Vec<String>> = suite.map(|s| s.iter().map(|x| x.to_string()).collect());
-            expand_tests(&mut fs, suite.as_deref()).map(|()| (fs["f"]["required"].clone(), fs["g"]["required"].clone()))
+            expand_tests(&mut fs, suite.as_deref()).map(|()| (json!(fs["f"].required), json!(fs["g"].required)))
         };
+
         let suite: &[&str] = &["t/a", "t/b", "t/deep/c", "u/d"];
         assert_eq!(expand(json!(["t/*"]), Some(suite)), Ok((json!(["t/a", "t/b"]), Value::Null)));
         assert_eq!(expand(json!(["t/**"]), Some(suite)), Ok((json!(["t/a", "t/b", "t/deep/c"]), Value::Null)));
         assert_eq!(expand(json!(["u/d", "t/?"]), Some(suite)), Ok((json!(["t/a", "t/b", "u/d"]), Value::Null)));
         assert_eq!(expand(json!(["x", "y"]), None), Ok((json!(["x", "y"]), Value::Null)));
+
         for (tests, suite) in [
             (json!(["t/*"]), None),
             (json!(["x"]), Some(suite)),
