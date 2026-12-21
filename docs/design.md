@@ -89,9 +89,8 @@ feature:
   [target tiers](https://github.com/ComlineProject/docs/pull/229) proposal.
 - **`requires`** is the level at which a claim about the feature counts as
   proven. It belongs to the language, not to an implementation.
-- Comline's `features.json` files (the specification's, and each
-  generator's) are catalogs in an earlier form; the collector keeps reading
-  them.
+- A catalog may also be JSON, with its features under `features` (as
+  Comline's specification's `features.json`).
 
 ### Claims, evidence and verdicts
 

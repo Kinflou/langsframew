@@ -21,8 +21,8 @@ fn text(t: &Map<String, Value>, k: &str) -> Option<String> {
     t.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
-/// `{id: {title, description, requires, levels, checks, tests}}` from a features list
-/// or a JSON catalog: a catalog whose features are under `features`.
+/// `{id: {title, description, requires, levels, checks, tests}}` from a JSON
+/// catalog: a catalog whose features are under `features`.
 pub fn feature_map(doc: &Value) -> Result<Map<String, Value>> {
     let items = doc.get("features").filter(|f| f.is_array()).ok_or("no `features` list")?;
     let mut doc = doc.as_object().cloned().unwrap_or_default();
