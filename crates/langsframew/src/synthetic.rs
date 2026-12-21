@@ -9,6 +9,7 @@ use crate::collect::git::Tag;
 use crate::collect::locate::keys;
 use crate::collect::normalise::{self, normaliser};
 use crate::collect::publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
+use crate::collect::verdicts;
 use crate::collect::{Norm, UNRELEASED, Version};
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
@@ -137,13 +138,13 @@ impl Emitter<'_> {
         };
         let (mut features, mut ledger) = ledger.map(|(f, l)| (f.clone(), l.to_vec())).unzip();
         if let Some(fs) = features.as_mut() {
-            normalise::rename(&mut versions, fs, ledger.as_deref_mut()).expect("synthetic claims rename");
             let mut releases: Vec<&Tag> = tags.values().collect();
             releases.sort_by(|a, b| a.date.cmp(&b.date));
             let releases: Vec<String> = releases.into_iter().map(|t| t.version.clone()).collect();
-            normalise::applies(&mut versions, fs, &releases).expect("synthetic `against` is a release");
+            verdicts::judge(&mut versions, fs, ledger.as_deref_mut(), Some(&releases), fuzz)
+                .expect("synthetic verdicts");
         }
-        let index = publish_source(self.out, &meta, &mut versions, tags, features.as_ref(), ledger.as_deref(), fuzz)?;
+        let index = publish_source(self.out, &meta, &mut versions, tags, features.as_ref(), ledger.as_deref())?;
         self.entries.push(manifest_entry(&meta, Ok(index)));
         Ok(versions)
     }

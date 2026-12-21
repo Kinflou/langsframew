@@ -2,7 +2,6 @@
 
 use super::config::Component;
 use super::git::Tag;
-use super::normalise::{add_verdicts, check_levels, roll_up};
 use super::{Key, UNRELEASED, Version, summary, warn};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -51,10 +50,9 @@ fn better(kind: &str, metric: &str, typ: &str) -> Option<&'static str> {
     }
 }
 
-/// Label `versions` (in order, `.cycle` set), write the source's files under
-/// `<out>/sources/<id>/`, return the index's relative path. `tags` maps a
-/// released cycle to its tag; `fuzz` is a conformance source's evidence
-/// source's versions, when it has one and it's published.
+/// Label `versions` (in order, `.cycle` set, a conformance source's judged),
+/// write the source's files under `<out>/sources/<id>/`, return the index's
+/// relative path. `tags` maps a released cycle to its tag.
 pub fn publish_source(
     out: &Path,
     src: &Meta,
@@ -62,16 +60,8 @@ pub fn publish_source(
     tags: &HashMap<String, Tag>,
     features: Option<&Map<String, Value>>,
     ledger: Option<&[Map<String, Value>]>,
-    fuzz: Option<&[Version]>,
 ) -> std::io::Result<String> {
     let base = format!("sources/{}", src.id);
-    if src.kind == "conformance" {
-        let empty = Map::new();
-        let features = features.unwrap_or(&empty);
-        check_levels(versions, features, fuzz);
-        add_verdicts(versions, features, ledger);
-        roll_up(versions, features, ledger);
-    }
     let mut count: HashMap<String, usize> = HashMap::new();
     for v in versions.iter_mut() {
         let n = count.entry(v.cycle.clone()).or_default();

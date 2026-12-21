@@ -9,6 +9,7 @@ pub(crate) mod locate;
 pub mod normalise;
 pub(crate) mod publish;
 pub(crate) mod summary;
+pub(crate) mod verdicts;
 
 use config::{Config, RepoCfg, Source, load_config, parse_config};
 use git::{Repo, Tag};
@@ -56,6 +57,10 @@ pub fn prefix(s: &str, n: usize) -> &str {
 
 /// `(key, metric)`.
 pub type Key = (String, String);
+
+pub(crate) fn key(a: impl Into<String>, b: impl Into<String>) -> Key {
+    (a.into(), b.into())
+}
 
 #[derive(Clone, Debug)]
 pub struct Row {
@@ -341,7 +346,7 @@ impl<'a> Collector<'a> {
         }
         versions.sort_by(|a, b| a.date.cmp(&b.date));
         let tags = tag_map(repo.tags()?);
-        Ok(publish_source(out, &self.meta(src), &mut versions, &tags, None, None, None)?)
+        Ok(publish_source(out, &self.meta(src), &mut versions, &tags, None, None)?)
     }
 
     /// Publish one source; returns the index path.
@@ -401,20 +406,16 @@ impl<'a> Collector<'a> {
         let mut ledger =
             if matches!(src.kind.as_str(), "bench" | "conformance") { self.ledger_for(src, &versions)? } else { None };
         if let Some(fs) = features.as_mut() {
-            normalise::rename(&mut versions, fs, ledger.as_deref_mut()).map_err(SourceError)?;
-            // Without a catalog no feature has a `since`, so every one applies.
-            if let Some(releases) = &releases {
-                normalise::applies(&mut versions, fs, releases).map_err(SourceError)?;
+            let checked = fs.values().any(|f| f["checks"].as_object().is_some_and(|c| !c.is_empty()));
+            if checked && src.evidence.fuzz.is_none() {
+                warn(&format!("{}: its catalog checks levels by fuzz, but it names no `evidence.fuzz`", src.id));
             }
+            let fuzz = src.evidence.fuzz.as_ref().and_then(|id| self.fuzz.get(id)).map(Vec::as_slice);
+            verdicts::judge(&mut versions, fs, ledger.as_deref_mut(), releases.as_deref(), fuzz)
+                .map_err(SourceError)?;
         }
-        let checked =
-            features.iter().flat_map(|f| f.values()).any(|f| f["checks"].as_object().is_some_and(|c| !c.is_empty()));
-        if checked && src.evidence.fuzz.is_none() {
-            warn(&format!("{}: its catalog checks levels by fuzz, but it names no `evidence.fuzz`", src.id));
-        }
-        let fuzz = src.evidence.fuzz.as_ref().and_then(|id| self.fuzz.get(id)).map(Vec::as_slice);
         let meta = self.meta(src);
-        let index = publish_source(out, &meta, &mut versions, &tags, features.as_ref(), ledger.as_deref(), fuzz)?;
+        let index = publish_source(out, &meta, &mut versions, &tags, features.as_ref(), ledger.as_deref())?;
         if src.kind == "fuzz" {
             self.fuzz.insert(src.id.clone(), versions);
         }
