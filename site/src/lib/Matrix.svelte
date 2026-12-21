@@ -3,11 +3,12 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { UrlState } from './url.svelte';
-	import { VERDICTS, featureHref, loadManifest, loadSource, mark, parseSubject, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value } from './data.svelte';
+	import { FLAGS, FLAG_NAMES, VERDICTS, featureHref, testMatches, loadManifest, loadSource, mark, parseSubject, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
 	import type { AckEntry, Claim, ConfShard, Feature, Location } from './data.svelte';
 	import VirtualTable from './VirtualTable.svelte';
 	import Code from './Code.svelte';
+	import Flags from './Flags.svelte';
 	import VerdictHistory, { VERDICT_FILL, provenOf } from './VerdictHistory.svelte';
 
 	interface Column {
@@ -93,7 +94,8 @@
 			listed: listed.has(id),
 			title: (f.title ?? id).replaceAll('`', ''),
 			description: [f.description, f.requires && `proven at "${f.requires}" or above (${f.levels!.join(' < ')})`].filter(Boolean).join('\n'),
-			requires: f.requires
+			requires: f.requires,
+			tests: f.tests
 		}));
 	});
 
@@ -164,6 +166,9 @@
 		void srcs[c.k].rev;
 		return srcs[c.k].columns[i][vi];
 	}
+
+	/** The flags a cell carries at version `vi`, from its flag rows. */
+	const flagsOf = (c: Column, feat: string, vi: number | null) => FLAG_NAMES.filter((fl) => stateOf(c, feat, vi, fl) === true);
 
 	// Rows grouped by the feature id's first segment (`closures/upvalue-capture` → `closures`),
 	// in catalog order; a catalog with one group is shown flat.
@@ -349,6 +354,7 @@
 <p class="legend muted">
 	{#each VERDICTS as st (st)}<span class="state"><span class="tile small s-{st}">{GLYPH[st]}</span>{st}</span>{/each}
 	<span class="state"><span class="tile small s-none"></span>not listed</span>
+	{#each FLAG_NAMES as fl (fl)}<span class="state" title={FLAGS[fl].text}><Flags flags={[fl]} />{fl}</span>{/each}
 </p>
 
 {#snippet rollup(t: Map<string, number>, n: number)}
@@ -442,10 +448,11 @@
 								{#each columns as c (c.k + c.subject)}
 									{@const st = stateOf(c, f.id, atVs[c.k])}
 									{@const lv = stateOf(c, f.id, atVs[c.k], 'level')}
-									{@const label = `${f.title}, ${c.title}: ${st ?? 'not listed'}${lv ? `, ${lv}` : ''}`}
+									{@const fls = flagsOf(c, f.id, atVs[c.k])}
+									{@const label = `${f.title}, ${c.title}: ${st ?? 'not listed'}${lv ? `, ${lv}` : ''}${fls.map((fl) => `, ${fl}`).join('')}`}
 									<td>
 										<button class="cellbtn" class:open={cell?.col === c && cell?.feat === f.id} onclick={() => openCell(c, f.id)} title={label} aria-label={label}>
-											<span class="tile s-{st ?? 'none'}">{GLYPH[String(st ?? 'none')] ?? ''}</span>
+											<span class="tile s-{st ?? 'none'}">{GLYPH[String(st ?? 'none')] ?? ''}<Flags flags={fls} /></span>
 										</button>
 									</td>
 								{/each}
@@ -476,9 +483,29 @@
 				<p class="muted">Not listed at this version.</p>
 			{:else}
 				{@const vd = stateOf(cell.col, cell.feat, vi, 'verdict')}
-				{@const req = features.find((f) => f.id === cell!.feat)?.requires}
+				{@const feat = features.find((f) => f.id === cell!.feat)}
+				{@const req = feat?.requires}
 				<dl>
 					<dt>verdict</dt><dd class="state"><span class="swatch s-{vd ?? 'none'}"></span>{vd ?? '–'}</dd>
+					{#each Object.entries(cellShard.flags ?? {}) as [fl, ids] (fl)}
+						<dt>{fl}</dt>
+						<dd>
+							<span class="state"><Flags flags={[fl]} />{FLAGS[fl as keyof typeof FLAGS]?.text ?? ''}</span>
+							{#if ids?.length}<div class="small">{#each ids as p, i (p)}{#if i}{', '}{/if}<Code text={p} loc={cellLocs[p]} />{/each}</div>{/if}
+						</dd>
+					{/each}
+					{#if feat?.tests}
+						{@const tests = feat.tests}
+						{@const failing = (cellShard.failing ?? []).filter((t) => tests.some((p) => testMatches(p, t)))}
+						{@const passed = (cellShard.proven_by ?? []).filter((t) => !failing.includes(t) && tests.some((p) => testMatches(p, t)))}
+						{@const absent = cellShard.absent ?? []}
+						<dt>tests</dt>
+						<dd>
+							{passed.length + failing.length + absent.length} required: {passed.length} passed, {failing.length} failing, {absent.length} absent
+							<div class="muted small">the catalog's: {#each tests as p, i (p)}{#if i}{', '}{/if}<code>{p}</code>{/each}</div>
+						</dd>
+						{#if absent.length}<dt>absent</dt><dd>{#each absent as p, i (p)}{#if i}{', '}{/if}<Code text={p} loc={cellLocs[p]} />{/each}</dd>{/if}
+					{/if}
 					<dt>state</dt><dd>{cellShard.state ?? '–'}</dd>
 					<dt>level</dt>
 					<dd>
@@ -715,6 +742,18 @@
 		font-weight: 700;
 		line-height: 1;
 		color: var(--surface-1);
+	}
+	.tile {
+		position: relative;
+	}
+	.tile :global(.flag) {
+		position: absolute;
+		top: -5px;
+		right: -5px;
+		box-shadow: 0 0 0 1px var(--surface-1);
+	}
+	.tile :global(.flag + .flag) {
+		right: 8px;
 	}
 	.tile.small {
 		width: 16px;
