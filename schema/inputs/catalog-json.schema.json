@@ -21,9 +21,27 @@
                 "ladder": {
                     "type": "string"
                 },
+                "replaces": {
+                    "type": "array",
+                    "description": "The ids it had before, none of them still in the catalog: one for a\nrename, the same one on each part of a split.",
+                    "items": {
+                        "$ref": "#/$defs/Text"
+                    },
+                    "prefixItems": [
+                        {
+                            "$ref": "#/$defs/Text"
+                        }
+                    ],
+                    "minItems": 1,
+                    "uniqueItems": true
+                },
                 "requires": {
                     "type": "string",
                     "description": "A level of its ladder."
+                },
+                "since": {
+                    "description": "The release of the project that added it, or `unreleased`.",
+                    "$ref": "#/$defs/Text"
                 },
                 "tests": {
                     "type": "array",

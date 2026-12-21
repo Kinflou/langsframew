@@ -1,4 +1,4 @@
-// Reads the dataset described in DATA.md (format 4) and nothing else.
+// Reads the dataset described in DATA.md (format 5) and nothing else.
 // Every file is fetched at most once and kept in memory.
 import { resolve } from '$app/paths';
 
@@ -136,6 +136,10 @@ export interface Feature {
 	checks: Record<string, { by: string; within: number | null }> | null;
 	/** The tests that prove it, ids or globs as the catalog wrote them (DATA.md "Catalogs"). */
 	tests: string[] | null;
+	/** The project's release that added it, or `unreleased` (DATA.md "Catalogs"). */
+	since: string | null;
+	/** The ids it had before. */
+	replaces: string[] | null;
 }
 /** Why a claim's level is below the one it reported (DATA.md "Evidence"). */
 export interface Lowered {
@@ -240,7 +244,7 @@ interface Chunk {
 	spread?: ((number | null)[] | null)[];
 }
 
-export const FORMAT = 4;
+export const FORMAT = 5;
 
 const files = new Map<string, Promise<unknown>>();
 

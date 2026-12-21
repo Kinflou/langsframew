@@ -30,9 +30,9 @@ _catalog: {
 	suite?: #Text
 }
 
-// What JSON Schema can't say: distinct ids, and each feature's ladder and
-// `requires` naming a declared ladder and one of its levels (`true` when
-// they do).
+// What JSON Schema can't say: distinct ids, each feature's ladder and
+// `requires` naming a declared ladder and one of its levels, and its
+// `replaces` naming no id in the catalog (`true` when they do).
 #check: {
 	ladders: [...]
 	features: [...]
@@ -46,6 +46,11 @@ _catalog: {
 			}
 			if f.requires != _|_ && _levels[f.ladder] != _|_ {
 				requires: true & list.Contains(_levels[f.ladder], f.requires)
+			}
+			if f.replaces != _|_ {
+				for r in f.replaces {
+					"replaces \(r)": false & list.Contains(_ids, r)
+				}
 			}
 		}
 	}
@@ -78,4 +83,10 @@ _catalog: {
 
 	// The tests that prove it: ids, and globs over the suite.
 	tests?: [#Text, ...#Text]
+
+	// The release of the project that added it, or `unreleased`.
+	since?: #Text
+	// The ids it had before, none of them still in the catalog: one for a
+	// rename, the same one on each part of a split.
+	replaces?: [#Text, ...#Text] & list.UniqueItems()
 }
