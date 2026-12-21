@@ -1,13 +1,13 @@
 //! The collector: reads report histories from git and writes the dataset
 //! described in DATA.md.
 
-pub mod catalog;
+pub(crate) mod catalog;
 pub mod config;
-pub mod git;
+pub(crate) mod git;
 pub(crate) mod locate;
 pub mod normalise;
-pub mod publish;
-pub mod summary;
+pub(crate) mod publish;
+pub(crate) mod summary;
 
 use config::{Config, RepoCfg, Source, load_config, parse_config};
 use git::{Repo, Tag};
@@ -104,7 +104,7 @@ static GITHUB_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"github\.com[/:]([^/]+/[^/]+?)(?:\.git)?/?$").unwrap());
 
 /// An HTTP GET: the response's status and body, or why there was none.
-pub type Get = dyn Fn(&str, Option<&str>) -> Result<(u16, String), String>;
+pub(crate) type Get = dyn Fn(&str, Option<&str>) -> Result<(u16, String), String>;
 
 fn http_get(url: &str, token: Option<&str>) -> Result<(u16, String), String> {
     let agent = ureq::Agent::config_builder()
@@ -126,7 +126,7 @@ fn http_get(url: &str, token: Option<&str>) -> Result<(u16, String), String> {
 
 /// The newest completed runs on `branch` for CI_EVENTS, at most CI_LIMIT, as
 /// the API's objects.
-pub fn fetch_runs(get: &Get, slug: &str, branch: &str, token: Option<&str>) -> Result<Vec<Value>, SourceError> {
+pub(crate) fn fetch_runs(get: &Get, slug: &str, branch: &str, token: Option<&str>) -> Result<Vec<Value>, SourceError> {
     let unreachable = |e: String| SourceError(format!("GitHub API unreachable for {slug}: {e}"));
     let mut runs: HashMap<i64, Value> = HashMap::new();
     for event in CI_EVENTS {
@@ -158,7 +158,7 @@ pub fn fetch_runs(get: &Get, slug: &str, branch: &str, token: Option<&str>) -> R
 /// The runs a `ci` source reads, from its repository's URL and branch.
 pub type Runs = dyn Fn(&str, &str, Option<&str>) -> Result<Vec<Value>, SourceError>;
 
-pub struct Collector<'a> {
+pub(crate) struct Collector<'a> {
     cfgs: &'a IndexMap<String, RepoCfg>,
     cache: PathBuf,
     locals: HashMap<String, PathBuf>,
@@ -170,7 +170,7 @@ pub struct Collector<'a> {
 }
 
 impl<'a> Collector<'a> {
-    pub fn new(
+    pub(crate) fn new(
         cfgs: &'a IndexMap<String, RepoCfg>,
         cache: PathBuf,
         locals: HashMap<String, PathBuf>,
