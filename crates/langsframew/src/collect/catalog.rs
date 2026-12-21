@@ -3,6 +3,7 @@
 use super::config::tables;
 use super::{GLOB, UNRELEASED};
 use crate::Result;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -10,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 pub type Features = BTreeMap<String, Feature>;
 
 /// A catalog's feature (DATA.md "Catalogs"); a retired one is a claimed id
-/// no longer in it.
-#[derive(Clone, Debug, Default)]
+/// no longer in it. It serializes as the index has it.
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct Feature {
     pub title: Value,
     pub description: Value,
@@ -22,7 +23,9 @@ pub struct Feature {
     pub checks: Option<BTreeMap<String, Check>>,
     /// Ids and globs, as written.
     pub tests: Option<Vec<String>>,
-    /// `tests` expanded against the suite (see `expand_tests`).
+    /// `tests` expanded against the suite (see `expand_tests`); left out of
+    /// the index, since it can be a suite's size.
+    #[serde(skip)]
     pub required: Option<Vec<String>>,
     pub since: Option<String>,
     pub replaces: Option<Vec<String>>,
@@ -32,22 +35,10 @@ pub struct Feature {
 }
 
 /// A level checked by fuzz, no older than `within` days when given (DATA.md "Evidence").
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "by", rename = "fuzz")]
 pub struct Check {
     pub within: Option<u64>,
-}
-
-impl Feature {
-    /// As the index has it: `tests` as written, without `required`, which
-    /// can be a suite's size.
-    pub fn to_json(&self) -> Value {
-        let checks = self.checks.as_ref().map(|cs| {
-            cs.iter().map(|(l, c)| (l.clone(), json!({"by": "fuzz", "within": c.within}))).collect::<Map<_, _>>()
-        });
-        json!({"title": self.title, "description": self.description, "requires": self.requires,
-               "levels": self.levels, "checks": checks, "tests": self.tests, "since": self.since,
-               "replaces": self.replaces, "parent": self.parent, "optional": self.optional, "retired": self.retired})
-    }
 }
 
 /// A non-empty string field, or None.
@@ -347,7 +338,7 @@ mod tests {
                          "features": [{"id": "f", "title": "F", "ladder": "l", "requires": "b"}, {"id": "g"}]});
         let m = feature_map(&doc).unwrap();
         assert_eq!(
-            m["f"].to_json(),
+            json!(m["f"]),
             json!({"title": "F", "description": null, "requires": "b", "levels": ["a", "b", "c"],
                    "checks": {"b": {"by": "fuzz", "within": 7}}, "tests": null, "since": null, "replaces": null,
                    "parent": null, "optional": false, "retired": false})
@@ -361,7 +352,7 @@ mod tests {
         let doc = json!({"feature": [{"id": "f", "since": "1.0", "replaces": ["e", "d"]}, {"id": "g", "since": "unreleased"},
                                      {"id": "h", "replaces": ["d"]}]});
         let m = catalog_map(&doc).unwrap();
-        let j = |id: &str| m[id].to_json();
+        let j = |id: &str| json!(m[id]);
         assert_eq!((&j("f")["since"], &j("f")["replaces"]), (&json!("1.0"), &json!(["e", "d"])));
         assert_eq!((&j("h")["since"], &j("g")["replaces"]), (&Value::Null, &Value::Null));
         let releases = ["0.9".to_string(), "1.0".to_string()];
@@ -374,7 +365,7 @@ mod tests {
         let doc = json!({"feature": [{"id": "c", "since": "1.0"}, {"id": "c/a", "parent": "c"},
                                      {"id": "c/a/x", "parent": "c/a", "optional": true}, {"id": "c/b", "parent": "c", "optional": false}]});
         let m = catalog_map(&doc).unwrap();
-        let of = |id: &str| (m[id].to_json()["parent"].clone(), json!(m[id].optional));
+        let of = |id: &str| (json!(m[id].parent), json!(m[id].optional));
         assert_eq!(
             [of("c"), of("c/a"), of("c/a/x"), of("c/b")],
             [

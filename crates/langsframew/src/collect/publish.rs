@@ -143,8 +143,7 @@ pub fn publish_source(
         "id": src.id, "kind": src.kind, "title": src.title, "repo": src.repo, "repo_url": src.repo_url,
         "branch": src.branch, "path": src.path, "matrix": src.matrix,
         "versions": index_versions, "cycles": cycles, "releases": chunk("releases", &rel)?, "metrics": metrics,
-        "features": features.filter(|_| src.kind == "conformance")
-            .map(|fs| fs.iter().map(|(id, f)| (id.clone(), f.to_json())).collect::<Map<_, _>>()),
+        "features": features.filter(|_| src.kind == "conformance"),
         "ledger": ledger, "evidence": src.evidence,
     });
     put(out, &base, "index", &index)
