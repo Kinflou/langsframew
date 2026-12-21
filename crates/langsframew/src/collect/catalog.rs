@@ -1,11 +1,16 @@
 //! Catalogs (DATA.md "Catalogs") and ledgers (DATA.md "Ledgers").
 
+//
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+//
 use super::config::tables;
 use super::{GLOB, UNRELEASED};
 use crate::Result;
+
+//
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// A catalog's features by id, in id order.
 pub type Features = BTreeMap<String, Feature>;
@@ -15,22 +20,33 @@ pub type Features = BTreeMap<String, Feature>;
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Feature {
     pub title: Value,
+
     pub description: Value,
+
     /// A level of `levels`.
     pub requires: Option<String>,
+
     /// Its ladder's levels, and the ones checked by fuzz: none without a ladder.
     pub levels: Option<Vec<String>>,
+
     pub checks: Option<BTreeMap<String, Check>>,
+
     /// Ids and globs, as written.
     pub tests: Option<Vec<String>>,
+
     /// `tests` expanded against the suite (see `expand_tests`); left out of
     /// the index, since it can be a suite's size.
     #[serde(skip)]
     pub required: Option<Vec<String>>,
+
     pub since: Option<String>,
+
     pub replaces: Option<Vec<String>>,
+
     pub parent: Option<String>,
+
     pub optional: bool,
+
     pub retired: bool,
 }
 

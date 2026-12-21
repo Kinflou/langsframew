@@ -1,11 +1,15 @@
 //! `sources.yaml` (DATA.md "Inputs").
+//
+use std::path::Path;
+use std::sync::LazyLock;
 
+//
 use super::{ConfigError, KINDS};
+
+//
 use indexmap::IndexMap;
 use regex::Regex;
 use serde_json::{Map, Value, json};
-use std::path::Path;
-use std::sync::LazyLock;
 
 static ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9-]+$").unwrap());
 
@@ -28,17 +32,22 @@ pub struct Source {
     pub kind: String,
     pub title: Value,
     pub repo: String,
+
     /// The repository's default branch for a `ci` source.
     pub branch: String,
+
     /// None for a `ci` source.
     pub path: Option<String>,
     pub matrix: Value,
+
     /// Conformance: its matrix's project, which its catalog must name.
     pub project: Option<String>,
     pub ledger: Option<String>,
     pub features: Option<FileRef>,
+
     /// Conformance: the sources its claims' `fuzzed_by` and `benched_by` keys are in.
     pub evidence: Evidence,
+
     /// Where a key's file is, when the report doesn't say (DATA.md "Locations").
     pub locate: Option<Locate>,
 }
@@ -81,6 +90,7 @@ pub struct Config {
 /// A YAML value as JSON: string keys, no tags, finite numbers.
 fn yaml_to_json(v: &serde_norway::Value) -> Result<Value, String> {
     use serde_norway::Value as Y;
+
     Ok(match v {
         Y::Null => Value::Null,
         Y::Bool(b) => Value::Bool(*b),
@@ -206,9 +216,12 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
             "`project` is a list of projects; the site's title and baseline are under `site`".into(),
         ));
     }
+
     let mut projects: Vec<Value> = Vec::new();
+
     // Project id → its repo and catalog.
     let mut declared: IndexMap<String, (String, Option<FileRef>)> = IndexMap::new();
+
     for p in tables(&doc, "project")? {
         let id = id(p, "project", |id| declared.contains_key(id))?;
         let bad = |what: &str| ConfigError(format!("project {id}: {what}"));
@@ -228,8 +241,10 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
     }
 
     let mut matrices: Vec<Value> = Vec::new();
+
     // Matrix id → its project.
     let mut matrix_projects: IndexMap<String, String> = IndexMap::new();
+
     for m in tables(&doc, "matrix")? {
         let id = id(m, "matrix", |id| matrix_projects.contains_key(id))?;
         let description = description(m).map_err(|e| ConfigError(format!("matrix {id}: {e}")))?;
@@ -237,30 +252,36 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
             Some(p) if declared.contains_key(p) => p.to_string(),
             _ => return Err(ConfigError(format!("matrix {id}: `project` must name a declared project"))),
         };
+
         matrices.push(json!({"id": id, "description": description, "project": project}));
         matrix_projects.insert(id, project);
     }
 
     let mut sources: Vec<Source> = Vec::new();
+
     for s in tables(&doc, "source")? {
         let ci = s.get("kind").and_then(Value::as_str) == Some("ci");
         let need: &[&str] =
             if ci { &["id", "kind", "title", "repo"] } else { &["id", "kind", "title", "repo", "branch", "path"] };
+
         let id_of = || s.get("id").map_or("?".to_string(), Value::to_string);
         for k in need {
             if !s.contains_key(*k) {
                 return Err(ConfigError(format!("source {}: missing `{k}`", id_of())));
             }
         }
+
         let id = id(s, "source", |id| sources.iter().any(|x| x.id == id))?;
         let kind = match s["kind"].as_str() {
             Some(k) if KINDS.contains(&k) => k.to_string(),
             _ => return Err(ConfigError(format!("source {id}: unknown kind {}", s["kind"]))),
         };
+
         let repo = match s["repo"].as_str() {
             Some(r) if repos.contains_key(r) => r.to_string(),
             _ => return Err(ConfigError(format!("source {id}: unknown repo {}", s["repo"]))),
         };
+
         let matrix = s.get("matrix").cloned().unwrap_or(Value::Null);
         let project = match (kind.as_str(), matrix.as_str().and_then(|m| matrix_projects.get(m))) {
             ("conformance", None) => {
@@ -268,6 +289,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
             }
             (_, project) => project.cloned(),
         };
+
         let ledger = match s.get("ledger") {
             None => None,
             Some(Value::String(l)) if kind == "bench" || kind == "conformance" => Some(l.clone()),
@@ -277,6 +299,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
                 )));
             }
         };
+
         // Its own catalog, in its project's repo, or else the project's.
         let features = match (s.get("features"), &project) {
             (None, Some(p)) if kind == "conformance" => declared[p].1.clone(),
@@ -290,12 +313,14 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
                 )));
             }
         };
+
         let what = || format!("source {id}");
         let (branch, path) = if ci {
             (repos[&repo].default_branch.clone(), None)
         } else {
             (string(s, "branch", what)?, Some(string(s, "path", what)?))
         };
+
         let evidence = match s.get("evidence") {
             None => Evidence::default(),
             Some(Value::Object(e)) if kind == "conformance" && e.keys().all(|k| k == "fuzz" || k == "bench") => {
@@ -311,6 +336,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
                 )));
             }
         };
+
         let locate = match s.get("locate") {
             None => None,
             Some(Value::Object(l)) if !ci && l.keys().all(|k| k == "path" || k == "repo") => {
@@ -328,6 +354,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
                 return Err(ConfigError(format!("source {id}: `locate` is a table of `path` and `repo`, not on ci")));
             }
         };
+
         let title = s["title"].clone();
         sources.push(Source {
             id,
@@ -344,6 +371,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
             locate,
         });
     }
+
     // Evidence names sources of its kind, declared anywhere in the file.
     for s in &sources {
         for (kind, sid) in [("fuzz", &s.evidence.fuzz), ("bench", &s.evidence.bench)] {
@@ -352,11 +380,14 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
             }
         }
     }
+
     let site = site_config(doc.get("site"), &sources)?;
     let mut components: Vec<Component> = Vec::new();
+
     for c in tables(&doc, "component")? {
         components.push(component_config(c, &sources, &declared, &components)?);
     }
+
     Ok(Config { site, projects: projects.into(), matrices: matrices.into(), repos, sources, components })
 }
 
@@ -383,7 +414,9 @@ fn component_config<T>(
     let Some(Value::Object(m)) = c.get("match") else {
         return Err(bad("`match` is a table of source ids to lists of patterns"));
     };
+
     let mut patterns = IndexMap::new();
+
     for (sid, pats) in m {
         if !sources.iter().any(|s| s.id == *sid) {
             return Err(bad(&format!("`match` names no source {sid}")));
@@ -400,6 +433,7 @@ fn component_config<T>(
             .collect::<Result<_, _>>()?;
         patterns.insert(sid.clone(), pats);
     }
+
     Ok(Component { id, title, typ, description, project, patterns })
 }
 
@@ -412,6 +446,7 @@ fn site_config(p: Option<&Value>, sources: &[Source]) -> Result<Value, ConfigErr
         Some(_) => return Err(ConfigError("site: `site` is a table".into())),
     };
     let title = title(p, "Observatory").map_err(|e| ConfigError(format!("site: {e}")))?;
+
     let baseline = match p.get("baseline") {
         None => Value::Null,
         Some(b) => {
@@ -419,9 +454,12 @@ fn site_config(p: Option<&Value>, sources: &[Source]) -> Result<Value, ConfigErr
             let Some(src) = src.filter(|s| s.kind == "bench") else {
                 return Err(ConfigError("site: `baseline.source` must name a bench source".into()));
             };
+
             let name = b.get("name").cloned().unwrap_or_else(|| src.title.clone());
+
             json!({"source": src.id, "name": name})
         }
     };
+
     Ok(json!({"title": title, "baseline": baseline}))
 }

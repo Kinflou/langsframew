@@ -1,10 +1,15 @@
 //! Where a key's file is (DATA.md "Locations"): a report's `sources` and a
 //! source's `locate`, resolved to files at a commit.
 
+//
+use std::collections::{BTreeSet, HashMap};
+
+//
 use super::config::Source;
 use super::{Collector, Norm, SourceError, Version, warn};
+
+//
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
 
 /// One key's file, before it's resolved: from the report (`named`) or a template.
 struct Ask {
@@ -22,6 +27,7 @@ pub(crate) fn keys(kind: &str, norm: &Norm) -> BTreeSet<String> {
     if kind != "conformance" {
         return norm.rows.keys().map(|(k, _)| k.clone()).collect();
     }
+
     let claims = norm.shard["subjects"].as_object().into_iter().flat_map(|s| s.values()).filter_map(Value::as_object);
     claims
         .flat_map(|c| c.values())
@@ -38,6 +44,7 @@ fn parse(key: &str, s: &Value, repo: &str) -> Result<Ask, String> {
     if let Some(k) = s.keys().find(|k| !["path", "span", "repo", "commit"].contains(&k.as_str())) {
         return Err(format!("unknown field `{k}`"));
     }
+
     let text = |k: &str| match s.get(k) {
         None => Ok(None),
         Some(Value::String(v)) if !v.is_empty() => Ok(Some(v.clone())),
@@ -50,6 +57,7 @@ fn parse(key: &str, s: &Value, repo: &str) -> Result<Ask, String> {
             _ => return Err("`span` is two line numbers".into()),
         },
     };
+
     Ok(Ask {
         key: key.to_string(),
         repo: text("repo")?.unwrap_or_else(|| repo.to_string()),
@@ -63,6 +71,7 @@ fn parse(key: &str, s: &Value, repo: &str) -> Result<Ask, String> {
 /// A file's number of lines.
 fn lines(b: &[u8]) -> u64 {
     let n = b.iter().filter(|c| **c == b'\n').count() as u64;
+
     if b.last().is_some_and(|c| *c != b'\n') { n + 1 } else { n }
 }
 
@@ -73,6 +82,7 @@ impl Collector<'_> {
     pub(super) fn locate(&mut self, src: &Source, versions: &mut [Version]) -> Result<(), SourceError> {
         let mut warnings = BTreeSet::new();
         let mut asks: Vec<Vec<Ask>> = Vec::new();
+
         for v in versions.iter() {
             let mut a = Vec::new();
             for (key, s) in &v.norm.sources {
@@ -101,9 +111,11 @@ impl Collector<'_> {
                 None => {}
             }
         }
+
         let mut repos: Vec<String> = given.keys().map(|(r, _)| r.clone()).chain(tips.keys().cloned()).collect();
         repos.sort();
         repos.dedup();
+
         for name in repos {
             let branch = self.cfgs[&name].default_branch.clone();
             let repo = match self.repo(&name) {
@@ -122,6 +134,7 @@ impl Collector<'_> {
                 tips.insert(name.clone(), repo.tip(&branch).ok());
             }
         }
+
         // (ask's version, ask, its commit, pinned)
         let mut resolved: Vec<(usize, Ask, String, bool)> = Vec::new();
         for (vi, a) in asks.into_iter().enumerate().flat_map(|(vi, a)| a.into_iter().map(move |x| (vi, x))) {
@@ -130,6 +143,7 @@ impl Collector<'_> {
                 None if a.repo == src.repo => Some((versions[vi].commit.clone(), true)),
                 None => tips.get(&a.repo).cloned().flatten().map(|t| (t, false)),
             };
+
             match commit {
                 Some((c, pinned)) => resolved.push((vi, a, c, pinned)),
                 None if a.named => {
@@ -142,19 +156,23 @@ impl Collector<'_> {
         // Each file there is at its commit, with its length where a span needs it.
         let mut found: HashMap<(String, String, String), Option<u64>> = HashMap::new();
         let names: BTreeSet<String> = resolved.iter().map(|(_, a, ..)| a.repo.clone()).collect();
+
         for name in names {
             let Ok(repo) = self.repo(&name) else { continue };
+
             // (commit, path) → whether a span needs its length
             let mut files: HashMap<(String, String), bool> = HashMap::new();
             for (_, a, c, _) in resolved.iter().filter(|(_, a, ..)| a.repo == name) {
                 *files.entry((c.clone(), a.path.clone())).or_default() |= a.span.is_some();
             }
+
             let files: Vec<((String, String), bool)> = files.into_iter().collect();
             let oids = repo.objects(&files.iter().map(|((c, p), _)| format!("{c}:{p}")).collect::<Vec<_>>())?;
             let measure: Vec<String> =
                 files.iter().zip(&oids).filter_map(|((_, span), o)| o.clone().filter(|_| *span)).collect();
             let sizes: HashMap<String, u64> =
                 measure.iter().cloned().zip(repo.blobs(&measure)?).filter_map(|(o, b)| Some((o, lines(&b?)))).collect();
+
             for (((c, p), _), o) in files.into_iter().zip(oids) {
                 if let Some(o) = o {
                     found.insert((name.clone(), c, p), sizes.get(&o).copied());
@@ -170,25 +188,31 @@ impl Collector<'_> {
                         src.id, a.key, a.path, a.repo
                     ));
                 }
+
                 continue;
             };
+
             let span = a.span.filter(|&(x, y)| 1 <= x && x <= y && n.is_some_and(|n| y <= n));
             if let (Some(asked), None) = (a.span, span) {
                 warnings.insert(format!("{}: sources.{}: span {asked:?} isn't within {}", src.id, a.key, a.path));
             }
+
             let base = self.cfgs[&a.repo].url.trim_end_matches('/').trim_end_matches(".git").to_string();
             let anchor = match span {
                 None => String::new(),
                 Some((x, y)) if x == y => format!("#L{x}"),
                 Some((x, y)) => format!("#L{x}-L{y}"),
             };
+
             let url = format!("{base}/blob/{commit}/{}{anchor}", a.path);
             let loc = json!({"path": a.path, "span": span.map(|(x, y)| [x, y]), "commit": commit, "pinned": pinned, "url": url});
             versions[vi].norm.locations.insert(a.key, loc);
         }
+
         for w in warnings {
             warn(&w);
         }
+
         Ok(())
     }
 }
