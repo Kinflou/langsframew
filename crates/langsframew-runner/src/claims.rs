@@ -1,6 +1,7 @@
 //! The claims report (DATA.md "conformance"): for each subject (a column of
 //! the matrix) and feature, what the implementation says (`state`) and how
-//! far its evidence got on the feature's ladder (`level`).
+//! far its evidence got on the feature's ladder (`level`); and where each
+//! case's file is (DATA.md "Locations").
 
 use crate::Outcome;
 use serde_json::{Map, Value as Json, json};
@@ -37,6 +38,10 @@ pub struct Claim {
     pub level: Option<String>,
     pub proven_by: Vec<String>,
     pub failing: Vec<String>,
+    /// Keys of the fuzz source that exercise the feature (DATA.md "Evidence").
+    pub fuzzed_by: Vec<String>,
+    /// Keys of the bench source that measure it.
+    pub benched_by: Vec<String>,
     pub note: Option<String>,
     /// An issue or pull request.
     pub tracking: Option<String>,
@@ -44,7 +49,16 @@ pub struct Claim {
 
 impl Claim {
     pub fn new(state: State) -> Self {
-        Claim { state, level: None, proven_by: Vec::new(), failing: Vec::new(), note: None, tracking: None }
+        Claim {
+            state,
+            level: None,
+            proven_by: Vec::new(),
+            failing: Vec::new(),
+            fuzzed_by: Vec::new(),
+            benched_by: Vec::new(),
+            note: None,
+            tracking: None,
+        }
     }
 
     /// A claim from the outcomes of the cases a feature names: `unsupported`
@@ -83,7 +97,42 @@ impl Claim {
         }
         c.insert("proven_by".into(), json!(self.proven_by));
         c.insert("failing".into(), json!(self.failing));
+        for (k, v) in [("fuzzed_by", &self.fuzzed_by), ("benched_by", &self.benched_by)] {
+            if !v.is_empty() {
+                c.insert(k.into(), json!(v));
+            }
+        }
         Json::Object(c)
+    }
+}
+
+/// Where a case's file is: `path` from its repository's root, and `span`, the
+/// case's `[first, last]` lines (1-based). `repo` names another declared repo
+/// than the report's (a language's shared suite), and `commit` the one that ran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+    pub path: String,
+    pub span: Option<(u64, u64)>,
+    pub repo: Option<String>,
+    pub commit: Option<String>,
+}
+
+impl Location {
+    pub fn new(path: impl Into<String>) -> Self {
+        Location { path: path.into(), span: None, repo: None, commit: None }
+    }
+
+    fn to_json(&self) -> Json {
+        let mut l = json!({ "path": self.path });
+        if let Some((a, b)) = self.span {
+            l["span"] = json!([a, b]);
+        }
+        for (k, v) in [("repo", &self.repo), ("commit", &self.commit)] {
+            if let Some(v) = v {
+                l[k] = json!(v);
+            }
+        }
+        l
     }
 }
 
@@ -100,8 +149,15 @@ pub struct Subject {
 /// The claims report for `subjects`. `commit` is the commit measured, which
 /// `publish` requires; a report committed to the repository it measures has
 /// none, and is read as measuring the commit that changed it. `run` is the CI
-/// run's URL.
-pub fn report(commit: Option<&str>, run: Option<&str>, toolchain: Option<&str>, subjects: &[Subject]) -> Json {
+/// run's URL. `sources` says where each case is, by case id
+/// ([`crate::locations`]); none writes no `sources`.
+pub fn report(
+    commit: Option<&str>,
+    run: Option<&str>,
+    toolchain: Option<&str>,
+    subjects: &[Subject],
+    sources: &BTreeMap<String, Location>,
+) -> Json {
     let subjects: Vec<Json> = subjects
         .iter()
         .map(|s| {
@@ -114,6 +170,9 @@ pub fn report(commit: Option<&str>, run: Option<&str>, toolchain: Option<&str>, 
         })
         .collect();
     let mut report = json!({ "format": 1, "subjects": subjects });
+    if !sources.is_empty() {
+        report["sources"] = sources.iter().map(|(id, l)| (id.clone(), l.to_json())).collect::<Map<_, _>>().into();
+    }
     for (k, v) in [("commit", commit), ("run", run), ("toolchain", toolchain)] {
         if let Some(v) = v {
             report[k] = json!(v);
@@ -125,8 +184,8 @@ pub fn report(commit: Option<&str>, run: Option<&str>, toolchain: Option<&str>, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::run_all;
     use crate::tests::{Counter, Len};
+    use crate::{locations, run_all};
     use langsframew::collect::normalise::conformance;
 
     fn ids(ids: &[&str]) -> Vec<String> {
@@ -163,8 +222,19 @@ mod tests {
         subject.claims.insert("len/short".into(), claim(&["len/abc"]));
         subject.claims.insert("len/all".into(), claim(&["len/abc", "len/ab"]));
         subject.claims.insert("len/unicode".into(), Claim::new(State::Ignored));
+        let mut fuzzed = claim(&["len/abc"]);
+        (fuzzed.fuzzed_by, fuzzed.benched_by) = (ids(&["len_target"]), ids(&["len/1024"]));
+        subject.claims.insert("len/fuzzed".into(), fuzzed);
 
-        let n = conformance(&report(Some("4be1"), Some("https://ci/1"), None, &[subject.clone()])).unwrap();
+        let none = BTreeMap::new();
+        let sources = locations(&cases.iter().collect::<Vec<_>>());
+        let rep = report(Some("4be1"), Some("https://ci/1"), None, &[subject.clone()], &sources);
+        assert_eq!(
+            rep["sources"],
+            json!({"len/abc": {"path": "cases/len.txt", "span": [3, 3]},
+                                          "len/ab": {"path": "cases/len.txt", "span": [2, 2]}})
+        );
+        let n = conformance(&rep).unwrap();
         assert_eq!((n.commit.as_deref(), n.run.as_deref(), n.toolchain), (Some("4be1"), Some("https://ci/1"), None));
         let row = |k: &str, m: &str| n.rows.get(&(k.to_string(), m.to_string())).map(|r| r.value.clone());
         let col = "counter[target=wasm32]";
@@ -173,7 +243,11 @@ mod tests {
         assert_eq!(row(&format!("{col}/len/unicode"), "state"), Some(json!("ignored")));
         assert_eq!(row(&format!("{col}/len/unicode"), "level"), None);
         assert_eq!(n.shard["subjects"][col]["len/all"]["failing"], json!(["len/ab"]));
-        let committed = report(None, None, None, &[subject]);
+        let fz = &n.shard["subjects"][col]["len/fuzzed"];
+        assert_eq!((&fz["fuzzed_by"], &fz["benched_by"]), (&json!(["len_target"]), &json!(["len/1024"])));
+        assert_eq!(n.shard["subjects"][col]["len/all"]["fuzzed_by"], Json::Null);
+        let committed = report(None, None, None, &[subject], &none);
+        assert!(committed.get("sources").is_none());
         assert!(committed.get("commit").is_none());
         assert_eq!(conformance(&committed).unwrap().commit, None);
     }

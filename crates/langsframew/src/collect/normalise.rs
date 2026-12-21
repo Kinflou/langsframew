@@ -207,13 +207,23 @@ pub fn conformance(rep: &Value) -> Result<Norm> {
     Ok(norm)
 }
 
+/// Seconds from `a` to `b` (ISO 8601 dates), or None when one doesn't parse.
+fn seconds(a: &str, b: &str) -> Option<i64> {
+    let at = |d: &str| DateTime::parse_from_rfc3339(d).ok();
+    Some((at(b)? - at(a)?).num_seconds())
+}
+
 /// Why a `by: fuzz` level's check fails (DATA.md "Evidence"); empty when it
 /// passes. `fuzz` is the evidence source's version the check reads: `None`
-/// without a source, `Some(None)` when it has no version yet.
-fn fuzz_check(fuzz: Option<Option<&Version>>, named: &Value) -> Vec<Value> {
+/// without a source, `Some(None)` when it has no version yet; `within` the
+/// level's greatest age, in days before `date`, the claim's version's.
+fn fuzz_check(fuzz: Option<Option<&Version>>, within: Option<u64>, date: &str, named: &Value) -> Vec<Value> {
     let why = |key: Option<&str>, reason: &str| json!({"key": key, "reason": reason});
     let Some(fuzz) = fuzz else { return vec![why(None, "no source")] };
     let Some(fv) = fuzz else { return vec![why(None, "no version")] };
+    if within.is_some_and(|w| seconds(&fv.date, date).is_none_or(|s| s > w as i64 * 86_400)) {
+        return vec![why(None, "stale")];
+    }
     let named: Vec<&str> = named.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     if named.is_empty() {
         return vec![why(None, "none named")];
@@ -256,8 +266,9 @@ pub fn check_levels(versions: &mut [Version], features: &Map<String, Value>, fuz
                     None => (Value::Null, Value::Null), // a level off the feature's ladder counts as none
                     Some(at) => {
                         let failed = levels[..=at].iter().enumerate().find_map(|(i, lv)| {
-                            let why = match f["checks"][lv].as_str() {
-                                Some("fuzz") => fuzz_check(fv, &claim["fuzzed_by"]),
+                            let check = &f["checks"][lv];
+                            let why = match check["by"].as_str() {
+                                Some("fuzz") => fuzz_check(fv, check["within"].as_u64(), &v.date, &claim["fuzzed_by"]),
                                 _ => Vec::new(),
                             };
                             (!why.is_empty()).then_some((i, why))
@@ -472,22 +483,31 @@ mod tests {
         let fuzz_rep = json!({"targets": {"ok": {"executions": 9, "findings": 0}, "idle": {"executions": 0, "findings": 0},
                                           "crash": {"executions": 9, "findings": 2}, "broken": {"error": "x"}},
                               "proptest": {"cases": 1, "properties": {"p": "pass", "q": "fail"}}});
-        let fv =
-            Version::new("f1".into(), "c".into(), "2026-01-02".into(), "unreleased".into(), fuzz(&fuzz_rep).unwrap());
-        let features: Map<String, Value> = ["f", "g"]
-            .map(|f| (f.to_string(), json!({"levels": ["builds", "fuzzed", "beyond"], "checks": {"fuzzed": "fuzz"}})))
+        let day = |d: u32| format!("2026-01-{d:02}T09:00:00Z");
+        let fv = Version::new("f1".into(), "c".into(), day(2), "unreleased".into(), fuzz(&fuzz_rep).unwrap());
+        // `h` takes fuzzing no older than a day
+        let features: Map<String, Value> = [("f", Value::Null), ("g", Value::Null), ("h", json!(1))]
+            .map(|(f, within)| {
+                let checks = json!({"fuzzed": {"by": "fuzz", "within": within}});
+                (f.to_string(), json!({"levels": ["builds", "fuzzed", "beyond"], "checks": checks}))
+            })
             .into_iter()
             .collect();
         let at = |l: &str, by: Value| json!({"state": "supported", "level": l, "fuzzed_by": by});
         let mut vs = [
-            claims_at("2026-01-01", json!({"f": at("fuzzed", json!(["ok"]))})),
+            claims_at(&day(1), json!({"f": at("fuzzed", json!(["ok"]))})),
             claims_at(
-                "2026-01-03",
+                &day(3),
                 json!({
                 "f": at("beyond", json!(["ok", "proptest/p"])),
-                "g": at("fuzzed", json!(["idle", "crash", "broken", "nope", "proptest/q", "proptest/r"]))}),
+                "g": at("fuzzed", json!(["idle", "crash", "broken", "nope", "proptest/q", "proptest/r"])),
+                "h": at("fuzzed", json!(["ok"]))}),
             ),
-            claims_at("2026-01-04", json!({"f": at("builds", Value::Null), "g": at("fuzzed", Value::Null)})),
+            claims_at(
+                &day(4),
+                json!({"f": at("builds", Value::Null), "g": at("fuzzed", Value::Null),
+                                      "h": at("fuzzed", json!(["ok"]))}),
+            ),
         ];
         check_levels(&mut vs, &features, Some(std::slice::from_ref(&fv)));
         let claim = |v: &Version, f: &str| v.norm.shard["subjects"]["r"][f].clone();
@@ -523,6 +543,9 @@ mod tests {
         // An unchecked level stands; a checked one needs its targets named.
         assert_eq!(claim(&vs[2], "f")["lowered"], Value::Null);
         assert_eq!(why(claim(&vs[2], "g")), json!([{"key": null, "reason": "none named"}]));
+        // A day old is fresh enough for `h`; two days isn't.
+        assert_eq!(claim(&vs[1], "h")["lowered"], Value::Null);
+        assert_eq!(why(claim(&vs[2], "h")), json!([{"key": null, "reason": "stale"}]));
         // Without a fuzz source, every check fails.
         check_levels(&mut vs[1..2], &features, None);
         assert_eq!(why(claim(&vs[1], "f")), json!([{"key": null, "reason": "no source"}]));

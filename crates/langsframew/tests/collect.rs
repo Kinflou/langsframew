@@ -849,7 +849,7 @@ fn claims_verdicts() {
     assert_eq!(
         idx["features"]["closures"],
         json!({"title": "Closures", "description": null, "requires": "passes", "levels": ["builds", "passes", "fuzzed"],
-               "checks": {"fuzzed": "fuzz"}})
+               "checks": {"fuzzed": {"by": "fuzz", "within": null}}})
     );
     assert_eq!(idx["features"]["strings"]["requires"], Value::Null);
     assert_eq!(strs(&idx["versions"], "commit"), [&f.c[0], &f.c[2], &f.c[3]].map(|c| json!(c)).to_vec());

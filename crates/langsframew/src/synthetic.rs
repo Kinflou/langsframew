@@ -267,7 +267,8 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         "ignored",
         "unsupported",
     ];
-    // `fuzzed` is checked against the fuzz source; every fourth feature requires it, every other one `passes`
+    // `fuzzed` is checked against the fuzz source, no more than three days old; every fourth feature
+    // requires it, every other one `passes`
     let ladder = ["builds", "passes", "fuzzed"];
     let feats: Vec<String> = (0..20 * scale).map(|f| format!("group-{}/feature-{f}", f / 5)).collect();
     let features: Map<String, Value> = feats
@@ -276,7 +277,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         .map(|(k, f)| {
             let requires = if k % 4 == 3 { Some("fuzzed") } else { (k % 2 == 1).then_some("passes") };
             (f.clone(), json!({"title": f.rsplit('/').next().unwrap().replace('-', " "), "description": format!("synthetic {f}"),
-                               "requires": requires, "levels": ladder, "checks": {"fuzzed": "fuzz"}}))
+                               "requires": requires, "levels": ladder, "checks": {"fuzzed": {"by": "fuzz", "within": 3}}}))
         })
         .collect();
     // Runtime A's claims name its fuzz targets (0-3) and benchmarks; runtime B has no fuzz source, so

@@ -120,8 +120,8 @@ export interface Feature {
 	description: string | null;
 	requires: string | null;
 	levels: string[] | null;
-	/** Its levels checked against evidence, and by what: `{ fuzzed: 'fuzz' }`. */
-	checks: Record<string, string> | null;
+	/** Its levels checked against evidence: by what, and the evidence's greatest age in days. */
+	checks: Record<string, { by: string; within: number | null }> | null;
 }
 /** Why a claim's level is below the one it reported (DATA.md "Evidence"). */
 export interface Lowered {
@@ -158,6 +158,11 @@ export interface Location {
 	/** False when it's the default branch's tip, not the commit that ran. */
 	pinned: boolean;
 	url: string;
+}
+/** A location as a line: `benches/rpc.rs:80–112 at 4be1c0de`, and when it's unpinned, why it may not be what ran. */
+export function locTitle(loc: Location): string {
+	const span = loc.span ? (loc.span[0] === loc.span[1] ? `:${loc.span[0]}` : `:${loc.span[0]}–${loc.span[1]}`) : '';
+	return `${loc.path}${span} at ${loc.commit.slice(0, 8)}${loc.pinned ? '' : ', the default branch: not necessarily what ran'}`;
 }
 /** `why` as a line: `t2: missing, proptest/p: failing`. */
 export const whyText = (l: Lowered) => l.why.map((w) => (w.key ? `${w.key}: ${w.reason}` : w.reason)).join(', ');

@@ -29,15 +29,23 @@ pub fn feature_map(doc: &Value) -> Result<Map<String, Value>> {
     catalog_map(&Value::Object(doc))
 }
 
-/// A ladder's level: its id, and what checks it (DATA.md "Evidence").
-fn level(l: &Value) -> Option<(&str, Option<&str>)> {
+/// A ladder's level: its id, and its check, `{by, within}` (DATA.md "Evidence").
+fn level(l: &Value) -> Option<(&str, Option<Value>)> {
     match l {
         Value::String(id) => Some((id, None)),
-        Value::Object(t) => match (t.get("id").and_then(Value::as_str), t.get("by")) {
-            (Some(id), None) => Some((id, None)),
-            (Some(id), Some(Value::String(by))) if by == "fuzz" => Some((id, Some(by))),
-            _ => None,
-        },
+        Value::Object(t) => {
+            let within = match t.get("within") {
+                None => None,
+                Some(w) => Some(w.as_u64().filter(|w| *w > 0)?),
+            };
+            match (t.get("id").and_then(Value::as_str), t.get("by")) {
+                (Some(id), None) if within.is_none() => Some((id, None)),
+                (Some(id), Some(Value::String(by))) if by == "fuzz" => {
+                    Some((id, Some(json!({"by": by, "within": within}))))
+                }
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -47,18 +55,18 @@ pub fn catalog_map(doc: &Value) -> Result<Map<String, Value>> {
     let mut ladders: std::collections::HashMap<String, (Value, Value)> = std::collections::HashMap::new();
     for lad in tables(doc, "ladder")? {
         let raw = lad.get("levels").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-        let levels: Vec<(&str, Option<&str>)> = raw.iter().filter_map(level).collect();
+        let levels: Vec<(&str, Option<Value>)> = raw.iter().filter_map(level).collect();
         let distinct = levels.iter().enumerate().all(|(i, (l, _))| !levels[..i].iter().any(|(x, _)| x == l));
         match lad.get("id").and_then(Value::as_str) {
             Some(id) if !raw.is_empty() && levels.len() == raw.len() && distinct => {
                 let checks: Map<String, Value> =
-                    levels.iter().filter_map(|(l, by)| by.map(|b| (l.to_string(), json!(b)))).collect();
+                    levels.iter().filter_map(|(l, check)| Some((l.to_string(), check.clone()?))).collect();
                 let ids: Vec<&str> = levels.iter().map(|(l, _)| *l).collect();
                 ladders.insert(id.into(), (json!(ids), checks.into()))
             }
             _ => {
                 return Err(format!(
-                    "ladder {:?}: needs an `id` and distinct `levels`, each a name or `{{ id, by: fuzz }}`",
+                    "ladder {:?}: needs an `id` and distinct `levels`, each a name or `{{ id, by: fuzz, within? }}`",
                     lad.get("id")
                 ));
             }
@@ -145,6 +153,8 @@ mod tests {
             json!({"ladder": [{"id": "l", "levels": ["a", {"id": "a", "by": "fuzz"}]}]}),
             json!({"ladder": [{"id": "l", "levels": [{"id": "a", "by": "test"}]}]}),
             json!({"ladder": [{"id": "l", "levels": [{"by": "fuzz"}]}]}),
+            json!({"ladder": [{"id": "l", "levels": [{"id": "a", "by": "fuzz", "within": 0}]}]}),
+            json!({"ladder": [{"id": "l", "levels": [{"id": "a", "within": 3}]}]}),
             json!({"ladder": lad, "feature": [{"id": "f", "ladder": "nope"}]}),
             json!({"ladder": lad, "feature": [{"id": "f", "ladder": "l", "requires": "c"}]}),
             json!({"ladder": lad, "feature": [{"id": "f", "requires": "a"}]}),
@@ -156,13 +166,13 @@ mod tests {
 
     #[test]
     fn json_catalogs_carry_ladders() {
-        let doc = json!({"ladder": [{"id": "l", "levels": ["a", {"id": "b", "by": "fuzz"}, {"id": "c"}]}],
+        let doc = json!({"ladder": [{"id": "l", "levels": ["a", {"id": "b", "by": "fuzz", "within": 7}, {"id": "c"}]}],
                          "features": [{"id": "f", "title": "F", "ladder": "l", "requires": "b"}, {"id": "g"}]});
         let m = feature_map(&doc).unwrap();
         assert_eq!(
             m["f"],
             json!({"title": "F", "description": null, "requires": "b", "levels": ["a", "b", "c"],
-                   "checks": {"b": "fuzz"}})
+                   "checks": {"b": {"by": "fuzz", "within": 7}}})
         );
         assert_eq!((&m["g"]["levels"], &m["g"]["checks"]), (&Value::Null, &Value::Null));
         assert!(feature_map(&json!({"features": [{"id": "f", "ladder": "l"}]})).is_err());

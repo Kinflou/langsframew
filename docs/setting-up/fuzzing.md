@@ -135,13 +135,14 @@ source:
     repo: core
     branch: reports
     path: core.fuzz.json
-    # cargo-fuzz keeps a target in a file of its name: link each to it
-    locate: { path: "fuzz/fuzz_targets/{key}.rs" }
 ```
 
-A template whose path doesn't exist for a key (a property, say) just gives
-it no link. For those, the report's own `sources` map says where they are; see
-the data contract's "Locations".
+The site links each target to its file at the commit that was fuzzed:
+`report-fuzz` writes the file into the report's `sources`, the one git
+tracks at cargo-fuzz's `**/fuzz_targets/<target>.rs`, or the `source` input
+when the layout is different. Properties aren't linked; a report written
+another way can say where they are in `sources` (see the data contract's
+"Locations").
 
 
 ## Reading it on the site

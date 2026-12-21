@@ -6,7 +6,9 @@
 //! an untrusted process can run once, with a time limit and an output cap.
 //! An [`Implementation`] answers them: in process, or a process speaking
 //! newline-delimited JSON on stdin and stdout ([`Lines`]). A claim names the
-//! cases that prove it ([`passed`], [`claims::Claim::tested`]).
+//! cases that prove it ([`passed`], [`claims::Claim::tested`]). A case may say
+//! where its file is ([`Case::location`]), for the report's `sources`
+//! ([`locations`]).
 //!
 //! What the questions, answers and cases are is the user's: this crate only
 //! runs them. The collector never runs it; an implementation's CI does.
@@ -41,6 +43,17 @@ pub trait Case {
 
     /// Judges the case by the answers to its questions.
     fn judge(&self, answers: &[Self::Answer]) -> Outcome;
+
+    /// Where the case's file is, when it has one: the site links its id there.
+    fn location(&self) -> Option<claims::Location> {
+        None
+    }
+}
+
+/// Each case's location, by case id, for [`claims::report`]; cases without
+/// one are left out.
+pub fn locations<C: Case>(cases: &[&C]) -> BTreeMap<String, claims::Location> {
+    cases.iter().filter_map(|c| Some((c.id().to_string(), c.location()?))).collect()
 }
 
 /// Something that answers questions.
@@ -175,6 +188,12 @@ pub(crate) mod tests {
                 [n] => Outcome::Fail(format!("{n}, expected {}", self.1)),
                 _ => Outcome::Fail("not one answer".into()),
             }
+        }
+
+        /// One line of `cases/len.txt` per word, by its length.
+        fn location(&self) -> Option<claims::Location> {
+            let line = self.0.rsplit('/').next().unwrap().len() as u64;
+            Some(claims::Location { span: Some((line, line)), ..claims::Location::new("cases/len.txt") })
         }
     }
 

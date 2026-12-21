@@ -5,7 +5,8 @@
 	import BenchChart from './BenchChart.svelte';
 	import Shard from './Shard.svelte';
 	import VirtualTable from './VirtualTable.svelte';
-	import { fmtUnit, kindLabel, type Kind } from './data.svelte';
+	import FileLink from './FileLink.svelte';
+	import { fmtUnit, kindLabel, type Kind, type Location } from './data.svelte';
 
 	let { id, kind }: { id: string; kind: Kind } = $props();
 
@@ -19,6 +20,7 @@
 		runner?: string;
 		profile?: string;
 		tool?: string;
+		locations?: Record<string, Location>;
 	};
 	const cnt = (c: Counts) => (c ? `${c.covered.toLocaleString('en-US')} / ${c.total.toLocaleString('en-US')}` : '–');
 
@@ -61,7 +63,11 @@
 						<tr>{#each t.cols as c, k (c)}<th class:num={k > 0}>{c}</th>{/each}</tr>
 					{/snippet}
 					{#snippet row(r: string[])}
-						<tr>{#each r as c, k (k)}<td class:num={k > 0} title={k === 0 ? c : undefined}>{c}</td>{/each}</tr>
+						<tr>
+							{#each r as c, k (k)}
+								<td class:num={k > 0} title={k === 0 ? c : undefined}>{c}{#if k === 0}{' '}<FileLink loc={s.locations?.[c]} />{/if}</td>
+							{/each}
+						</tr>
 					{/snippet}
 				</VirtualTable>
 			{/snippet}

@@ -30,6 +30,9 @@ inputs:
   toolchain:
     description: "target: the toolchain, e.g. the output of `rustc --version`."
     default: ''
+  source:
+    description: "target: the target's file, from the repository's root, for the report's `sources`; empty finds the one file git tracks at `**/fuzz_targets/<name>.rs`."
+    default: ''
   fragment:
     description: "target, proptest: the fragment file to write, e.g. `$RUNNER_TEMP/stats/<target>.json`."
     default: ''
@@ -70,6 +73,7 @@ runs:
         ARTIFACTS: ${{ inputs.artifacts }}
         WALL_SECONDS: ${{ inputs.wall-seconds }}
         TOOLCHAIN: ${{ inputs.toolchain }}
+        SOURCE: ${{ inputs.source }}
         FRAGMENT: ${{ inputs.fragment }}
         CASES: ${{ inputs.cases }}
         FRAGMENTS: ${{ inputs.fragments }}
@@ -82,8 +86,10 @@ runs:
       run: |
         case "$MODE" in
           target)
+            args=()
+            [ -n "$SOURCE" ] && args+=(--source "$SOURCE")
             langsframew report fuzz target --name "$NAME" --toolchain "$TOOLCHAIN" --log "$LOG" \
-              --corpus "$CORPUS" --artifacts "$ARTIFACTS" --wall-seconds "${WALL_SECONDS:-0}" --out "$FRAGMENT" ;;
+              --corpus "$CORPUS" --artifacts "$ARTIFACTS" --wall-seconds "${WALL_SECONDS:-0}" --out "$FRAGMENT" "${args[@]}" ;;
           proptest)
             langsframew report fuzz proptest --log "$LOG" --cases "$CASES" --out "$FRAGMENT" ;;
           combine)

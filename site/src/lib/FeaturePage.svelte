@@ -153,9 +153,10 @@
 			// The check read these keys when the reported level reached a checked one.
 			const levels = info?.levels ?? [];
 			const at = levels.indexOf(claim.reported_level ?? '');
-			const checked = at >= 0 && levels.slice(0, at + 1).some((l) => info?.checks?.[l] === 'fuzz');
+			const checked = at >= 0 && levels.slice(0, at + 1).some((l) => info?.checks?.[l]?.by === 'fuzz');
 			for (const key of claim.fuzzed_by ?? []) {
-				const why = claim.lowered?.why.find((w) => w.key === key);
+				// Its own reason, else one about the whole check (`stale`, `no version`).
+				const why = claim.lowered?.why.find((w) => w.key === key) ?? claim.lowered?.why.find((w) => w.key === null);
 				out.push({ c, kind: 'fuzz', key, src: fsrc, vi: fvi >= 0 ? fvi : null, reason: why ? why.reason : checked ? null : undefined });
 			}
 			const bsrc = ev?.bench ? evSrcs[ev.bench] : undefined;
@@ -274,7 +275,7 @@
 			<ol class="ladder" aria-label="evidence levels, weakest first">
 				{#each info.levels as l, i (l)}
 					<li>
-						{#if i}<span class="lt" aria-hidden="true">&lt;</span>{/if}<span class="level" class:req={l === info.requires}>{l}{#if info.checks?.[l]}<span class="by">{` · checked by ${info.checks[l]}`}</span>{/if}</span>
+						{#if i}<span class="lt" aria-hidden="true">&lt;</span>{/if}<span class="level" class:req={l === info.requires}>{l}{#if info.checks?.[l]}<span class="by">{` · checked by ${info.checks[l].by}`}</span>{/if}</span>
 					</li>
 				{/each}
 			</ol>
@@ -285,8 +286,8 @@
 			{:else}
 				Any supported claim counts as proven{#if info?.levels}; the level records how far its evidence went{/if}.
 			{/if}
-			{#each Object.entries(info?.checks ?? {}) as [l, by] (l)}
-				{' '}<strong>{l}</strong> is checked: a claim reaches it only when the {by} targets it names ran clean (and its properties pass) in its {by} source.
+			{#each Object.entries(info?.checks ?? {}) as [l, { by, within }] (l)}
+				{' '}<strong>{l}</strong> is checked: a claim reaches it only when the {by} targets it names ran clean (and its properties pass) in its {by} source{#if within}, in a run no more than {within} {within === 1 ? 'day' : 'days'} older than the claim{/if}.
 			{/each}
 		</p>
 	</section>

@@ -306,8 +306,9 @@ sources file's order, and `members` is the file's path.
 - `features` (conformance only): `{ "<feature id>": { "title", "description",
   "requires", "levels", "checks" } }` from the source's catalog (see
   "Catalogs"); `levels` is the feature's ladder, weakest first; `checks` maps
-  each of its levels that has a `by` to it (`{ "fuzzed": "fuzz" }`, `{}` when
-  none has); `requires`, `levels` and `checks` are `null` when it has no
+  each of its levels that has a `by` to it and its `within`
+  (`{ "fuzzed": { "by": "fuzz", "within": 30 } }`, `within` `null` when
+  absent; `{}` when no level has a `by`); `requires`, `levels` and `checks` are `null` when it has no
   ladder. `null` for other kinds.
 
 - `evidence` (conformance only): the sources file's `evidence`, as
@@ -503,9 +504,10 @@ Two formats, by extension:
   ```yaml
   ladder:
     - id: behaviour
-      # weakest first, distinct; a level may be `{ id, by }`: checked
-      # against the claim's evidence (see "Evidence"), `by` = fuzz
-      levels: [builds, passes, { id: fuzzed, by: fuzz }]
+      # weakest first, distinct; a level may be `{ id, by, within? }`: checked
+      # against the claim's evidence (see "Evidence"), `by` = fuzz, `within`
+      # the evidence's greatest age in days (a positive integer)
+      levels: [builds, passes, { id: fuzzed, by: fuzz, within: 30 }]
 
   feature:
     - id: closures/upvalue-capture              # unique
@@ -536,7 +538,8 @@ shard's `level` hold, and what the verdict reads.
 
 - the source's `evidence.fuzz` is set and that source is published;
 - it has a version dated at or before the claim's version (the newest such is
-  the one read, and the shard's `evidence.fuzz` names it);
+  the one read, and the shard's `evidence.fuzz` names it), and with `within`,
+  dated no more than that many days (of 24 hours) before it;
 - the claim's `fuzzed_by` names at least one key;
 - at that version, each key is a target with `executions` above 0 and
   `findings` 0, or a `proptest/<property>` whose verdict is `pass`.
@@ -549,6 +552,7 @@ shard's `level` hold, and what the verdict reads.
 |---|---|---|
 | `"no source"` | `null` | no `evidence.fuzz`, or that source is unpublished |
 | `"no version"` | `null` | the fuzz source has no version on or before the claim's |
+| `"stale"` | `null` | the version read is older than the level's `within` |
 | `"none named"` | `null` | `fuzzed_by` is absent or empty |
 | `"missing"` | the key | the key has no value at that version (an `error` target too) |
 | `"not run"` | the key | `executions` is 0 |
@@ -563,7 +567,8 @@ whether it works. Its keys are carried as reported, and the site shows the ones
 it finds in the `evidence.bench` source.
 
 A version's checks read the fuzz source's history, which doesn't change, so
-they only regrade when the catalog does (a level gains or loses its `by`).
+they only regrade when the catalog does (a level gains or loses its `by`, or
+its `within` changes).
 
 #### Verdicts
 

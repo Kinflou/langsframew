@@ -50,7 +50,7 @@ questions and answers to drive a process through `Lines` (or
 
 ```rust
 use langsframew_runner::claims::{self, Claim, State, Subject};
-use langsframew_runner::{run_all, Lines};
+use langsframew_runner::{locations, run_all, Lines};
 
 let mut clox = Lines::new(child.stdin.take().unwrap(), BufReader::new(child.stdout.take().unwrap()));
 let outcomes = run_all(&cases, &mut clox)?;
@@ -63,14 +63,17 @@ for (feature, ids) in &features {        // feature id → its case ids
     }
     subject.claims.insert(feature.clone(), claim);
 }
-let report = claims::report(Some(&commit), Some(&run), None, &[subject]);
+let report = claims::report(Some(&commit), Some(&run), None, &[subject], &locations(&cases));
 std::fs::write("clox.claims.json", serde_json::to_string_pretty(&report)?)?;
 ```
 
 `Claim::tested` sets `state` from the outcomes (`unsupported` when every case
 was not implemented, `partial` when some were), and `proven_by` and `failing`
 from the cases that ran. A feature the implementation deliberately leaves
-out is `Claim::new(State::Ignored)`. A report committed to the repository it
+out is `Claim::new(State::Ignored)`. `fuzzed_by` and `benched_by` are the
+caller's to fill, like `level`. A case whose `Case::location` says where its
+file is (a path, and the lines that are the case) gets a link on the site:
+`locations` gathers them into the report's `sources`. A report committed to the repository it
 measures, written by a test rather than in CI, passes no `commit`: the
 collector reads it as measuring the commit that changed it.
 
