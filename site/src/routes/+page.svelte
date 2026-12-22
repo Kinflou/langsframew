@@ -2,20 +2,21 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import ComponentCards from '#lib/ComponentCards.svelte';
+	import RatioCards from '#lib/RatioCards.svelte';
 	import SourceCards from '#lib/SourceCards.svelte';
-	import { KINDS, loadManifest, type ComponentInfo, type ManifestSource, under } from '#lib/data.svelte.ts';
+	import { comparisons, KINDS, loadManifest, RATIOS, type Comparison, type ComponentInfo, type ManifestSource, under } from '#lib/data.svelte.ts';
 
 	let sources = $state<ManifestSource[]>([]);
 	let components = $state<ComponentInfo[]>([]);
+	let ratios = $state<Comparison[]>([]);
 	let err = $state('');
 	onMount(() => {
 		loadManifest().then(
-			(m) => ((sources = m.sources), (components = m.components)),
+			(m) => ((sources = m.sources), (components = m.components), (ratios = comparisons(m))),
 			(e) => (err = String(e))
 		);
 	});
 	let groups = $derived(KINDS.map((k) => ({ ...k, list: sources.filter((s) => s.kind === k.kind) })).filter((g) => g.list.length));
-	let twoBenches = $derived(sources.filter((s) => s.kind === 'bench' && s.status === 'ok').length >= 2);
 </script>
 
 <svelte:head><title>{page.data.site.title}</title></svelte:head>
@@ -30,8 +31,19 @@
 {/if}
 
 {#each groups as g (g.kind)}
-	<h2 class="kind-h"><a href={under(`/${g.kind}/`)}>{g.label}</a></h2>
-	<SourceCards sources={g.list} ratio={g.kind === 'bench' && twoBenches} />
+	{@const beside = g.kind === 'bench' && ratios.length > 0}
+	<div class:beside>
+		<section>
+			<h2 class="kind-h"><a href={under(`/${g.kind}/`)}>{g.label}</a></h2>
+			<SourceCards sources={g.list} />
+		</section>
+		{#if beside}
+			<section>
+				<h2 class="kind-h"><a href={under('/ratio/')}>{RATIOS}</a></h2>
+				<RatioCards comparisons={ratios} />
+			</section>
+		{/if}
+	</div>
 {/each}
 
 <style>
@@ -44,5 +56,22 @@
 	}
 	.kind-h a:hover {
 		text-decoration: underline;
+	}
+	/* The benchmarks and their ratios, side by side with a line between; stacked when narrow. */
+	@media (min-width: 860px) {
+		.beside {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			column-gap: 25px;
+			margin-top: 24px;
+		}
+		.beside .kind-h {
+			margin-top: 0;
+		}
+		.beside > section + section {
+			border-left: 1px solid var(--border);
+			margin-left: -13px;
+			padding-left: 12px;
+		}
 	}
 </style>

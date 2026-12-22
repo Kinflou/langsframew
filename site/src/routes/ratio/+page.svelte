@@ -5,7 +5,7 @@
 	import VirtualTable from '#lib/VirtualTable.svelte';
 	import { pickItems } from '#lib/pick.ts';
 	import { page } from '$app/state';
-	import { fmtNum, loadManifest, loadSource, ratioTitle, type ManifestSource, type Source } from '#lib/data.svelte.ts';
+	import { fmtNum, fmtRatio, loadManifest, loadSource, ratioTitle, type ManifestSource, type Source } from '#lib/data.svelte.ts';
 
 	const REFERENCE = page.data.site.baseline?.source;
 	const url = new UrlState(['ref', 'other', 'metric']);
@@ -163,7 +163,6 @@
 		else ((sortBy = by), (desc = by === 'ratio'));
 	}
 	const arrow = (by: string) => (sortBy === by ? (desc ? ' ▾' : ' ▴') : '');
-	const fmtRatio = (x: number | null) => (x === null ? '–' : `${x.toFixed(2)}×`);
 	const titleOf = (id: string) => benches?.find((b) => b.id === id)?.title ?? id;
 </script>
 

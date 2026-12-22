@@ -196,7 +196,7 @@ pub fn write_manifest(
     let components = components.iter().map(|c| write_component(out, entries, c)).collect::<Result<Vec<_>, _>>()?;
     let manifest = json!({
         "format": super::FORMAT, "generated": now_utc(), "sources": entries,
-        "summary": summary::write_summary(out, entries)?, "site": site, "projects": projects, "matrices": matrices,
+        "summary": summary::write_summary(out, entries, site)?, "site": site, "projects": projects, "matrices": matrices,
         "components": components,
     });
 

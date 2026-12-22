@@ -1,12 +1,11 @@
 <script lang="ts">
 	// One card per source: status, latest version, a sparkline over the newest cycle.
 	// Everything comes from the one summary file, never from a source's own data.
-	import { page } from '$app/state';
 	import Sparkline from './Sparkline.svelte';
 	import { onMount } from 'svelte';
-	import { loadSummary, ratioTitle, under, shortDate, type CardSummary, type ManifestSource } from './data.svelte';
+	import { loadSummary, under, shortDate, type CardSummary, type ManifestSource } from './data.svelte';
 
-	let { sources, ratio = false }: { sources: ManifestSource[]; ratio?: boolean } = $props();
+	let { sources }: { sources: ManifestSource[] } = $props();
 
 	function href(m: ManifestSource) {
 		if (m.kind === 'conformance') return under(`/conformance/${m.matrix}/`);
@@ -17,7 +16,7 @@
 	let err = $state('');
 	onMount(() => {
 		loadSummary().then(
-			(x) => (summary = x),
+			(x) => (summary = x.sources),
 			(e) => (err = String(e))
 		);
 	});
@@ -46,13 +45,6 @@
 			{/if}
 		</a>
 	{/each}
-	{#if ratio}
-		<a class="card" href={under('/ratio/')} data-source="ratio">
-			<div class="kind muted">bench · cross-runtime</div>
-			<div class="title">{ratioTitle(page.data.site)}</div>
-			<div class="secondary">Instruction counts of another runtime over the {page.data.site.baseline?.name ?? 'chosen'} reference, per shared workload.</div>
-		</a>
-	{/if}
 </div>
 
 <style>
@@ -72,7 +64,7 @@
 		border-radius: 8px;
 		color: inherit;
 		text-decoration: none;
-		min-height: 150px;
+		min-height: 174px;
 	}
 	.card:hover {
 		border-color: var(--text-muted);

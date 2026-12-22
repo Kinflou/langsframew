@@ -100,8 +100,10 @@ source does the same without the report: `locate: { path: "benches/{key}.rs" }`.
 See the data contract's "Locations".
 
 To compare sources (one implementation's benchmarks against another's), set
-the baseline in `project`:
-`baseline: { source: runtime-bench, name: Rust }`.
+the baseline in the sources file's `site`:
+`baseline: { source: runtime-bench, name: Rust }`. With two or more published
+bench sources, the site has a **Benchmark ratios** area, with each of the others
+against the baseline.
 
 
 ## Steps and the ledger

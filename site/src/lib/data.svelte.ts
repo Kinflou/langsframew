@@ -60,7 +60,8 @@ export interface ComponentInfo {
 	/** Its members file: per source, its keys. */
 	members: string;
 }
-export const ratioTitle = (p: Site) => (p.baseline ? `Benchmarks: ratio to ${p.baseline.name}` : 'Benchmarks: ratio');
+export const RATIOS = 'Benchmark ratios';
+export const ratioTitle = (p: Site) => (p.baseline ? `${RATIOS} to ${p.baseline.name}` : RATIOS);
 export interface Manifest {
 	format: number;
 	generated: string;
@@ -71,6 +72,23 @@ export interface Manifest {
 	components: ComponentInfo[];
 	/** The overview cards' data: one small file (DATA.md "Summary"). */
 	summary: string;
+}
+/** A bench source against the reference: the ratio page opened on the pair. */
+export interface Comparison {
+	other: string;
+	reference: string;
+	label: string;
+	href: string;
+}
+/** Every published bench source against the baseline (the first one when it isn't set or published). */
+export function comparisons(m: Manifest): Comparison[] {
+	const benches = m.sources.filter((s) => s.kind === 'bench' && s.status === 'ok');
+	const base = benches.find((s) => s.id === m.site.baseline?.source);
+	const ref = base ?? benches[0];
+	const reference = base ? m.site.baseline!.name : ref?.title;
+	return benches
+		.filter((s) => s !== ref)
+		.map((s) => ({ other: s.id, reference, label: `${s.title} vs ${reference}`, href: `/ratio/?other=${s.id}` }));
 }
 export interface CardSummary {
 	label: string;
@@ -285,6 +303,9 @@ export const under = (path: string) => `${resolve('/')}${path.replace(/^\//, '')
 /** A feature's page: its id's segments are path segments (`/conformance/wire/closures/upvalue-capture/`). */
 export const featureHref = (matrix: string, feature: string) => under(`/conformance/${matrix}/${feature.split('/').map(encodeURIComponent).join('/')}/`);
 
+/** A ratio as the ratio page and its cards write it. */
+export const fmtRatio = (x: number | null) => (x === null ? '–' : `${x.toFixed(2)}×`);
+
 /** Fetch a path relative to the dataset root, once. */
 export function fetchData<T>(path: string): Promise<T> {
 	let p = files.get(path);
@@ -306,9 +327,13 @@ export function loadManifest(): Promise<Manifest> {
 	});
 }
 
-/** Every ok source's card, keyed by source id. */
-export function loadSummary(): Promise<Record<string, CardSummary>> {
-	return loadManifest().then((m) => fetchData<{ sources: Record<string, CardSummary> }>(m.summary)).then((x) => x.sources);
+/** Every ok source's card, and the bench sources' ratios to the reference, keyed by source id. */
+export interface Summary {
+	sources: Record<string, CardSummary>;
+	ratios: Record<string, { ratio: number; keys: number }>;
+}
+export function loadSummary(): Promise<Summary> {
+	return loadManifest().then((m) => fetchData<Summary>(m.summary));
 }
 
 /** A component's keys, per source id. */
