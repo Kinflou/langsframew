@@ -12,7 +12,7 @@
 </script>
 
 <script lang="ts">
-	import { provenOf } from './conformance';
+	import { provenOf, totalOf } from './conformance';
 
 	// One column's verdict counts over its versions, stacked; a click picks the nearest version.
 	let {
@@ -88,7 +88,7 @@
 <figure>
 	<figcaption>
 		<span>{title}{#each axes as [k, v] (k)}{' '}<span class="axis" title="{k}: {v}">{v}</span>{/each}</span>
-		<span class="muted">{#if shown !== null && shownCounts}{provenOf(shownCounts)}/{max} proven at {versions[shown].label}{/if}</span>
+		<span class="muted">{#if shown !== null && shownCounts}{provenOf(shownCounts)}/{totalOf(shownCounts)} proven at {versions[shown].label}{/if}</span>
 	</figcaption>
 	<div class="plot" bind:clientWidth={W}>
 		<svg

@@ -37,3 +37,6 @@ npm run build
 npx playwright install chromium
 npm run test:budget
 ```
+
+The same command runs `tests/counts.spec.ts`: a conformance column's chart and
+its table header have to count the same features.
