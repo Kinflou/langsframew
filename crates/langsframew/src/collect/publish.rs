@@ -51,7 +51,7 @@ pub fn split_key(key: &str) -> (Option<&str>, Option<u64>) {
 }
 
 /// Which way is an improvement: "higher", "lower", or none.
-fn better(kind: &str, metric: &str, typ: &str) -> Option<&'static str> {
+pub(crate) fn better(kind: &str, metric: &str, typ: &str) -> Option<&'static str> {
     match (kind, metric, typ) {
         (_, _, "verdict" | "state") => None,
         ("coverage", _, _) | ("fuzz", "executions" | "corpus", _) => Some("higher"),
@@ -191,6 +191,7 @@ pub fn write_manifest(
     out: &Path,
     entries: &[Value],
     site: &Value,
+    comparisons: &[Value],
     projects: &Value,
     matrices: &Value,
     components: &[Component],
@@ -198,7 +199,8 @@ pub fn write_manifest(
     let components = components.iter().map(|c| write_component(out, entries, c)).collect::<Result<Vec<_>, _>>()?;
     let manifest = json!({
         "format": super::FORMAT, "generated": now_utc(), "sources": entries,
-        "summary": summary::write_summary(out, entries, site)?, "site": site, "projects": projects, "matrices": matrices,
+        "summary": summary::write_summary(out, entries, comparisons)?, "site": site,
+        "comparisons": comparisons, "projects": projects, "matrices": matrices,
         "components": components,
     });
 

@@ -495,7 +495,10 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
     write_manifest(
         out,
         &em.entries,
-        &json!({"title": "Synthetic Observatory", "baseline": {"source": "syn-bench", "name": "Rust"}}),
+        &json!({"title": "Synthetic Observatory"}),
+        &[json!({"title": "Runtime", "note": "Counted after JIT warm-up.",
+                 "source": {"source": "syn-bench-ts", "name": "TypeScript", "metric": "instructions-opt"},
+                 "against": {"source": "syn-bench", "name": "Rust", "metric": "instructions"}})],
         &json!([{"id": "syn", "title": "Synthetic protocol", "description": "A protocol, its runtimes and its generator.",
                  "repo": "syn"}]),
         &json!([{"id": "wire", "description": "Wire features × runtimes.", "project": "syn"},

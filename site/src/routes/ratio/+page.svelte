@@ -5,12 +5,11 @@
 	import VirtualTable from '#lib/VirtualTable.svelte';
 	import { pickItems } from '#lib/pick.ts';
 	import { page } from '$app/state';
-	import { fmtNum, fmtRatio, errText, inGroup, loadManifest, openSource, ratioTitle, type ManifestSource, type Source, under } from '#lib/data.svelte.ts';
+	import { fmtNum, fmtRatio, errText, inGroup, loadManifest, openSource, betterOf, pairId, pairLabel, pairUnit, RATIOS, ratioText, type Manifest, type Source, under } from '#lib/data.svelte.ts';
 
-	const REFERENCE = page.data.site.baseline?.source;
 	const url = new UrlState(['ref', 'other', 'metric']);
 
-	let benches = $state<ManifestSource[] | null>(null);
+	let manifest = $state<Manifest | null>(null);
 	let err = $state('');
 	let loaded = $state<Record<string, Source>>({});
 	let group = $state('');
@@ -23,7 +22,7 @@
 
 	onMount(() => {
 		loadManifest().then(
-			(m) => (benches = m.sources.filter((s) => s.kind === 'bench' && s.status === 'ok')),
+			(m) => (manifest = m),
 			(e) => (err = errText(e))
 		);
 	});
@@ -34,21 +33,23 @@
 		const i = v.indexOf(':');
 		return i < 0 ? [v, null] : [v.slice(0, i), v.slice(i + 1) || null];
 	}
-	let ids = $derived(benches?.map((b) => b.id) ?? []);
-	let refId = $derived.by(() => {
-		const p = parse(url.get('ref'));
-		return p && ids.includes(p[0]) ? p[0] : REFERENCE && ids.includes(REFERENCE) ? REFERENCE : (ids[0] ?? '');
+	let pairs = $derived(manifest?.comparisons ?? []);
+	/** The declared pair the URL names (either side may be left out), the first when it names none; undefined when it isn't declared. */
+	let pair = $derived.by(() => {
+		const [other, ref] = [parse(url.get('other'))?.[0], parse(url.get('ref'))?.[0]];
+		return pairs.find((c) => (!other || c.source.source === other) && (!ref || c.against.source === ref));
 	});
-	let otherId = $derived.by(() => {
-		const p = parse(url.get('other'));
-		return p && ids.includes(p[0]) ? p[0] : (ids.find((i) => i !== refId) ?? '');
-	});
-	let enough = $derived(benches !== null && benches.length >= 2);
+	let refId = $derived(pair?.against.source ?? '');
+	let otherId = $derived(pair?.source.source ?? '');
+	/** The pair's sides without a published report. */
+	let missing = $derived(
+		pair ? [pair.source, pair.against].filter((x) => manifest!.sources.find((s) => s.id === x.source)?.status !== 'ok') : []
+	);
 
 	// Load whatever the URL names.
 	$effect(() => {
 		for (const id of [refId, otherId]) {
-			if (!id || !enough || loaded[id]) continue;
+			if (!id || missing.length || loaded[id]) continue;
 			openSource(id).then(
 				(s) => (loaded[id] = s),
 				(e) => (err = errText(e))
@@ -67,7 +68,13 @@
 	let metric = $derived.by(() => {
 		const m = url.get('metric');
 		if (m && otherMetrics.includes(m)) return m;
-		return otherMetrics.includes('instructions-opt') ? 'instructions-opt' : 'instructions';
+		return pair?.source.metric ?? '';
+	});
+	let refMetric = $derived(pair?.against.metric ?? '');
+	/** Which way the metric improves. */
+	let better = $derived.by(() => {
+		const m = otherSrc?.index.metrics.find((m) => m.metric === metric);
+		return m ? betterOf(m, 'bench') : null;
 	});
 	let refV = $derived(versionOf(refSrc, url.get('ref')));
 	let otherV = $derived(versionOf(otherSrc, url.get('other')));
@@ -77,10 +84,9 @@
 		if (otherSrc && otherV !== null) otherSrc.loadVersion(otherV);
 	});
 
-	async function pickSource(side: 'ref' | 'other', id: string) {
-		const s = await openSource(id);
-		loaded[id] = s;
-		url.set({ [side]: `${id}:${s.index.versions.at(-1)!.label}`, ...(side === 'other' ? { metric: null } : {}) });
+	function pickPair(id: string) {
+		const c = pairs.find((c) => pairId(c) === id)!;
+		url.set({ other: c.source.source, ref: c.against.source, metric: null });
 	}
 	function pickVersion(side: 'ref' | 'other', label: string) {
 		url.set({ [side]: `${side === 'ref' ? refId : otherId}:${label}` });
@@ -120,7 +126,7 @@
 		refSrc.index.metrics.forEach((m, i) => {
 			const r = refSrc!.columns[i][refV!];
 			if (typeof r !== 'number') return;
-			if (m.metric !== 'instructions') return;
+			if (m.metric !== refMetric) return;
 			const o = theirs.get(m.key);
 			const name = m.key;
 			if (o === undefined) onlyRef.push(name);
@@ -128,7 +134,7 @@
 				rows.push({ key: m.key, metric, name, group: m.group, family: family(m.key), r, o: o.v, ratio: o.v / r, ri: i, oi: o.i });
 			}
 		});
-		const have = new Set(refSrc.index.metrics.filter((m) => m.metric === 'instructions').map((m) => m.key));
+		const have = new Set(refSrc.index.metrics.filter((m) => m.metric === refMetric).map((m) => m.key));
 		for (const k of theirs.keys()) if (!have.has(k)) onlyOther.push(k);
 		return { rows, onlyRef, onlyOther };
 	});
@@ -177,50 +183,56 @@
 		else ((sortBy = by), (desc = by === 'ratio'));
 	}
 	const arrow = (by: string) => (sortBy === by ? (desc ? ' ▾' : ' ▴') : '');
-	const titleOf = (id: string) => benches?.find((b) => b.id === id)?.title ?? id;
+	const titleOf = (id: string) => (id === refId ? pair?.against.name : pair?.source.name) ?? id;
 </script>
 
-<svelte:head><title>{ratioTitle(page.data.site)} · {page.data.site.title}</title></svelte:head>
+<svelte:head><title>{RATIOS} · {page.data.site.title}</title></svelte:head>
 
-<h1>{ratioTitle(page.data.site)}</h1>
+<h1>{RATIOS}</h1>
 {#if err}<p class="error">{err}</p>{/if}
 
-{#if benches === null}
+{#snippet picker()}
+	<select value={pair ? pairId(pair) : ''} aria-label="comparison" onchange={(e) => pickPair(e.currentTarget.value)}>
+		{#if !pair}<option value="" disabled>pick a comparison</option>{/if}
+		{#each pairs as c (pairId(c))}<option value={pairId(c)}>{pairLabel(c)}</option>{/each}
+	</select>
+{/snippet}
+
+{#if !manifest || !url.ready}
 	{#if !err}<p class="muted">loading…</p>{/if}
-{:else if !enough}
+{:else if !pairs.length}
+	<p class="secondary" data-testid="ratio-none">No comparisons are declared.</p>
+{:else if !pair}
+	<p class="secondary" data-testid="ratio-undeclared">This comparison isn't declared.</p>
+	<div class="row">{@render picker()}</div>
+{:else if missing.length}
 	<p class="secondary" data-testid="ratio-unpublished">
-		The second runtime hasn't published benchmarks yet, so there is nothing to compare. This page needs two published bench sources;
-		{benches.length} {benches.length === 1 ? 'is' : 'are'} published.
+		{pairLabel(pair)}: {missing.map((x) => x.name).join(' and ')} {missing.length === 1 ? "hasn't" : "haven't"} published benchmarks yet.
 	</p>
+	{#if pairs.length > 1}<div class="row">{@render picker()}</div>{/if}
 {:else}
-	<p class="secondary">
-		How many times more instructions another runtime spends than the reference, on the same workload (ratio = other ÷ reference).
+	<p class="secondary" data-testid="ratio-text">
+		{pair.source.name}'s {metric} over {pair.against.name}'s {pair.against.metric}, on the same benchmarks.
+		{#if summary.all !== null}
+			<strong>{fmtRatio(summary.all)} the {pairUnit(pair)}</strong>: {ratioText(pair, summary.all, better)}
+		{/if}
 	</p>
-	<p class="muted note" data-testid="ratio-note">
-		Both are instruction counts under callgrind. For a JIT runtime they are counted after warm-up, so compare orders of magnitude and
-		trends rather than single-digit percentages. The reference side is its <span class="mono">instructions</span>. On the other side,
-		<span class="mono">instructions-opt</span> is the optimizing JIT tier after warm-up (closest to real use); <span class="mono">instructions</span>
-		is the interpreter only (exact, but far slower than what users see).
-	</p>
+	{#if pair.note}<p class="muted note" data-testid="ratio-note">{pair.note}</p>{/if}
 
 	<div class="row">
-		<span>Reference</span>
-		<select value={refId} aria-label="reference source" onchange={(e) => pickSource('ref', e.currentTarget.value)}>
-			{#each benches as b (b.id)}<option value={b.id} disabled={b.id === otherId}>{b.title}</option>{/each}
-		</select>
-		{#if refSrc && refV !== null}
-			<VersionPicker name="ref" items={pickItems(refSrc)} value={refSrc.index.versions[refV].label} onpick={(l) => pickVersion('ref', l)} />
-		{/if}
-		<span>Other</span>
-		<select value={otherId} aria-label="other source" onchange={(e) => pickSource('other', e.currentTarget.value)}>
-			{#each benches as b (b.id)}<option value={b.id} disabled={b.id === refId}>{b.title}</option>{/each}
-		</select>
+		{#if pairs.length > 1}{@render picker()}{/if}
+		<span>{pair.source.name}</span>
 		{#if otherSrc && otherV !== null}
 			<VersionPicker name="other" items={pickItems(otherSrc)} value={otherSrc.index.versions[otherV].label} onpick={(l) => pickVersion('other', l)} />
 		{/if}
-		{#if otherMetrics.length > 1}
+		<span>{pair.against.name}</span>
+		{#if refSrc && refV !== null}
+			<VersionPicker name="ref" items={pickItems(refSrc)} value={refSrc.index.versions[refV].label} onpick={(l) => pickVersion('ref', l)} />
+		{/if}
+		{#if otherMetrics.length > 1 || !otherMetrics.includes(metric)}
 			<label>metric
 				<select value={metric} aria-label="other metric" onchange={(e) => url.set({ metric: e.currentTarget.value })}>
+					{#if !otherMetrics.includes(metric)}<option value={metric}>{metric}</option>{/if}
 					{#each otherMetrics as m (m)}<option value={m}>{m}</option>{/each}
 				</select>
 			</label>

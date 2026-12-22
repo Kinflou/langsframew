@@ -296,7 +296,6 @@ impl Fixture {
                 r#"
 site:
   title: Test Observatory
-  baseline: {{source: bench}}
 
 project:
   - id: lox
@@ -705,7 +704,7 @@ fn unpublished_path_missing() {
 #[test]
 fn manifest() {
     let m = read(&out().join("manifest.json"));
-    assert_eq!(m["format"], 7);
+    assert_eq!(m["format"], 8);
     assert_eq!(
         strs(&m["sources"], "id"),
         json!(["bench", "wire", "claims", "fuzz", "gone"]).as_array().unwrap().clone()
@@ -718,7 +717,9 @@ fn manifest() {
     assert!(
         regex::Regex::new(r"^sources/bench/index\.[0-9a-f]{12}\.json$").unwrap().is_match(e["index"].as_str().unwrap())
     );
-    assert_eq!(m["site"], json!({"title": "Test Observatory", "baseline": {"source": "bench", "name": "Bench"}}));
+    assert_eq!(m["site"], json!({"title": "Test Observatory"}));
+    // A bench source is compared with nothing until a comparison names it.
+    assert_eq!(m["comparisons"], json!([]));
     assert_eq!(m["projects"], json!([{"id": "lox", "title": "Lox", "description": null, "repo": "r"}]));
     assert_eq!(
         m["matrices"],
@@ -1220,7 +1221,8 @@ fn yaml_rules() {
 #[test]
 fn site_defaults() {
     let c = config("").unwrap();
-    assert_eq!(c.site, json!({"title": "Observatory", "baseline": null}));
+    assert_eq!(c.site, json!({"title": "Observatory"}));
+    assert!(c.comparisons.is_empty());
     assert_eq!((c.projects, c.matrices), (json!([]), json!([])));
 }
 
@@ -1265,9 +1267,50 @@ fn bad_site_project_and_matrix() {
                "source": [with(&wire, "features", json!({"repo": "r", "path": "f.yaml"}))]}),
         json!({"repo": [repo], "project": {"title": "T"}}), // moved to `site`
         json!({"site": {"title": ""}}),
-        with(&all, "site", json!({"baseline": {"source": "w"}})), // not bench
+        with(&all, "site", json!({"baseline": {"source": "w"}})), // now `comparison`
     ] {
         assert!(config(&doc.to_string()).is_err(), "{doc}");
+    }
+}
+
+#[test]
+fn comparisons() {
+    let src = |id: &str, kind: &str| json!({"id": id, "kind": kind, "title": id.to_uppercase(), "repo": "r", "branch": "b", "path": "p"});
+    let doc = json!({"repo": [{"name": "r", "url": "u", "default_branch": "main", "tag": TAG}],
+                     "source": [src("rust", "bench"), src("ts", "bench"), src("go", "bench"), src("f", "fuzz")]});
+    let ok = json!({"title": "Runtime", "against": {"source": "rust", "name": "Rust"},
+                    "sources": [{"source": "ts", "name": "TypeScript", "metric": "instructions-opt", "note": "Warm."},
+                                {"source": "go"}]});
+    let other = json!({"title": "Runtime", "against": {"source": "ts"}, "sources": [{"source": "go"}]});
+    let rust = json!({"source": "rust", "name": "Rust", "metric": "instructions"});
+    let go = json!({"source": "go", "name": "GO", "metric": "instructions"});
+
+    let c = config(&with(&doc, "comparison", json!([ok, other])).to_string()).unwrap();
+    assert_eq!(
+        Value::from(c.comparisons),
+        json!([
+            {"title": "Runtime", "against": rust, "note": "Warm.",
+             "source": {"source": "ts", "name": "TypeScript", "metric": "instructions-opt"}},
+            {"title": "Runtime", "against": rust, "note": null, "source": go},
+            {"title": "Runtime", "against": {"source": "ts", "name": "TS", "metric": "instructions"}, "note": null,
+             "source": go},
+        ])
+    );
+
+    for c in [
+        json!([with(&ok, "title", Value::Null)]),
+        json!([with(&ok, "against", Value::Null)]),
+        json!([with(&ok, "against", json!({"source": "f"}))]), // not bench
+        json!([with(&ok, "against", json!({"source": "x"}))]), // no such source
+        json!([with(&ok, "sources", Value::Null)]),
+        json!([with(&ok, "sources", json!([]))]),
+        json!([with(&ok, "sources", json!([{"source": "f"}]))]),
+        json!([with(&ok, "sources", json!([{"source": "rust"}]))]), // against itself
+        json!([with(&ok, "sources", json!([{"source": "ts", "metric": ""}]))]),
+        json!([with(&ok, "sources", json!([{"source": "ts", "note": 1}]))]),
+        json!([ok, ok]), // a pair twice
+    ] {
+        assert!(config(&with(&doc, "comparison", c.clone()).to_string()).is_err(), "{c}");
     }
 }
 

@@ -19,12 +19,6 @@ version.
 **For example**: The language `clox` on `x86_64-unknown-linux-gnu` and `clox` on `wasm32` are
 different columns of the [matrix](#matrix)
 
-### Baseline
-
-The benchmark [source](#source) that the ratio page compares every other
-benchmark source against (for Comline, the Rust runtime). Set once in
-`sources.yaml`'s `site`.
-
 ### Catalog
 
 The [project](#project)'s own list of its [features](#feature), and for each
@@ -54,6 +48,14 @@ the [report](#report) of the `conformance` kind.
 `langsframew collect`: the program that reads every [source's](#source)
 history and writes the [dataset](#dataset) the site shows. It reads git
 history and the GitHub API; it never runs a test.
+
+### Comparison
+
+A declared pair of benchmark [sources](#source) that measure the same work:
+one's numbers are shown as multiples of the other's, the reference (for
+Comline, the TypeScript runtime against the Rust one). Set in `sources.yaml`;
+a source no comparison names isn't compared.
+[Format](DATA.md#comparisons)
 
 ### Config repository
 

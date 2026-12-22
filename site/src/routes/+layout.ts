@@ -4,7 +4,7 @@ import type { Manifest, Site } from '#lib/data.svelte.ts';
 export const prerender = true;
 export const trailingSlash = 'always';
 
-const DEFAULT: Site = { title: 'Observatory', baseline: null };
+const DEFAULT: Site = { title: 'Observatory' };
 
 // The site's title, projects and matrices, read from the dataset at build time so
 // every page's title is in its HTML. A dataset older than them gets the defaults.

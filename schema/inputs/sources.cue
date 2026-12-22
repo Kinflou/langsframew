@@ -6,25 +6,18 @@ import "list"
 #Sources: {
 	site?: {
 		title?: #Text
-		// The bench source the ratio page compares against.
-		baseline?: {
-			source!: string
-			name?:   string
-		}
 	}
 	project: [...#Project]
 	matrix: [...#Matrix]
 	repo: [...#Repo]
 	source: [...#Source]
 	component: [...#Component]
+	comparison: [...#Comparison]
 
 	// What JSON Schema can't say: each name another entry declares, `true`
 	// when it does. Checked beside the entries, not on them, so a source's
 	// kind is settled first.
 	_refs: {
-		if site.baseline.source != _|_ {
-			baseline: true & list.Contains(_ids.benches, site.baseline.source)
-		}
 		for p in project {"project \(p.id)": repo: true & list.Contains(_ids.repos, p.repo)}
 		for m in matrix {"matrix \(m.id)": project: true & list.Contains(_ids.projects, m.project)}
 		for s in source {
@@ -41,6 +34,14 @@ import "list"
 				}
 				if s.evidence.bench != _|_ {
 					evidence_bench: true & list.Contains(_ids.benches, s.evidence.bench)
+				}
+			}
+		}
+		for i, c in comparison {
+			"comparison \(i)": {
+				against: true & list.Contains(_ids.benches, c.against.source)
+				for s in c.sources {
+					"source \(s.source)": true & list.Contains(_ids.benches, s.source)
 				}
 			}
 		}
@@ -64,6 +65,7 @@ import "list"
 		sources: [for s in source {s.id}] & list.UniqueItems()
 		components: [for c in component {c.id}] & list.UniqueItems()
 		benches: [for s in source if s.kind == "bench" {s.id}]
+		pairs: [for c in comparison for s in c.sources {"\(s.source)/\(c.against.source)"}] & list.UniqueItems()
 		fuzzers: [for s in source if s.kind == "fuzz" {s.id}]
 	}
 }
@@ -155,4 +157,33 @@ _reported: {
 	project?:     string
 	// Source id → patterns over its keys.
 	match!: [string]: [#Text, ...#Text]
+}
+
+// Benchmarks of the same work, compared (DATA.md "Comparisons").
+#Comparison: {
+	// What is compared: "Runtime" gives "Runtime: TypeScript vs Rust".
+	title!: #Text
+	// The reference: the ratios are over its numbers.
+	against!: #ComparisonSide
+	sources!: [#ComparedSource, ...#ComparedSource]
+}
+
+#ComparisonSide: {
+	_side
+}
+
+#ComparedSource: {
+	_side
+
+	// What to know when reading its ratios.
+	note?: string | null
+}
+
+_side: {
+	// A bench source.
+	source!: string
+	// What to call it; default: the source's title.
+	name?: #Text
+	// Default: "instructions".
+	metric?: #Text
 }

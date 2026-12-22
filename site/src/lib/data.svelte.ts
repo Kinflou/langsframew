@@ -1,4 +1,4 @@
-// Reads the dataset described in DATA.md (format 7) and nothing else.
+// Reads the dataset described in DATA.md (format 8) and nothing else.
 // Every file is fetched at most once and kept in memory.
 import { resolve } from '$app/paths';
 
@@ -30,8 +30,6 @@ export interface ManifestSource {
 /** `site` in the sources file (DATA.md). */
 export interface Site {
 	title: string;
-	/** The bench source the ratio page compares against. */
-	baseline: { source: string; name: string } | null;
 }
 /** A declared `project`: what owns a catalog, and what components are part of (DATA.md "Projects"). */
 export interface ProjectInfo {
@@ -69,11 +67,12 @@ export const byType = (components: ComponentInfo[]) =>
 		.map((g) => ({ ...g, list: components.filter((c) => c.type === g.type) }))
 		.filter((g) => g.list.length);
 export const RATIOS = 'Benchmark ratios';
-export const ratioTitle = (p: Site) => (p.baseline ? `${RATIOS} to ${p.baseline.name}` : RATIOS);
 export interface Manifest {
 	format: number;
 	generated: string;
 	site: Site;
+	/** The declared comparisons, a pair each. */
+	comparisons: Comparison[];
 	projects: ProjectInfo[];
 	matrices: MatrixInfo[];
 	sources: ManifestSource[];
@@ -81,22 +80,29 @@ export interface Manifest {
 	/** The overview cards' data: one small file (DATA.md "Summary"). */
 	summary: string;
 }
-/** A bench source against the reference: the ratio page opened on the pair. */
-export interface Comparison {
-	other: string;
-	reference: string;
-	label: string;
-	href: string;
+/** One side of a comparison: a bench source, what it's called there, and the metric read. */
+export interface Side {
+	source: string;
+	name: string;
+	metric: string;
 }
-/** Every published bench source against the baseline (the first one when it isn't set or published). */
-export function comparisons(m: Manifest): Comparison[] {
-	const benches = m.sources.filter((s) => s.kind === 'bench' && s.status === 'ok');
-	const base = benches.find((s) => s.id === m.site.baseline?.source);
-	const ref = base ?? benches[0];
-	const reference = base ? m.site.baseline!.name : ref?.title;
-	return benches
-		.filter((s) => s !== ref)
-		.map((s) => ({ other: s.id, reference, label: `${s.title} vs ${reference}`, href: `/ratio/?other=${s.id}` }));
+/** A declared `comparison`'s pair: `source` measured against `against` (DATA.md "Comparisons"). */
+export interface Comparison {
+	title: string;
+	source: Side;
+	against: Side;
+	note: string | null;
+}
+export const pairId = (c: Comparison) => `${c.source.source}/${c.against.source}`;
+export const pairLabel = (c: Comparison) => `${c.title}: ${c.source.name} vs ${c.against.name}`;
+export const pairHref = (c: Comparison) => `/ratio/?other=${c.source.source}&ref=${c.against.source}`;
+/** What a ratio is a multiple of: the reference's metric, without its runner. */
+export const pairUnit = (c: Comparison) => c.against.metric.split('@')[0];
+/** Which side a ratio favours, in words. */
+export function ratioText(c: Comparison, ratio: number, better: 'higher' | 'lower' | null): string {
+	if (ratio.toFixed(2) === '1.00') return `${c.source.name} and ${c.against.name} use about the same.`;
+	const uses = `${c.source.name} uses ${ratio > 1 ? 'more' : 'fewer'}`;
+	return better ? `${uses}; ${better === 'lower' ? 'fewer' : 'more'} is better.` : `${uses}.`;
 }
 export interface CardSummary {
 	label: string;
@@ -314,7 +320,7 @@ interface Chunk {
 	spread?: ((number | null)[] | null)[];
 }
 
-export const FORMAT = 7;
+export const FORMAT = 8;
 
 const files = new Map<string, Promise<unknown>>();
 
@@ -348,10 +354,10 @@ export function loadManifest(): Promise<Manifest> {
 	});
 }
 
-/** Every ok source's card, and the bench sources' ratios to the reference, keyed by source id. */
+/** Every ok source's card, keyed by source id, and the comparisons' ratios, by `pairId`. */
 export interface Summary {
 	sources: Record<string, CardSummary>;
-	ratios: Record<string, { ratio: number; keys: number }>;
+	ratios: Record<string, { ratio: number; keys: number; better: 'higher' | 'lower' | null }>;
 }
 export function loadSummary(): Promise<Summary> {
 	return loadManifest().then((m) => fetchData<Summary>(m.summary));

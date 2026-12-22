@@ -5,10 +5,10 @@ import { gzipSync } from 'node:zlib';
 const DATA = new URL('../build/data/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('manifest.json', DATA), 'utf8')) as {
 	sources: { id: string; kind: string; matrix: string | null; status: string; index?: string }[];
+	comparisons: unknown[];
 };
 const ok = manifest.sources.filter((s) => s.status === 'ok');
 const bench = ok.find((s) => s.kind === 'bench');
-const twoBench = ok.filter((s) => s.kind === 'bench').length >= 2;
 const fuzz = ok.find((s) => s.kind === 'fuzz');
 // One page per newer kind: the first source of each (skipped when absent).
 const NEW_KINDS = ['size', 'compile', 'coverage', 'ci'];
@@ -61,7 +61,7 @@ const cardPages = (n: string) => n === 'overview' || n.startsWith('kind index');
 const pages: [string, string, boolean][] = [
 	['overview', '', false],
 	...(bench ? [['bench', `bench/${bench.id}/`, true] as [string, string, boolean]] : []),
-	...(twoBench ? [['ratio', 'ratio/', false] as [string, string, boolean]] : []),
+	...(manifest.comparisons.length ? [['ratio', 'ratio/', false] as [string, string, boolean]] : []),
 	...(fuzz ? [['fuzz', `fuzz/${fuzz.id}/`, true] as [string, string, boolean]] : []),
 	...matrices.map((m) => [`conformance ${m}`, `conformance/${m}/`, false] as [string, string, boolean]),
 	...NEW_KINDS.flatMap((k) => (firstOf[k] ? [[k, `${k}/${firstOf[k]!.id}/`, true] as [string, string, boolean]] : [])),

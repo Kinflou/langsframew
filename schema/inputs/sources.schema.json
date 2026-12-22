@@ -77,6 +77,91 @@
                 "title"
             ]
         },
+        "ComparedSource": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "metric": {
+                    "description": "Default: \"instructions\".",
+                    "$ref": "#/$defs/Text"
+                },
+                "name": {
+                    "description": "What to call it; default: the source's title.",
+                    "$ref": "#/$defs/Text"
+                },
+                "note": {
+                    "description": "What to know when reading its ratios.",
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "source": {
+                    "type": "string",
+                    "description": "A bench source."
+                }
+            },
+            "required": [
+                "source"
+            ]
+        },
+        "Comparison": {
+            "type": "object",
+            "description": "Benchmarks of the same work, compared (DATA.md \"Comparisons\").",
+            "additionalProperties": false,
+            "properties": {
+                "against": {
+                    "description": "The reference: the ratios are over its numbers.",
+                    "$ref": "#/$defs/ComparisonSide"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/ComparedSource"
+                    },
+                    "prefixItems": [
+                        {
+                            "$ref": "#/$defs/ComparedSource"
+                        }
+                    ],
+                    "minItems": 1
+                },
+                "title": {
+                    "description": "What is compared: \"Runtime\" gives \"Runtime: TypeScript vs Rust\".",
+                    "$ref": "#/$defs/Text"
+                }
+            },
+            "required": [
+                "against",
+                "sources",
+                "title"
+            ]
+        },
+        "ComparisonSide": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "metric": {
+                    "description": "Default: \"instructions\".",
+                    "$ref": "#/$defs/Text"
+                },
+                "name": {
+                    "description": "What to call it; default: the source's title.",
+                    "$ref": "#/$defs/Text"
+                },
+                "source": {
+                    "type": "string",
+                    "description": "A bench source."
+                }
+            },
+            "required": [
+                "source"
+            ]
+        },
         "Component": {
             "type": "object",
             "description": "A binary or library (DATA.md \"Components\").",
@@ -375,6 +460,12 @@
     "description": "`sources.yaml` (DATA.md \"Inputs\").",
     "additionalProperties": false,
     "properties": {
+        "comparison": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/Comparison"
+            }
+        },
         "component": {
             "type": "array",
             "items": {
@@ -403,22 +494,6 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-                "baseline": {
-                    "type": "object",
-                    "description": "The bench source the ratio page compares against.",
-                    "additionalProperties": false,
-                    "properties": {
-                        "name": {
-                            "type": "string"
-                        },
-                        "source": {
-                            "type": "string"
-                        }
-                    },
-                    "required": [
-                        "source"
-                    ]
-                },
                 "title": {
                     "$ref": "#/$defs/Text"
                 }

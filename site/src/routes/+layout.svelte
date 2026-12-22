@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { byType, comparisons, type ComponentInfo, type Kind, kindLabel, loadManifest, type Manifest, RATIOS, under } from '#lib/data.svelte.ts';
+	import { byType, type ComponentInfo, type Kind, kindLabel, loadManifest, type Manifest, pairHref, pairLabel, RATIOS, under } from '#lib/data.svelte.ts';
 
 	let { children } = $props();
 	let manifest = $state<Manifest | null>(null);
@@ -36,9 +36,9 @@
 		return { label: kindLabel(kind), href: `/${kind}/`, items };
 	}
 
-	// A kind's sections: its own, and after the benchmarks' the comparisons between them.
+	// A kind's sections: its own, and after the benchmarks' the declared comparisons.
 	function sections(m: Manifest, kind: Kind): Section[] {
-		const ratios = kind === 'bench' ? comparisons(m) : [];
+		const ratios = kind === 'bench' ? m.comparisons.map((c) => ({ href: pairHref(c), label: pairLabel(c) })) : [];
 		return ratios.length ? [section(m, kind), { label: RATIOS, href: '/ratio/', items: ratios }] : [section(m, kind)];
 	}
 
@@ -81,11 +81,10 @@
 	let path = $derived(!page.route.id || page.route.id === '/' ? '/' : `${page.route.id}/`);
 	const active = (e: Entry) => (e.href === '/' ? path === '/' : e.prefixes.some((p) => path.startsWith(p)));
 
-	/** Whether the page is `href`'s; a comparison's is also told by its source (`?other=<source>:<label>`). */
+	/** Whether the page is `href`'s; a comparison's is also told by its two sources (`?other=<source>:<label>`). */
 	function current(href: string) {
 		const u = new URL(under(href), page.url.href);
-		const other = u.searchParams.get('other');
-		return page.url.pathname === u.pathname && (!other || page.url.searchParams.get('other')?.split(':')[0] === other);
+		return page.url.pathname === u.pathname && [...u.searchParams].every(([k, v]) => page.url.searchParams.get(k)?.split(':')[0] === v);
 	}
 
 	// The open menu: hover opens it where there is hover, the caret toggles it, Escape,
