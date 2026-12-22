@@ -61,7 +61,8 @@ fn better(kind: &str, metric: &str, typ: &str) -> Option<&'static str> {
 
 /// Label `versions` (in order, `.cycle` set, a conformance source's judged),
 /// write the source's files under `<out>/sources/<id>/`, return the index's
-/// relative path. `tags` maps a released cycle to its tag.
+/// relative path. `tags` maps a released cycle to its tag; `steps` are a
+/// bench source's (see `steps::steps`).
 pub fn publish_source(
     out: &Path,
     src: &Meta,
@@ -69,6 +70,7 @@ pub fn publish_source(
     tags: &HashMap<String, Tag>,
     features: Option<&Features>,
     ledger: Option<&[Map<String, Value>]>,
+    steps: Option<&[Value]>,
 ) -> std::io::Result<String> {
     let base = format!("sources/{}", src.id);
     let mut count: HashMap<String, usize> = HashMap::new();
@@ -157,13 +159,14 @@ pub fn publish_source(
     }
 
     let rel: Vec<usize> = (0..versions.len()).filter(|&i| versions[i].release.is_some()).collect();
+    let steps = steps.map(|s| put(out, &base, "steps", &json!({ "steps": s }))).transpose()?;
 
     let index = json!({
         "id": src.id, "kind": src.kind, "title": src.title, "repo": src.repo, "repo_url": src.repo_url,
         "branch": src.branch, "path": src.path, "matrix": src.matrix,
         "versions": index_versions, "cycles": cycles, "releases": chunk("releases", &rel)?, "metrics": metrics,
         "features": features.filter(|_| src.kind == "conformance"),
-        "ledger": ledger, "evidence": src.evidence,
+        "ledger": ledger, "steps": steps, "evidence": src.evidence,
     });
 
     put(out, &base, "index", &index)

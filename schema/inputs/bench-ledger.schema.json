@@ -9,7 +9,7 @@
         }
     },
     "type": "object",
-    "description": "A bench source's ledger, `accepted-regressions.yaml` (DATA.md \"Ledgers\"):\nthe instruction-count growths its CI gate let through.",
+    "description": "A bench source's ledger, `accepted-regressions.yaml` (DATA.md \"Ledgers\"):\nthe gated metrics' limits, and the growths beyond them that its CI gate let\nthrough.",
     "additionalProperties": false,
     "properties": {
         "accepted": {
@@ -24,6 +24,9 @@
                     "max_percent": {
                         "type": "number"
                     },
+                    "metric": {
+                        "$ref": "#/$defs/Text"
+                    },
                     "pr": {
                         "type": "integer"
                     },
@@ -33,8 +36,17 @@
                 },
                 "required": [
                     "bench",
+                    "metric",
                     "pr"
                 ]
+            }
+        },
+        "limits": {
+            "type": "object",
+            "description": "Each gated metric's limit, in percent. Without it, the source has no steps.",
+            "additionalProperties": {
+                "type": "number",
+                "minimum": 0
             }
         },
         "removed": {

@@ -107,9 +107,10 @@ repository's default branch. There are two kinds:
 
 - **Conformance:** [acknowledged](#acknowledged) drops in claims, so a
   deliberate correction isn't shown as a [regression](#regressed).
-- **Benchmark** (`accepted-regressions.yaml`): slowdowns of more than 1% that
-  were accepted on purpose, and benchmarks removed or renamed, so the site
-  can tell an accepted [step](#step) from an unexplained one.
+- **Benchmark** (`accepted-regressions.yaml`): the [limits](#limit), the
+  slowdowns beyond them that were accepted on purpose, and benchmarks removed
+  or renamed, so the site can tell an accepted [step](#step) from an
+  unexplained one.
 
 [More](../understanding/ledgers.md) · [format](DATA.md#ledgers)
 
@@ -120,6 +121,13 @@ How far a [claim's](#claim) [evidence](#evidence) got on its feature's
 to the highest level whose checks pass, for a ladder with checked levels. Compared
 with [`requires`](#requires) to decide whether the claim is
 [proven](#proven).
+
+### Limit
+
+How far, in percent, a benchmark metric may move from one
+[version](#version) to the next before it's a [step](#step). The benchmark
+[ledger](#ledger) names one for each gated metric; a metric without one has
+no steps. Each version's limits are the ledger's at the commit it measured.
 
 ### Matrix
 
@@ -220,9 +228,10 @@ What an implementation *says* about a [feature](#feature) in a
 
 ### Step
 
-On a benchmark, a move of more than 1% in instruction count between two
-consecutive [versions](#version). A rise is *accepted* when the
-benchmark [ledger](#ledger) names it, otherwise *unexplained*.
+On a benchmark, a metric's move of more than its [limit](#limit) between two
+consecutive [versions](#version), judged by the earlier version's limits. A
+rise is *accepted* when the benchmark [ledger](#ledger) names it, otherwise
+*unexplained*.
 
 ### Subject
 

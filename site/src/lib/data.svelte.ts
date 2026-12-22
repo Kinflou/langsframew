@@ -1,4 +1,4 @@
-// Reads the dataset described in DATA.md (format 5) and nothing else.
+// Reads the dataset described in DATA.md (format 6) and nothing else.
 // Every file is fetched at most once and kept in memory.
 import { resolve } from '$app/paths';
 
@@ -124,6 +124,8 @@ export interface Index {
 	features: Record<string, Feature> | null;
 	/** Bench: the accepted-regressions ledger; conformance: acknowledged regressions (DATA.md "Ledgers"). */
 	ledger?: (LedgerEntry | AckEntry)[] | null;
+	/** Bench: the steps file, when its ledger names limits (DATA.md "Steps"). */
+	steps: string | null;
 	/** Conformance: the sources its claims' `fuzzed_by` and `benched_by` keys are in (DATA.md "Evidence"). */
 	evidence: { fuzz: string | null; bench: string | null } | null;
 }
@@ -248,10 +250,23 @@ export interface LedgerEntry {
 	kind: 'accepted' | 'removed';
 	pr: number;
 	bench: string;
+	metric: string | null;
 	max_percent: number | null;
 	renamed_to: string | null;
 	reason: string | null;
 	version: number | null;
+}
+/** A bench metric's move beyond its limit (DATA.md "Steps"); `entry` indexes the index's `ledger`. */
+export interface Step {
+	version: number;
+	bench: string;
+	metric: string;
+	from: number;
+	to: number;
+	percent: number;
+	limit: number;
+	status: 'accepted' | 'unexplained' | 'improvement';
+	entry: number | null;
 }
 interface Chunk {
 	versions: number[];
@@ -260,7 +275,7 @@ interface Chunk {
 	spread?: ((number | null)[] | null)[];
 }
 
-export const FORMAT = 5;
+export const FORMAT = 6;
 
 const files = new Map<string, Promise<unknown>>();
 

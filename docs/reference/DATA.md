@@ -50,7 +50,8 @@ source:
     path: rust.bench.json
     # bench and conformance, optional: the ledger, read from the repo's default
     # branch (its tip): accepted regressions (bench) or acknowledged ones
-    # (conformance); see "Ledgers"
+    # (conformance); see "Ledgers". A bench ledger's limits are read at each
+    # version's commit (see "Steps")
     ledger: runtime/core/benches/accepted-regressions.yaml
     # optional: where a key's file is, when its name says (see "Locations");
     # `{key}` is the key, `repo` defaults to the source's
@@ -210,6 +211,7 @@ never carried into the shard otherwise.
   sources/<id>/index.<hash>.json
   sources/<id>/releases.<hash>.json
   sources/<id>/cycle-<cycle>.<hash>.json
+  sources/<id>/steps.<hash>.json      # bench, when its ledger names limits
   sources/<id>/v/<version id>.<hash>.json
 ```
 
@@ -223,7 +225,7 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 5,
+  "format": 6,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
   "site": { "title": "Example Observatory",
@@ -338,7 +340,9 @@ sources file's order, and `members` is the file's path.
                  "group": "rpc", "param": null, "better": "lower" } ],
   "features": null,
   "ledger": [ { "kind": "accepted", "pr": 76, "bench": "framing/decode/jsonrpc@1/16",
-                "max_percent": 1.1, "renamed_to": null, "reason": "…", "version": 12 } ]
+                "metric": "instructions", "max_percent": 1.1, "renamed_to": null,
+                "reason": "…", "version": 12 } ],
+  "steps": "sources/runtime-bench/steps.<hash>.json"
 }
 ```
 
@@ -376,6 +380,9 @@ sources file's order, and `members` is the file's path.
 
 - `ledger` (bench and conformance): the source's ledger entries, `null` when
   the sources file names none (see "Ledgers").
+
+- `steps` (bench): the path of the source's steps file, `null` when no
+  version's ledger names `limits`, and for other kinds (see "Steps").
 
 
 ### Chunks: `cycle-<cycle>.<hash>.json` and `releases.<hash>.json`
@@ -431,15 +438,19 @@ Input (format 1, today's `rust.bench.json`):
 
 #### Ledgers
 
-A bench repo's `accepted-regressions.yaml` records the instruction-count
-growths over 1% that its CI gate let through: `accepted` entries
-(`pr`, `bench`, `max_percent`, `reason`) and `removed` ones (`pr`,
-`bench`, `renamed_to`?, `reason`). The collector reads the file at the tip of
+A bench repo's `accepted-regressions.yaml` names its `limits`, and records
+the growths beyond them that its CI gate let through: `accepted` entries
+(`pr`, `bench`, `metric`, `max_percent`, `reason`) and `removed` ones (`pr`,
+`bench`, `renamed_to`?, `reason`). `limits` maps each gated metric, named as
+the dataset names it (`instructions`, `wall_ns@<runner>`), to its limit in
+percent, 0 or more (see "Steps"). The collector reads the file at the tip of
 the repo's `default_branch` and writes a `ledger` entry for each, accepted
 first, in file order:
-`{ "kind": "accepted" | "removed", "pr", "bench", "max_percent", "renamed_to", "reason", "version" }`
-(`max_percent` is `null` on removals, `renamed_to` on acceptances; a missing
-`reason` is `null`).
+`{ "kind": "accepted" | "removed", "pr", "bench", "metric", "max_percent", "renamed_to", "reason", "version" }`
+(`metric` and `max_percent` are `null` on removals, `renamed_to` on
+acceptances; a missing `reason` is `null`). An `accepted` entry without
+`metric`, or `limits` that aren't such a map, make it a ledger that doesn't
+parse.
 
 `version` is the index (into `versions`) of the first version whose measured
 `commit` contains the pull request's merge, or `null` when there is none (not
@@ -457,10 +468,35 @@ request's merge or from `commit` itself; it decides where the entry applies
 (see "Verdicts"). Acknowledge with the change that dropped the claim, so the
 entry applies from the version that measured it.
 
-The site marks a **step**, a move of more than 1% between two consecutive
-versions, on instruction counts only (a metric without a `@<runner>`: wall time
-is noise). A rise at version `i` of bench `b` is *accepted* when an `accepted`
-entry has `bench` = `b` and `version` = `i`, otherwise *unexplained*.
+#### Steps
+
+A **step** is a bench metric's move of more than its limit between two
+consecutive versions. Limits are read by version: each version's are the
+ledger's `limits` at its measured `commit`, and the move from version `i - 1`
+to `i` is judged by version `i - 1`'s, the ones the changes after it were
+gated by. A ledger missing at a commit names no limits there, nor does one
+that doesn't parse there (with a warning). So a metric without a limit has no
+steps, and neither has a source whose ledger never names `limits`. A limit
+on a metric that no version reports is a warning.
+
+They're in their own file, `steps.<hash>.json` (the index's `steps`), which
+the site loads after the chart is drawn: a history can have many of them.
+In version order, then by bench and metric:
+
+```json
+{ "steps": [ { "version": 12, "bench": "framing/decode/jsonrpc@1/16", "metric": "instructions",
+               "from": 4718, "to": 4769, "percent": 1.08, "limit": 1,
+               "status": "accepted", "entry": 0 } ] }
+```
+
+- `version` is `i`; `from` and `to` are the values at `i - 1` and `i`. Both
+  must be numbers, and `from` not 0.
+- `percent` is the change, in percent of `from`; `limit` is the limit that
+  judged it.
+- `status`: a rise is `accepted` when an `accepted` entry has its `bench` and
+  `metric` and `version` = `i`, and `entry` is that entry's index in `ledger`;
+  otherwise it's `unexplained`, and `entry` is `null`. A drop is an
+  `improvement`.
 
 
 ### `fuzz`

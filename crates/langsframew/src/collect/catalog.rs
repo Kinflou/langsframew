@@ -248,8 +248,26 @@ pub fn expand_tests(features: &mut Features, suite: Option<&[String]>) -> Result
     Ok(())
 }
 
-/// The accepted-regressions ledger's entries, without their version.
+/// A bench ledger's `limits`: each gated metric's limit, in percent.
+pub type Limits = BTreeMap<String, f64>;
+
+/// A bench ledger's `limits` (DATA.md "Ledgers"), or None when it names none.
+pub fn limits(doc: &Value) -> Result<Option<Limits>> {
+    let Some(limits) = doc.get("limits") else { return Ok(None) };
+    let bad = || "`limits` maps metric names to percentages, 0 or more".to_string();
+    let limits = limits.as_object().ok_or_else(bad)?;
+
+    limits
+        .iter()
+        .map(|(m, p)| p.as_f64().filter(|p| *p >= 0.0 && !m.is_empty()).map(|p| (m.clone(), p)).ok_or_else(bad))
+        .collect::<Result<_>>()
+        .map(Some)
+}
+
+/// The accepted-regressions ledger's entries, without their version; its
+/// `limits` are checked, and read at each version by `limits`.
 pub fn normalise_ledger(doc: &Value) -> Result<Vec<Map<String, Value>>> {
+    limits(doc)?;
     let mut out = Vec::new();
     for kind in ["accepted", "removed"] {
         for e in tables(doc, kind)? {
@@ -257,9 +275,14 @@ pub fn normalise_ledger(doc: &Value) -> Result<Vec<Map<String, Value>>> {
             else {
                 return Err(format!("a `{kind}` entry without `pr` or `bench`"));
             };
+            let metric = text(e, "metric").filter(|_| kind == "accepted");
+            if kind == "accepted" && metric.is_none() {
+                return Err("an `accepted` entry without `metric`".into());
+            }
             let max = e.get("max_percent").filter(|m| kind == "accepted" && m.is_number());
             let renamed = text(e, "renamed_to").filter(|_| kind == "removed");
-            let entry = json!({"kind": kind, "pr": pr, "bench": bench, "max_percent": max, "renamed_to": renamed, "reason": text(e, "reason")});
+            let entry = json!({"kind": kind, "pr": pr, "bench": bench, "metric": metric, "max_percent": max,
+                               "renamed_to": renamed, "reason": text(e, "reason")});
             out.push(entry.as_object().expect("an object").clone());
         }
     }
@@ -399,6 +422,39 @@ mod tests {
             json!({"acknowledged": {}}),
         ] {
             assert!(normalise_acknowledged(&doc).is_err(), "{doc}");
+        }
+    }
+
+    #[test]
+    fn bench_ledgers() {
+        let doc = json!({"limits": {"instructions": 1, "wall_ns@dedicated": 0.5},
+                         "accepted": [{"pr": 7, "bench": "a", "metric": "instructions", "max_percent": 1.5}],
+                         "removed": [{"pr": 8, "bench": "b", "metric": "instructions", "renamed_to": "c"}]});
+        assert_eq!(
+            limits(&doc),
+            Ok(Some(Limits::from([("instructions".into(), 1.0), ("wall_ns@dedicated".into(), 0.5)])))
+        );
+        assert_eq!(limits(&json!({"accepted": []})), Ok(None));
+        let entries: Vec<Value> = normalise_ledger(&doc).unwrap().into_iter().map(Value::Object).collect();
+        assert_eq!(
+            entries,
+            [
+                json!({"kind": "accepted", "pr": 7, "bench": "a", "metric": "instructions", "max_percent": 1.5,
+                       "renamed_to": null, "reason": null}),
+                json!({"kind": "removed", "pr": 8, "bench": "b", "metric": null, "max_percent": null,
+                       "renamed_to": "c", "reason": null})
+            ]
+        );
+
+        for doc in [
+            json!({"limits": {"instructions": -1}}),
+            json!({"limits": {"instructions": "1%"}}),
+            json!({"limits": {"": 1}}),
+            json!({"limits": [1]}),
+            json!({"limits": null}),
+            json!({"accepted": [{"pr": 7, "bench": "a", "max_percent": 1.5}]}),
+        ] {
+            assert!(normalise_ledger(&doc).is_err(), "{doc}");
         }
     }
 

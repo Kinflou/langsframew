@@ -46,7 +46,8 @@
 		fmtV,
 		spanGaps = false,
 		onpick,
-		onrange
+		onrange,
+		onrendered
 	}: {
 		xs: number[];
 		ys: (number | null | undefined)[][];
@@ -71,6 +72,8 @@
 		spanGaps?: boolean;
 		onpick?: (x: number) => void;
 		onrange?: (lo: number, hi: number) => void;
+		/** Called once, after the first draw with data: when to fetch what can wait. */
+		onrendered?: () => void;
 	} = $props();
 
 	let el: HTMLDivElement;
@@ -286,6 +289,7 @@
 							firstDraw = true;
 							mark('chart-rendered');
 							(window as unknown as { __chartRendered: number }).__chartRendered = performance.now();
+							onrendered?.();
 						}
 					}
 				],

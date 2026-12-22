@@ -1,11 +1,15 @@
 package inputs
 
 // A bench source's ledger, `accepted-regressions.yaml` (DATA.md "Ledgers"):
-// the instruction-count growths its CI gate let through.
+// the gated metrics' limits, and the growths beyond them that its CI gate let
+// through.
 #BenchLedger: {
+	// Each gated metric's limit, in percent. Without it, the source has no steps.
+	limits?: {[string]: number & >=0}
 	accepted: [...{
 		pr!:          int
 		bench!:       string
+		metric!:      #Text
 		max_percent?: number
 		reason?:      string
 	}]

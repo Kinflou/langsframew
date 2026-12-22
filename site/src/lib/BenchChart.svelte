@@ -3,7 +3,7 @@
 	import VirtualTable from './VirtualTable.svelte';
 	import FileLink from './FileLink.svelte';
 	import VersionPicker from './VersionPicker.svelte';
-	import { fmtAxis, fmtPct, fmtUnit, unitLabel, type LedgerEntry, type Location, type Source } from './data.svelte';
+	import { fetchData, fmtAxis, fmtPct, fmtUnit, unitLabel, type LedgerEntry, type Location, type Source, type Step as IndexStep } from './data.svelte';
 	import { MAX_SERIES, SERIES, pickItems } from './pick';
 	import type { Ctx } from './SourcePage.svelte';
 	import { UrlState } from './url.svelte';
@@ -145,41 +145,46 @@
 	let fmtY = $derived((v: number) => fmtAxis(v, unit));
 	let fmtV = $derived((v: number) => fmtUnit(v, unit));
 
-	// Steps (DATA.md "Ledgers"): instruction counts that moved more than 1%
-	// from the previous version, within the visible range; a rise is accepted
-	// when the repo's ledger has an entry for that bench at that version.
-	const STEP_PCT = 1;
-	const ledger = new Map<string, LedgerEntry>();
-	for (const e of S.index.ledger ?? []) if (e.kind === 'accepted' && e.version !== null) ledger.set(`${e.version}\u0000${e.bench}`, e);
-	const stepped = (i: number) => S.index.kind === 'bench' && metrics[i].type === 'number' && !metrics[i].metric.includes('@');
-	type Status = 'accepted' | 'unexplained' | 'improvement';
+	// Steps (DATA.md "Steps"): moves beyond the ledger's limits, as the
+	// collector found them, within the visible range. Their file can be large,
+	// so it's fetched once the chart is drawn.
+	type Status = IndexStep['status'];
 	interface Step {
 		i: number;
 		v: number;
 		from: number;
 		to: number;
 		pct: number;
+		limit: number;
 		status: Status;
 		entry: LedgerEntry | undefined;
 	}
-	function stepsOf(i: number, lo: number, hi: number): Step[] {
-		const col = src.columns[i];
-		const out: Step[] = [];
-		for (let v = Math.max(1, lo); v <= hi; v++) {
-			const a = col[v - 1],
-				b = col[v];
-			if (typeof a !== 'number' || typeof b !== 'number' || a === 0) continue;
-			const pct = ((b - a) / Math.abs(a)) * 100;
-			if (Math.abs(pct) <= STEP_PCT) continue;
-			const entry = pct > 0 ? ledger.get(`${v}\u0000${metrics[i].key}`) : undefined;
-			out.push({ i, v, from: a, to: b, pct, entry, status: pct < 0 ? 'improvement' : entry ? 'accepted' : 'unexplained' });
-		}
-		return out;
+	let byMetric = $state.raw(new Map<number, Step[]>());
+	function loadSteps() {
+		if (!S.index.steps) return;
+		const metricOf = new Map(metrics.map((m, i) => [`${m.key}\u0000${m.metric}`, i]));
+		const ledger = (S.index.ledger ?? []) as LedgerEntry[];
+		fetchData<{ steps: IndexStep[] }>(S.index.steps).then(
+			(f) => {
+				const by = new Map<number, Step[]>();
+				for (const s of f.steps) {
+					const i = metricOf.get(`${s.bench}\u0000${s.metric}`);
+					if (i === undefined) continue;
+					const entry = s.entry === null ? undefined : ledger[s.entry];
+					const step = { i, v: s.version, from: s.from, to: s.to, pct: s.percent, limit: s.limit, status: s.status, entry };
+					const of = by.get(i);
+					if (of) of.push(step);
+					else by.set(i, [step]);
+				}
+				byMetric = by;
+			},
+			() => {}
+		);
 	}
+	const stepsOf = (i: number, lo: number, hi: number) => (byMetric.get(i) ?? []).filter((s) => s.v >= lo && s.v <= hi);
 	let steps = $derived.by(() => {
-		void src.rev;
 		const out: Step[] = [];
-		for (const i of filtered) if (stepped(i)) out.push(...stepsOf(i, range[0], range[1]));
+		for (const i of filtered) out.push(...stepsOf(i, range[0], range[1]));
 		return out.sort((x, y) => y.v - x.v || Math.abs(y.pct) - Math.abs(x.pct));
 	});
 	const DOT: Record<Status, { color: string; fill: boolean }> = {
@@ -187,10 +192,7 @@
 		accepted: { color: '--text-secondary', fill: false },
 		improvement: { color: '--good', fill: false }
 	};
-	let dots = $derived.by<Dot[]>(() => {
-		void src.rev;
-		return selected.flatMap(([i], s) => (stepped(i) ? stepsOf(i, range[0], range[1]).map((st) => ({ x: st.v, s, ...DOT[st.status] })) : []));
-	});
+	let dots = $derived<Dot[]>(selected.flatMap(([i], s) => stepsOf(i, range[0], range[1]).map((st) => ({ x: st.v, s, ...DOT[st.status] }))));
 	let counts = $derived({
 		unexplained: steps.filter((s) => s.status === 'unexplained').length,
 		accepted: steps.filter((s) => s.status === 'accepted').length
@@ -250,7 +252,7 @@
 
 <div class="panel">
 	{#if selected.length === 0}<p class="muted">Select series in the table below.</p>{/if}
-	<Chart {xs} {ys} {series} {xLabel} {marks} {pins} {dots} {spreads} xRange={range} {onrange} yLabel={unitLabel(unit)} {fmtY} {fmtV} onpick={(x) => ctx.open(x)} />
+	<Chart {xs} {ys} {series} {xLabel} {marks} {pins} {dots} {spreads} xRange={range} {onrange} yLabel={unitLabel(unit)} {fmtY} {fmtV} onpick={(x) => ctx.open(x)} onrendered={loadSteps} />
 </div>
 
 {#if pins.length && selected.length}
@@ -298,19 +300,26 @@
 </VirtualTable>
 
 {#if S.index.kind === 'bench'}
-	<h2>Steps over {STEP_PCT}%</h2>
-	<p class="secondary">
-		Instruction counts that moved more than {STEP_PCT}% from the previous version, in the shown range:
-		{counts.unexplained} unexplained rises, {counts.accepted} accepted by the
-		{#if S.index.ledger}ledger{:else}ledger (none configured){/if}, {steps.length - counts.unexplained - counts.accepted} drops.
-		On the chart: <span class="key"><span class="dot fill"></span>unexplained</span>
-		<span class="key"><span class="dot acc"></span>accepted</span> <span class="key"><span class="dot imp"></span>drop</span>.
-	</p>
+	<h2>Steps</h2>
+	{#if S.index.steps}
+		<p class="secondary">
+			Moves beyond the ledger's limits from the previous version, in the shown range:
+			{counts.unexplained} unexplained rises, {counts.accepted} accepted by the ledger,
+			{steps.length - counts.unexplained - counts.accepted} drops.
+			On the chart: <span class="key"><span class="dot fill"></span>unexplained</span>
+			<span class="key"><span class="dot acc"></span>accepted</span> <span class="key"><span class="dot imp"></span>drop</span>.
+		</p>
+	{:else}
+		<p class="secondary">
+			A step is a move beyond a limit the benchmark ledger names; {#if S.index.ledger}this source's ledger names none{:else}this
+				source has no ledger{/if}, so nothing is marked.
+		</p>
+	{/if}
 	{#if steps.length}
 		<div data-testid="steps">
 			<VirtualTable rows={steps} height={Math.min(300, 36 + steps.length * 28)}>
 				{#snippet header()}
-					<tr><th>version</th><th>series</th><th class="num">from</th><th class="num">to</th><th class="num">Δ%</th><th>status</th></tr>
+					<tr><th>version</th><th>series</th><th class="num">from</th><th class="num">to</th><th class="num">Δ%</th><th class="num">limit</th><th>status</th></tr>
 				{/snippet}
 				{#snippet row(st: Step)}
 					<tr>
@@ -319,6 +328,7 @@
 						<td class="num">{fmtUnit(st.from, metrics[st.i].unit)}</td>
 						<td class="num">{fmtUnit(st.to, metrics[st.i].unit)}</td>
 						<td class="num {st.pct > 0 ? 'up-bad' : 'down-good'}">{fmtPct(st.pct)}</td>
+						<td class="num">{st.limit}%</td>
 						<td title={st.entry?.reason ?? ''}>
 							{#if st.status === 'accepted' && st.entry}
 								accepted (ledger: {st.entry.reason ?? 'no reason'}, <a href="{S.index.repo_url}/pull/{st.entry.pr}">#{st.entry.pr}</a>)
