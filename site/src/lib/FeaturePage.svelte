@@ -2,13 +2,15 @@
 	// /conformance/<matrix>/<feature>/: one feature of a matrix across every column on
 	// it. What proves it, each column's claim at its newest version with the tests behind
 	// it, the fuzz targets and benchmarks it names (DATA.md "Evidence"), how the verdicts
-	// moved, the components that claim it and the acknowledged drops.
+	// moved, the components that claim it and the acknowledged drops. An id that is only
+	// the first part of features' ids gets their group's page (FeatureGroup).
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import Code from './Code.svelte';
 	import Tests from './Tests.svelte';
 	import Flags from './Flags.svelte';
+	import FeatureGroup, { membersOf } from './FeatureGroup.svelte';
 	import VerdictStrip from './VerdictStrip.svelte';
 	import { featureHref, fmtNum, loadManifest, loadMembers, loadSource, parseSubject, shortCommit, shortDate, under, whyText, type AckEntry, type Claim, type ComponentInfo, type ConfShard, type Feature, type Location, type ManifestSource, type Source, type Value } from './data.svelte';
 
@@ -116,6 +118,8 @@
 	});
 	/** Its parts (DATA.md "Composition"), in catalog order. */
 	let parts = $derived(Object.entries(catalog).filter(([, f]) => f.parent === feature));
+	/** The features of the group it names, when it isn't a feature itself. */
+	let members = $derived(info || columns.length ? [] : membersOf(catalog, feature));
 	const titleOf = (id: string) => (catalog[id]?.title ?? id).replaceAll('`', '');
 
 	function value(c: Column, i: number | undefined, vi: number): Value | undefined {
@@ -266,10 +270,10 @@
 <svelte:head><title>{title} · {matrix} conformance · {page.data.site.title}</title></svelte:head>
 
 <p class="muted crumbs">
-	<a href={under('/conformance/')}>Conformance</a> / <a href={under(`/conformance/${matrix}/`)}>{matrix}</a>{#if info?.parent}{' '}/ <a href={featureHref(matrix, info.parent)}>{titleOf(info.parent)}</a>{:else if group}{' '}/ {group}{/if}
+	<a href={under('/conformance/')}>Conformance</a> / <a href={under(`/conformance/${matrix}/`)}>{matrix}</a>{#if info?.parent}{' '}/ <a href={featureHref(matrix, info.parent)}>{titleOf(info.parent)}</a>{:else if group}{' '}/ <a href={featureHref(matrix, group)}>{group}</a>{/if}
 </p>
 <h1>{title}</h1>
-<p class="muted mono">{feature}{#if info?.optional}{' '}· optional: an implementation may leave it out{/if}{#if info?.retired}{' '}· retired: no longer in the catalog{/if}</p>
+{#if !members.length}<p class="muted mono">{feature}{#if info?.optional}{' '}· optional: an implementation may leave it out{/if}{#if info?.retired}{' '}· retired: no longer in the catalog{/if}</p>{/if}
 {#if info?.description}<p class="secondary">{info.description}</p>{/if}
 {#if err}<p class="error">{err}</p>{/if}
 {#each unpublished as u (u.id)}
@@ -278,6 +282,8 @@
 
 {#if !loaded}
 	{#if !err}<p class="muted">loading…</p>{/if}
+{:else if members.length}
+	<FeatureGroup {matrix} {catalog} {members} {srcs} />
 {:else if !columns.length && !info}
 	<p class="muted">No feature "{feature}" on the {matrix} matrix.</p>
 {:else}

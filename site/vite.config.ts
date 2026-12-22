@@ -17,11 +17,13 @@ function entries() {
 	for (const s of manifest.sources ?? []) {
 		if (s.kind !== 'conformance') out.push(`/${s.kind}/${s.id}/`);
 		if (s.kind === 'conformance' && s.matrix) out.push(`/conformance/${s.matrix}/`);
-		// One page per feature of its catalog.
+		// One page per feature of its catalog, and per group of them.
 		const index = s.index && new URL(`./static/data/${s.index}`, import.meta.url);
 		if (s.kind === 'conformance' && s.matrix && index && existsSync(index))
-			for (const f of Object.keys(JSON.parse(readFileSync(index, 'utf8')).features ?? {}))
-				out.push(`/conformance/${s.matrix}/${f.split('/').map(encodeURIComponent).join('/')}/`);
+			for (const f of Object.keys(JSON.parse(readFileSync(index, 'utf8')).features ?? {})) {
+				const path = f.split('/').map(encodeURIComponent);
+				out.push(`/conformance/${s.matrix}/${path.join('/')}/`, `/conformance/${s.matrix}/${path[0]}/`);
+			}
 	}
 	return [...new Set(out)];
 }
