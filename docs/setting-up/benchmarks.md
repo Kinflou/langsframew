@@ -170,8 +170,9 @@ gate:
       run: |
         git fetch -q --depth 1 origin "$BASE"
         git worktree add "$RUNNER_TEMP/base" "$BASE"
+        git worktree add "$RUNNER_TEMP/head" HEAD
         (cd "$RUNNER_TEMP/base" && ./bench.sh "$RUNNER_TEMP/base.bench.json")
-        ./bench.sh "$RUNNER_TEMP/head.bench.json"
+        (cd "$RUNNER_TEMP/head" && ./bench.sh "$RUNNER_TEMP/head.bench.json")
     - name: Gate
       env:
         PR: ${{ github.event.pull_request.number }}
@@ -184,7 +185,9 @@ gate:
 ```
 
 `./bench.sh` stands for your harness and the script after it that writes the
-report. Run the gate from a plain `pull_request` trigger, never
+report. Both sides are benched from worktrees on paths of the same length: a
+build can hold its checkout's path, and the path's length can move counts.
+Run the gate from a plain `pull_request` trigger, never
 `pull_request_target`: it needs only `contents: read`.
 
 Each value of a metric the base's ledger limits is compared with the base's:
@@ -294,11 +297,13 @@ jobs:
 - **Instruction counts** are Callgrind's total `Ir`. **Wall time** is
   Criterion's mean, recorded with `runner`, and with its confidence
   interval's width over it as the spread.
-- **The gate** benches the base first, in a worktree, then the head, each
-  into its own target directory. A bench binary's path is in its arguments,
-  and its length moves some counts, so both paths are the same length. A
-  target the base doesn't have is skipped there, so it's recorded only. Wall
-  time is measured on the head alone: it's never gated.
+- **The gate** benches the base first, then the head, each from a worktree
+  and into a target directory of its own. Both pairs of paths are the same
+  length, since lengths move counts: Gungraun builds the checkout's path into
+  the bench binary, and the binary's path is in its arguments. So the head is
+  the checkout's commit, without changes an earlier step made. A target the
+  base doesn't have is skipped there, so it's recorded only. Wall time is
+  measured on the head alone: it's never gated.
 - **After the gate,** the `report` output of `gate-rust-bench` is the head's
   report, for a summary section of your own, or empty when the head didn't
   bench. The gate's step fails when the gate does, so give yours
