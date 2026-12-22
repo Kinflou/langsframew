@@ -366,7 +366,8 @@ sources file's order, and `members` is the file's path.
   payload-size families line up; `null` otherwise.
 
 - `better` is `"higher"`, `"lower"` or `null`: which direction is an improvement
-  (see "Which way is better"). `null` for `verdict` and `state` rows.
+  (see "Which way is better"). `null` for `verdict` and `state` rows,
+  and for a number that is neither.
 
 - `unit` is `null` for `verdict` and `state` rows. Fuzz units: `executions`,
   `inputs` (corpus), `findings`, `s` (seconds), `cases`. A format-2 bench
@@ -980,10 +981,11 @@ GitHub REST API (`GET /repos/{owner}/{repo}/actions/runs`, token from
 ### Which way is better
 
 The site needs to know whether a rise is good or bad: `coverage`, and fuzz
-`executions` and `corpus`, are higher-is-better; every other number is
-lower-is-better. The collector writes the answer into each metric row as
-`better`; `verdict` and `state` rows have `null`. (A ci `attempts` count is
-lower-is-better like the rest.)
+`executions` and `corpus`, are higher-is-better; fuzz `seconds` and `cases`
+are neither, as they say how long and how much a run tested; every other
+number is lower-is-better. The collector writes the answer into each metric
+row as `better`; `verdict` and `state` rows have `null`. (A ci `attempts`
+count is lower-is-better like the rest.)
 
 
 ## Running

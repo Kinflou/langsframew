@@ -9,11 +9,11 @@
 		ignored: 'var(--neutral)',
 		unsupported: 'var(--serious)'
 	};
-	/** Proven claims (supported ones, without verdicts) in a tally. */
-	export const provenOf = (t: Map<string, number>) => (t.get('proven') ?? 0) + (t.get('supported') ?? 0);
 </script>
 
 <script lang="ts">
+	import { provenOf } from './conformance';
+
 	// One column's verdict counts over its versions, stacked; a click picks the nearest version.
 	let {
 		title,

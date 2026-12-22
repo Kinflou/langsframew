@@ -473,6 +473,11 @@ export class Source {
 			}
 		return [lo, hi];
 	}
+	/** A cycle's range as a chart shows it: never a single version, which has no line. */
+	chartRange(ci: number): [number, number] {
+		const [lo, hi] = this.cycleRange(ci);
+		return hi > lo ? [lo, hi] : [Math.max(0, lo - 1), Math.max(hi, 1)];
+	}
 	/** More than one metric name (a bench with e.g. `instructions` and `instructions-opt`). */
 	multiMetric: boolean;
 	/** A row's name: the key, with the metric when it isn't the plain instruction count or the source has several. */
@@ -485,6 +490,12 @@ export class Source {
 }
 
 const sources = new Map<string, Promise<Source>>();
+/** A source with its releases and newest cycle loaded. */
+export async function openSource(id: string): Promise<Source> {
+	const s = await loadSource(id);
+	await s.loadInitial();
+	return s;
+}
 export async function loadSource(id: string): Promise<Source> {
 	let p = sources.get(id);
 	if (!p) {
@@ -499,6 +510,11 @@ export async function loadSource(id: string): Promise<Source> {
 	}
 	return p;
 }
+
+/** An error as a page shows it. */
+export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Whether a metric or family of `group` is in `filter`: that group or one under it; '' is every group. */
+export const inGroup = (group: string | null, filter: string) => !filter || group === filter || !!group?.startsWith(filter + '/');
 
 export function shortCommit(c: string) {
 	return c.slice(0, 8);
@@ -519,6 +535,7 @@ export function betterOf(m: Metric, kind: Kind): 'higher' | 'lower' | null {
 	if (m.better !== undefined) return m.better;
 	if (m.type !== 'number') return null;
 	if (kind === 'coverage' || (kind === 'fuzz' && (m.metric === 'executions' || m.metric === 'corpus'))) return 'higher';
+	if (kind === 'fuzz' && (m.metric === 'seconds' || m.metric === 'cases')) return null;
 	return 'lower';
 }
 /** 1 when an increase is a regression, -1 when a decrease is, 0 when neither. */
@@ -567,4 +584,11 @@ export function fmtPct(p: number | null): string {
 /** Marks for the budget test. */
 export function mark(name: string) {
 	if (typeof performance !== 'undefined') performance.mark(name);
+}
+/** The time from the last version pick to its comparison being shown. */
+export function markCompared() {
+	if (!performance.getEntriesByName('pick-input').length) return;
+	mark('compare-done');
+	performance.measure('compare-switch', 'pick-input', 'compare-done');
+	performance.clearMarks('pick-input');
 }

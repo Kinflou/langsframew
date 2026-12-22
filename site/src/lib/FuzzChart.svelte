@@ -1,10 +1,12 @@
 <script lang="ts">
+	import RangeSelect from './RangeSelect.svelte';
+	import { Locations } from './locations.svelte';
 	import { untrack } from 'svelte';
 	import Chart, { type SeriesSpec } from './Chart.svelte';
 	import VerdictStrip from './VerdictStrip.svelte';
 	import FileLink from './FileLink.svelte';
-	import { fmtNum, type Location, type Source } from './data.svelte';
-	import { MAX_SERIES, SERIES } from './pick';
+	import { fmtNum, type Source } from './data.svelte';
+	import { MAX_SERIES, SERIES, freeSlot } from './pick';
 	import type { Ctx } from './SourcePage.svelte';
 
 	let { src, ctx }: { src: Source; ctx: Ctx } = $props();
@@ -24,8 +26,7 @@
 	function toggle(t: string) {
 		if (t in slots) delete slots[t];
 		else {
-			const used = new Set(Object.values(slots));
-			const free = SERIES.findIndex((_, k) => !used.has(k));
+			const free = freeSlot(Object.values(slots));
 			if (free >= 0) slots[t] = free;
 		}
 	}
@@ -33,11 +34,7 @@
 	let shownTargets = $derived(targets.filter((t) => !ctx.text || t.toLowerCase().includes(ctx.text.toLowerCase())));
 	let selected = $derived(Object.entries(slots).sort((x, y) => x[1] - y[1]));
 
-	function cycleRange(ci: number): [number, number] {
-		const [lo, hi] = S.cycleRange(ci);
-		return hi > lo ? [lo, hi] : [Math.max(0, lo - 1), Math.max(hi, 1)];
-	}
-	let range = $state<[number, number]>(cycleRange(S.index.cycles.length - 1));
+	let range = $state<[number, number]>(S.chartRange(S.index.cycles.length - 1));
 	let rangeSel = $state(String(S.index.cycles.length - 1));
 	function setRange(v: string) {
 		rangeSel = v;
@@ -45,7 +42,7 @@
 			range = [0, Math.max(1, versions.length - 1)];
 			src.loadAll();
 		} else {
-			range = cycleRange(Number(v));
+			range = src.chartRange(Number(v));
 			src.loadCycle(Number(v));
 		}
 	}
@@ -79,16 +76,10 @@
 	const unit = (k: string) => metrics.find((m) => m.metric === k)?.unit ?? k;
 	// Each target's file at the opened version, else the newest (DATA.md "Locations").
 	let at = $derived(ctx.at ?? versions.length - 1);
-	let locs = $state<Record<string, Location>>({});
-	$effect(() => {
-		const v = at;
-		S.shard<{ locations?: Record<string, Location> }>(v).then(
-			(sh) => {
-				if (v === at) locs = sh.locations ?? {};
-			},
-			() => {}
-		);
-	});
+	const locs = new Locations(
+		() => src,
+		() => at
+	);
 </script>
 
 <div class="row">
@@ -97,15 +88,7 @@
 			{#each kinds as k (k)}<option value={k}>{k}</option>{/each}
 		</select>
 	</label>
-	<label>range
-		<select value={rangeSel} onchange={(e) => setRange(e.currentTarget.value)}>
-			{#each src.index.cycles as c, ci (c.id)}
-				<option value={String(ci)}>{c.id === 'unreleased' ? 'unreleased (since the last release)' : `cycle → ${c.id}`}</option>
-			{/each}
-			<option value="all">all history</option>
-			{#if rangeSel === 'zoom'}<option value="zoom">zoomed</option>{/if}
-		</select>
-	</label>
+	<RangeSelect cycles={src.index.cycles} value={rangeSel} onpick={setRange} />
 	<span class="muted">Gaps are runs where the target didn't run. Click a point to open that version.</span>
 </div>
 
@@ -121,7 +104,7 @@
 				<input type="checkbox" checked={t in slots} disabled={!(t in slots) && selected.length >= MAX_SERIES} onchange={() => toggle(t)} />
 				{#if t in slots}<span class="swatch" style:background="var({SERIES[slots[t]]})"></span>{/if}
 				{t}
-				<FileLink loc={locs[t]} />
+				<FileLink loc={locs.of[t]} />
 			</label>
 		{/each}
 	</div>
@@ -160,8 +143,5 @@
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
-	}
-	.small {
-		font-size: 12px;
 	}
 </style>

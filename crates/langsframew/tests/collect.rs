@@ -1053,6 +1053,8 @@ fn better_elsewhere() {
     assert_eq!(b("t1", "executions"), "higher");
     assert_eq!(b("t1", "corpus"), "higher");
     assert_eq!(b("t1", "findings"), "lower");
+    assert_eq!(b("t1", "seconds"), Value::Null);
+    assert_eq!(b("proptest", "cases"), Value::Null);
     assert_eq!(b("proptest/p_ok", "verdict"), Value::Null);
     let wire = load(out, "wire").1.unwrap();
     assert!(wire["metrics"].as_array().unwrap().iter().all(|m| m["better"].is_null()));

@@ -1,8 +1,9 @@
 <script lang="ts">
 	// A against B: one array lookup per metric over already-loaded chunks.
+	import { Locations } from './locations.svelte';
 	import VirtualTable from './VirtualTable.svelte';
 	import FileLink from './FileLink.svelte';
-	import { fmtUnit, fmtPct, fmtSpread, mark, type Location, type Metric, type Source, type Value } from './data.svelte';
+	import { fmtUnit, fmtPct, fmtSpread, inGroup, markCompared, type Metric, type Source, type Value } from './data.svelte';
 
 	let {
 		src,
@@ -46,7 +47,7 @@
 		const t = text.toLowerCase();
 		for (let i = 0; i < ms.length; i++) {
 			const m = ms[i];
-			if (group && m.group !== group && !(m.group ?? '').startsWith(group + '/')) continue;
+			if (!inGroup(m.group, group)) continue;
 			const name = src.nameOf(m);
 			if (t && !name.toLowerCase().includes(t)) continue;
 			const col = src.columns[i];
@@ -73,25 +74,15 @@
 	});
 
 	// Each key's file at B (DATA.md "Locations").
-	let locs = $state<Record<string, Location>>({});
-	$effect(() => {
-		const v = b;
-		src.shard<{ locations?: Record<string, Location> }>(v).then(
-			(sh) => {
-				if (v === b) locs = sh.locations ?? {};
-			},
-			() => {}
-		);
-	});
+	const locs = new Locations(
+		() => src,
+		() => b
+	);
 
 	let ready = $derived((void src.rev, src.hasVersion(a) && src.hasVersion(b)));
 	$effect(() => {
 		void rows;
-		if (ready && performance.getEntriesByName('pick-input').length) {
-			mark('compare-done');
-			performance.measure('compare-switch', 'pick-input', 'compare-done');
-			performance.clearMarks('pick-input');
-		}
+		if (ready) markCompared();
 	});
 	function cls(p: number | null, dir: number) {
 		if (p === null || p === 0 || dir === 0) return '';
@@ -109,7 +100,7 @@
 		{/snippet}
 		{#snippet row(r: Row)}
 			<tr>
-				<td title={r.name}>{r.name} <FileLink loc={locs[r.key]} /></td>
+				<td title={r.name}>{r.name} <FileLink loc={locs.of[r.key]} /></td>
 				<td class="num">{fmtUnit(r.va, r.unit)}{#if r.sa != null}<span class="pm"> {fmtSpread(r.sa)}</span>{/if}</td>
 				<td class="num">{fmtUnit(r.vb, r.unit)}{#if r.sb != null}<span class="pm"> {fmtSpread(r.sb)}</span>{/if}</td>
 				<td class="num {cls(r.d, r.dir)}">{r.d === null ? (r.changed ? 'changed' : '') : fmtUnit(r.d, r.unit === '%' ? 'pp' : r.unit, true)}</td>
@@ -127,8 +118,5 @@
 	.pm {
 		color: var(--text-muted);
 		font-size: 11px;
-	}
-	.small {
-		font-size: 12px;
 	}
 </style>

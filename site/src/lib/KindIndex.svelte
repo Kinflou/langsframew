@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import SourceCards from './SourceCards.svelte';
-	import { kindLabel, loadManifest, type Kind, type ManifestSource } from './data.svelte';
+	import { errText, kindLabel, loadManifest, type Kind, type ManifestSource } from './data.svelte';
 
 	let { kind }: { kind: Kind } = $props();
 	let sources = $state<ManifestSource[] | null>(null);
@@ -11,7 +11,7 @@
 	onMount(() => {
 		loadManifest().then(
 			(m) => (sources = m.sources.filter((s) => s.kind === kind)),
-			(e) => (err = String(e))
+			(e) => (err = errText(e))
 		);
 	});
 </script>

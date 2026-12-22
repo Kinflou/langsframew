@@ -5,7 +5,7 @@
 	import { page } from '$app/state';
 	import Chart, { type SeriesSpec } from './Chart.svelte';
 	import VerdictStrip from './VerdictStrip.svelte';
-	import { fmtAxis, fmtUnit, loadSource, shortCommit, shortDate, type Source } from './data.svelte';
+	import { fmtAxis, fmtUnit, errText, openSource, shortCommit, shortDate, type Source } from './data.svelte';
 	import { SERIES } from './pick';
 	import { UrlState } from './url.svelte';
 
@@ -14,12 +14,9 @@
 	let src = $state<Source | null>(null);
 	let err = $state('');
 	onMount(() => {
-		loadSource(id).then(
-			async (s) => {
-				await s.loadInitial();
-				src = s;
-			},
-			(e) => (err = String(e.message ?? e))
+		openSource(id).then(
+			(s) => (src = s),
+			(e) => (err = errText(e))
 		);
 	});
 
@@ -222,8 +219,5 @@
 	.swatch.ring {
 		outline: 2px solid var(--text-primary);
 		outline-offset: -2px;
-	}
-	.small {
-		font-size: 12px;
 	}
 </style>

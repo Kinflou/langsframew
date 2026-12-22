@@ -5,7 +5,7 @@
 	import VirtualTable from '#lib/VirtualTable.svelte';
 	import { pickItems } from '#lib/pick.ts';
 	import { page } from '$app/state';
-	import { fmtNum, fmtRatio, loadManifest, loadSource, ratioTitle, type ManifestSource, type Source, under } from '#lib/data.svelte.ts';
+	import { fmtNum, fmtRatio, errText, inGroup, loadManifest, openSource, ratioTitle, type ManifestSource, type Source, under } from '#lib/data.svelte.ts';
 
 	const REFERENCE = page.data.site.baseline?.source;
 	const url = new UrlState(['ref', 'other', 'metric']);
@@ -24,7 +24,7 @@
 	onMount(() => {
 		loadManifest().then(
 			(m) => (benches = m.sources.filter((s) => s.kind === 'bench' && s.status === 'ok')),
-			(e) => (err = String(e.message ?? e))
+			(e) => (err = errText(e))
 		);
 	});
 
@@ -49,12 +49,9 @@
 	$effect(() => {
 		for (const id of [refId, otherId]) {
 			if (!id || !enough || loaded[id]) continue;
-			loadSource(id).then(
-				async (s) => {
-					await s.loadInitial();
-					loaded[id] = s;
-				},
-				(e) => (err = String(e.message ?? e))
+			openSource(id).then(
+				(s) => (loaded[id] = s),
+				(e) => (err = errText(e))
 			);
 		}
 	});
@@ -81,8 +78,7 @@
 	});
 
 	async function pickSource(side: 'ref' | 'other', id: string) {
-		const s = await loadSource(id);
-		await s.loadInitial();
+		const s = await openSource(id);
 		loaded[id] = s;
 		url.set({ [side]: `${id}:${s.index.versions.at(-1)!.label}`, ...(side === 'other' ? { metric: null } : {}) });
 	}
@@ -169,7 +165,7 @@
 	let rows = $derived.by(() => {
 		const t = text.toLowerCase();
 		const out = joined.rows.filter(
-			(r) => (!fam || r.family === fam) && (!group || r.group === group || (r.group ?? '').startsWith(group + '/')) && (!t || r.name.toLowerCase().includes(t))
+			(r) => (!fam || r.family === fam) && inGroup(r.group, group) && (!t || r.name.toLowerCase().includes(t))
 		);
 		const s = desc ? -1 : 1;
 		out.sort((x, y) => (sortBy === 'key' ? s * x.name.localeCompare(y.name) : s * (x.ratio - y.ratio) || x.name.localeCompare(y.name)));
@@ -368,17 +364,10 @@
 			max-height: 180px;
 		}
 	}
-	.small {
-		font-size: 12px;
-	}
 	.link {
-		border: 0;
-		background: transparent;
-		padding: 0;
-		font: inherit;
 		font-weight: 600;
 		color: inherit;
-		cursor: pointer;
+		text-decoration: none;
 	}
 	.only ul {
 		max-height: 240px;
