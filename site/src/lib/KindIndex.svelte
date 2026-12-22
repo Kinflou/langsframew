@@ -14,7 +14,6 @@
 			(e) => (err = String(e))
 		);
 	});
-	let ratio = $derived(kind === 'bench' && (sources ?? []).filter((s) => s.status === 'ok').length >= 2);
 </script>
 
 <svelte:head><title>{kindLabel(kind)} · {page.data.site.title}</title></svelte:head>
@@ -23,7 +22,7 @@
 {#if err}<p class="error">{err}</p>{/if}
 {#if sources}
 	<p class="secondary">{sources.length} {sources.length === 1 ? 'source' : 'sources'}</p>
-	{#if sources.length}<SourceCards {sources} {ratio} />{:else}<p class="muted">No sources of this kind.</p>{/if}
+	{#if sources.length}<SourceCards {sources} />{:else}<p class="muted">No sources of this kind.</p>{/if}
 {:else if !err}
 	<p class="muted">loading…</p>
 {/if}

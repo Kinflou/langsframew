@@ -217,9 +217,60 @@ pub fn read_json(path: &Path) -> std::io::Result<Value> {
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
 
-/// One small file with every ok source's card; returns its relative path.
-pub fn write_summary(out: &Path, entries: &[Value]) -> std::io::Result<String> {
+/// A bench source's id and its latest version's numbers, by metric and key.
+type Bench = (String, HashMap<String, HashMap<String, f64>>);
+
+fn latest(id: &str, index: &Value, cols: &Cols) -> Bench {
+    let last = index["versions"].as_array().expect("versions").len() as u64 - 1;
+    let mut metrics: HashMap<String, HashMap<String, f64>> = HashMap::new();
+
+    for (m, col) in index["metrics"].as_array().expect("metrics").iter().zip(cols) {
+        let name = |k: &str| m[k].as_str().expect("a name").to_string();
+        let numbers = metrics.entry(name("metric")).or_default();
+
+        if let Some(x) = col.get(&last).and_then(Value::as_f64) {
+            numbers.insert(name("key"), x);
+        }
+    }
+
+    (id.to_string(), metrics)
+}
+
+/// Each bench source's instruction counts over the reference's, at their
+/// latest versions, as the ratio page opens on them. The reference is the
+/// baseline, or the first source when it isn't set or published.
+fn ratios(benches: &[Bench], baseline: Option<&str>) -> Map<String, Value> {
+    let Some(reference) = benches.iter().find(|b| Some(b.0.as_str()) == baseline).or(benches.first()) else {
+        return Map::new();
+    };
+    let mut out = Map::new();
+
+    for (id, metrics) in benches.iter().filter(|b| b.0 != reference.0) {
+        let metric = if metrics.contains_key("instructions-opt") { "instructions-opt" } else { "instructions" };
+        let (Some(ours), Some(theirs)) = (reference.1.get("instructions"), metrics.get(metric)) else { continue };
+        let mut logs: Vec<f64> = ours
+            .iter()
+            .filter_map(|(k, r)| Some((r, theirs.get(k)?)))
+            .filter(|(r, o)| **r > 0.0 && **o > 0.0)
+            .map(|(r, o)| (o / r).ln())
+            .collect();
+        // Summed in one order, so the same input gives the same bytes.
+        logs.sort_by(f64::total_cmp);
+
+        if !logs.is_empty() {
+            let mean = (logs.iter().sum::<f64>() / logs.len() as f64).exp();
+            out.insert(id.clone(), json!({"ratio": (mean * 1e6).round() / 1e6, "keys": logs.len()}));
+        }
+    }
+
+    out
+}
+
+/// One small file with every ok source's card and the bench sources' ratios;
+/// returns its relative path.
+pub fn write_summary(out: &Path, entries: &[Value], site: &Value) -> std::io::Result<String> {
     let mut cards = Map::new();
+    let mut benches = Vec::new();
 
     for e in entries.iter().filter(|e| e["status"] == "ok") {
         let index = read_json(&out.join(e["index"].as_str().expect("an index path")))?;
@@ -232,10 +283,18 @@ pub fn write_summary(out: &Path, entries: &[Value]) -> std::io::Result<String> {
             .flatten()
             .map(|row| versions.iter().copied().zip(row.as_array().into_iter().flatten().cloned()).collect())
             .collect();
-        cards.insert(e["id"].as_str().expect("an id").to_string(), card_summary(&index, &cols));
+        let id = e["id"].as_str().expect("an id");
+
+        if e["kind"] == "bench" {
+            benches.push(latest(id, &index, &cols));
+        }
+
+        cards.insert(id.to_string(), card_summary(&index, &cols));
     }
 
-    put(out, "sources", "summary", &json!({ "sources": cards }))
+    let ratios = ratios(&benches, site["baseline"]["source"].as_str());
+
+    put(out, "sources", "summary", &json!({"sources": cards, "ratios": ratios}))
 }
 
 #[cfg(test)]
@@ -251,6 +310,24 @@ mod tests {
         assert_eq!((out[0], out[39]), (ys[0], ys[499]));
         let gaps: Vec<Option<f64>> = (0..200).map(|k| (k % 2 == 1).then_some(1.0)).collect();
         assert_eq!(lttb(&gaps, SPARK_POINTS), vec![Some(1.0); 40]);
+    }
+
+    #[test]
+    fn ratios_to_the_reference() {
+        let bench = |id: &str, metrics: Value| -> Bench { (id.into(), serde_json::from_value(metrics).unwrap()) };
+        let benches = [
+            bench("ts", json!({"instructions": {"a": 900.0}, "instructions-opt": {"a": 20.0, "b": 80.0, "x": 5.0}})),
+            bench("rust", json!({"instructions": {"a": 10.0, "b": 10.0, "zero": 0.0}})),
+            bench("go", json!({"instructions": {"a": 30.0, "zero": 4.0}})),
+            bench("wall", json!({"ns": {"a": 1.0}})),
+        ];
+        let r = ratios(&benches, Some("rust"));
+        // The optimizing tier when there is one; only shared keys, and never over zero.
+        assert_eq!(Value::from(r), json!({"ts": {"ratio": 4.0, "keys": 2}, "go": {"ratio": 3.0, "keys": 1}}));
+        // Without a published baseline, the first source.
+        let r = ratios(&benches[1..], Some("gone"));
+        assert_eq!(Value::from(r), json!({"go": {"ratio": 3.0, "keys": 1}}));
+        assert!(ratios(&benches[..1], None).is_empty() && ratios(&[], None).is_empty());
     }
 
     #[test]

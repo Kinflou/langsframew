@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { KINDS, type Kind, loadManifest, type Manifest, ratioTitle, under } from '#lib/data.svelte.ts';
+	import { comparisons, KINDS, type Kind, loadManifest, type Manifest, RATIOS, under } from '#lib/data.svelte.ts';
 
 	let { children } = $props();
 	let manifest = $state<Manifest | null>(null);
@@ -16,7 +16,7 @@
 	/** A header entry: a link, a menu, or both. `prefixes` are the routes it is active on. */
 	type Entry = { label: string; href?: string; prefixes: string[]; sections: Section[] };
 
-	// Kinds that read together share a menu; a group with one kind present is that kind.
+	// Kinds that read together share a menu; a group with one section is that section.
 	const GROUPS: { label: string; kinds: Kind[] }[] = [
 		{ label: 'Performance', kinds: ['bench', 'size', 'compile'] },
 		{ label: 'Testing', kinds: ['conformance', 'fuzz', 'coverage'] },
@@ -34,9 +34,13 @@
 		} else {
 			items = sources.map((s) => ({ href: `/${kind}/${s.id}/`, label: s.title, note: s.status === 'ok' ? undefined : s.status }));
 		}
-		if (kind === 'bench' && sources.filter((s) => s.status === 'ok').length >= 2)
-			items.push({ href: '/ratio/', label: ratioTitle(m.site) });
 		return { label: kindLabel(kind), href: `/${kind}/`, items };
+	}
+
+	// A kind's sections: its own, and after the benchmarks' the comparisons between them.
+	function sections(m: Manifest, kind: Kind): Section[] {
+		const ratios = kind === 'bench' ? comparisons(m) : [];
+		return ratios.length ? [section(m, kind), { label: RATIOS, href: '/ratio/', items: ratios }] : [section(m, kind)];
 	}
 
 	let nav = $derived.by(() => {
@@ -53,11 +57,12 @@
 		for (const g of GROUPS) {
 			const kinds = g.kinds.filter((k) => m.sources.some((s) => s.kind === k));
 			const prefixes = kinds.flatMap((k) => (k === 'bench' ? ['/bench/', '/ratio/'] : [`/${k}/`]));
-			if (kinds.length === 1) {
-				const { label, href, items } = section(m, kinds[0]);
+			const all = kinds.flatMap((k) => sections(m, k));
+			if (all.length === 1) {
+				const { label, href, items } = all[0];
 				entries.push({ label: label!, href, prefixes, sections: [{ items }] });
-			} else if (kinds.length) {
-				entries.push({ label: g.label, prefixes, sections: kinds.map((k) => section(m, k)) });
+			} else if (all.length) {
+				entries.push({ label: g.label, prefixes, sections: all });
 			}
 		}
 		return entries;
@@ -66,6 +71,13 @@
 	// The route, without the base path: `/bench/[source]` → `/bench/[source]/`.
 	let path = $derived(!page.route.id || page.route.id === '/' ? '/' : `${page.route.id}/`);
 	const active = (e: Entry) => (e.href === '/' ? path === '/' : e.prefixes.some((p) => path.startsWith(p)));
+
+	/** Whether the page is `href`'s; a comparison's is also told by its source (`?other=<source>:<label>`). */
+	function current(href: string) {
+		const u = new URL(under(href), page.url.href);
+		const other = u.searchParams.get('other');
+		return page.url.pathname === u.pathname && (!other || page.url.searchParams.get('other')?.split(':')[0] === other);
+	}
 
 	// The open menu: hover opens it where there is hover, the caret toggles it, Escape,
 	// a click outside, leaving it by keyboard, or navigating closes it.
@@ -137,7 +149,7 @@
 								<div class="section">
 									{#if s.label}<a class="heading" href={under(s.href!)}>{s.label}</a>{/if}
 									{#each s.items as it (it.href)}
-										<a href={under(it.href)} class:current={page.url.pathname === under(it.href)}>
+										<a href={under(it.href)} class:current={current(it.href)}>
 											{it.label}{#if it.note}<span class="note">{it.note}</span>{/if}
 										</a>
 									{/each}

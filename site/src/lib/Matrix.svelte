@@ -497,9 +497,7 @@
 					{#if g.heading}
 						<tr class="grp">
 							<th>
-								<button class="grpbtn" aria-expanded={open} onclick={() => (open ? folded.add(g.name) : folded.delete(g.name))}>
-									<span class="caret">▾</span>{g.name || 'other'}<span class="muted">{live(g.feats)}</span>
-								</button>
+								<button class="fold" aria-expanded={open} aria-label="{open ? 'hide' : 'show'} the features of {g.name || 'other'}" onclick={() => (open ? folded.add(g.name) : folded.delete(g.name))}><span class="caret">▾</span></button>{#if g.name}<a class="flink" href={featureHref(matrix, g.name)}>{g.name}</a>{:else}<strong>other</strong>{/if}{' '}<span class="muted">{live(g.feats)}</span>
 							</th>
 							{#each columns as c (c.k + c.subject)}<td>{@render rollup(tally(c, g.feats, atVs[c.k]))}</td>{/each}
 						</tr>
@@ -764,15 +762,6 @@
 	.matrix .grp td {
 		padding-top: 8px;
 		background: var(--surface-2);
-	}
-	.grpbtn {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		border: 0;
-		background: none;
-		padding: 0;
-		font-weight: 600;
 	}
 	.caret {
 		display: inline-block;

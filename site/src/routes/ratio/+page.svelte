@@ -5,7 +5,7 @@
 	import VirtualTable from '#lib/VirtualTable.svelte';
 	import { pickItems } from '#lib/pick.ts';
 	import { page } from '$app/state';
-	import { fmtNum, loadManifest, loadSource, ratioTitle, type ManifestSource, type Source } from '#lib/data.svelte.ts';
+	import { fmtNum, fmtRatio, loadManifest, loadSource, ratioTitle, type ManifestSource, type Source, under } from '#lib/data.svelte.ts';
 
 	const REFERENCE = page.data.site.baseline?.source;
 	const url = new UrlState(['ref', 'other', 'metric']);
@@ -15,6 +15,8 @@
 	let loaded = $state<Record<string, Source>>({});
 	let group = $state('');
 	let text = $state('');
+	/** The family picked in the list: the table shows only its keys. */
+	let picked = $state('');
 	let sortBy = $state<'ratio' | 'key'>('ratio');
 	let desc = $state(true);
 	let showOnly = $state(false);
@@ -97,6 +99,9 @@
 		r: number;
 		o: number;
 		ratio: number;
+		/** Its metric's index in each source. */
+		ri: number;
+		oi: number;
 	}
 	const family = (key: string) => key.split('/')[0];
 
@@ -111,10 +116,10 @@
 		const onlyOther: string[] = [];
 		if (!ready || !refSrc || !otherSrc || refV === null || otherV === null) return { rows, onlyRef, onlyOther };
 		void refSrc.rev, otherSrc.rev, metric;
-		const theirs = new Map<string, number>();
+		const theirs = new Map<string, { v: number; i: number }>();
 		otherSrc.index.metrics.forEach((m, i) => {
 			const v = otherSrc!.columns[i][otherV!];
-			if (m.metric === metric && typeof v === 'number') theirs.set(m.key, v);
+			if (m.metric === metric && typeof v === 'number') theirs.set(m.key, { v, i });
 		});
 		refSrc.index.metrics.forEach((m, i) => {
 			const r = refSrc!.columns[i][refV!];
@@ -124,7 +129,7 @@
 			const name = m.key;
 			if (o === undefined) onlyRef.push(name);
 			else if (r > 0) {
-				rows.push({ key: m.key, metric, name, group: m.group, family: family(m.key), r, o, ratio: o / r });
+				rows.push({ key: m.key, metric, name, group: m.group, family: family(m.key), r, o: o.v, ratio: o.v / r, ri: i, oi: o.i });
 			}
 		});
 		const have = new Set(refSrc.index.metrics.filter((m) => m.metric === 'instructions').map((m) => m.key));
@@ -143,15 +148,28 @@
 		for (const r of joined.rows) (fams.get(r.family) ?? fams.set(r.family, []).get(r.family)!).push(r);
 		return {
 			all: geomean(joined.rows),
-			families: [...fams].map(([name, rs]) => ({ name, n: rs.length, g: geomean(rs) })).sort((a, b) => a.name.localeCompare(b.name))
+			families: [...fams].map(([name, rs]) => ({ name, n: rs.length, g: geomean(rs) }))
 		};
 	});
 	let groups = $derived([...new Set(joined.rows.map((r) => r.group).filter((g): g is string => !!g))].sort());
 
+	// A family the picked sources don't share filters nothing.
+	let fam = $derived(summary.families.some((f) => f.name === picked) ? picked : '');
+
+	// The list is in the table's order.
+	let families = $derived.by(() => {
+		const s = desc ? -1 : 1;
+		const byName = (x: { name: string }, y: { name: string }) => x.name.localeCompare(y.name, undefined, { numeric: true });
+		return [...summary.families].sort((x, y) => (sortBy === 'key' ? s * byName(x, y) : s * ((x.g ?? 0) - (y.g ?? 0)) || byName(x, y)));
+	});
+
+	/** A source's page with one benchmark on the chart. */
+	const history = (s: Source, i: number) => under(`/bench/${s.index.id}/?s=${encodeURIComponent(s.seriesKey(i))}`);
+
 	let rows = $derived.by(() => {
 		const t = text.toLowerCase();
 		const out = joined.rows.filter(
-			(r) => (!group || r.group === group || (r.group ?? '').startsWith(group + '/')) && (!t || r.name.toLowerCase().includes(t))
+			(r) => (!fam || r.family === fam) && (!group || r.group === group || (r.group ?? '').startsWith(group + '/')) && (!t || r.name.toLowerCase().includes(t))
 		);
 		const s = desc ? -1 : 1;
 		out.sort((x, y) => (sortBy === 'key' ? s * x.name.localeCompare(y.name) : s * (x.ratio - y.ratio) || x.name.localeCompare(y.name)));
@@ -163,7 +181,6 @@
 		else ((sortBy = by), (desc = by === 'ratio'));
 	}
 	const arrow = (by: string) => (sortBy === by ? (desc ? ' ▾' : ' ▴') : '');
-	const fmtRatio = (x: number | null) => (x === null ? '–' : `${x.toFixed(2)}×`);
 	const titleOf = (id: string) => benches?.find((b) => b.id === id)?.title ?? id;
 </script>
 
@@ -217,19 +234,6 @@
 	{#if !ready}
 		<p class="muted">loading…</p>
 	{:else}
-		<div class="summary" data-testid="ratio-summary">
-			<div class="stat">
-				<div class="big" data-testid="ratio-geomean">{fmtRatio(summary.all)}</div>
-				<div class="muted small">geometric mean, {fmtNum(joined.rows.length)} keys</div>
-			</div>
-			{#each summary.families as f (f.name)}
-				<div class="stat">
-					<div class="mid">{fmtRatio(f.g)}</div>
-					<div class="muted small">{f.name} · {fmtNum(f.n)}</div>
-				</div>
-			{/each}
-		</div>
-
 		<div class="row">
 			<label>group
 				<select bind:value={group}>
@@ -238,28 +242,44 @@
 				</select>
 			</label>
 			<label>filter <input type="text" bind:value={text} placeholder="name contains…" /></label>
+			<span class="muted">Click a count to see that benchmark's history.</span>
 		</div>
 
-		<div data-testid="ratio-table">
-			<VirtualTable {rows} height={480} empty="No keys in common at these versions.">
-				{#snippet header()}
-					<tr>
-						<th><button type="button" class="link" onclick={() => sort('key')}>key{arrow('key')}</button></th>
-						<th class="num">{titleOf(refId)}</th>
-						<th class="num">{titleOf(otherId)}</th>
-						<th class="num"><button type="button" class="link" onclick={() => sort('ratio')}>ratio{arrow('ratio')}</button></th>
-					</tr>
-				{/snippet}
-				{#snippet row(r: Row)}
-					<tr>
-						<td title={r.name}>{r.name}</td>
-						<td class="num">{fmtNum(r.r)}</td>
-						<td class="num">{fmtNum(r.o)}</td>
-						<td class="num">{fmtRatio(r.ratio)}</td>
-					</tr>
-				{/snippet}
-			</VirtualTable>
+		<div class="split">
+			<div class="families" role="group" aria-label="families" data-testid="ratio-summary">
+				<button type="button" class="all" aria-pressed={!fam} onclick={() => (picked = '')}>
+					<span class="name">all <span class="muted">{fmtNum(joined.rows.length)}</span></span>
+					<span data-testid="ratio-geomean">{fmtRatio(summary.all)}</span>
+				</button>
+				{#each families as f (f.name)}
+					<button type="button" aria-pressed={fam === f.name} title={f.name} onclick={() => (picked = fam === f.name ? '' : f.name)}>
+						<span class="name">{f.name} <span class="muted">{fmtNum(f.n)}</span></span>
+						<span>{fmtRatio(f.g)}</span>
+					</button>
+				{/each}
+			</div>
+			<div data-testid="ratio-table">
+				<VirtualTable {rows} height={480} empty="No keys in common at these versions.">
+					{#snippet header()}
+						<tr>
+							<th><button type="button" class="link" onclick={() => sort('key')}>key{arrow('key')}</button></th>
+							<th class="num">{titleOf(refId)}</th>
+							<th class="num">{titleOf(otherId)}</th>
+							<th class="num"><button type="button" class="link" onclick={() => sort('ratio')}>ratio{arrow('ratio')}</button></th>
+						</tr>
+					{/snippet}
+					{#snippet row(r: Row)}
+						<tr>
+							<td title={r.name}>{r.name}</td>
+							<td class="num"><a href={history(refSrc, r.ri)}>{fmtNum(r.r)}</a></td>
+							<td class="num"><a href={history(otherSrc, r.oi)}>{fmtNum(r.o)}</a></td>
+							<td class="num">{fmtRatio(r.ratio)}</td>
+						</tr>
+					{/snippet}
+				</VirtualTable>
+			</div>
 		</div>
+		<p class="muted small">A family is the first part of its benchmarks' names; its ratio is their geometric mean.</p>
 
 		<p class="muted small" data-testid="ratio-only">
 			{fmtNum(joined.onlyRef.length)} keys only in {titleOf(refId)}, {fmtNum(joined.onlyOther.length)} only in {titleOf(otherId)}.
@@ -289,28 +309,64 @@
 		font-size: 13px;
 		max-width: 80ch;
 	}
-	.summary {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 10px;
-		margin: 12px 0;
+	/* The families beside the table, each scrolling on its own; above it when narrow. */
+	.split {
+		display: grid;
+		grid-template-columns: 240px minmax(0, 1fr);
+		gap: 12px;
+		align-items: start;
 	}
-	.stat {
-		padding: 8px 12px;
+	.families {
+		display: flex;
+		flex-direction: column;
+		max-height: 480px;
+		overflow-y: auto;
 		background: var(--surface-1);
 		border: 1px solid var(--border);
 		border-radius: 8px;
-		min-width: 110px;
 	}
-	.big {
-		font-size: 26px;
+	.families button {
+		display: flex;
+		justify-content: space-between;
+		gap: 12px;
+		flex: none;
+		padding: 4px 10px;
+		font: inherit;
+		color: inherit;
+		text-align: left;
+		background: var(--surface-1);
+		border: 0;
+		border-radius: 0;
+		font-variant-numeric: tabular-nums;
+		cursor: pointer;
+	}
+	.families button:hover {
+		background: var(--surface-2);
+	}
+	.families button[aria-pressed='true'] {
+		background: var(--surface-2);
+		box-shadow: inset 3px 0 var(--series-1);
+	}
+	.families .all {
+		position: sticky;
+		top: 0;
+		padding-block: 8px;
+		font-size: 16px;
 		font-weight: 700;
-		font-variant-numeric: tabular-nums;
+		border-bottom: 1px solid var(--border);
 	}
-	.mid {
-		font-size: 18px;
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
+	.name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	@media (max-width: 760px) {
+		.split {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.families {
+			max-height: 180px;
+		}
 	}
 	.small {
 		font-size: 12px;

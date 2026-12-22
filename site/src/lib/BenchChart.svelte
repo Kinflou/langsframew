@@ -22,8 +22,7 @@
 	// (keys, or `.<index>` when the keys would make a long URL), `?x=` the
 	// visible range as `<from label>..<to label>`.
 	const url = new UrlState(['s', 'x']);
-	const keyOf = (i: number) => (S.multiMetric ? `${metrics[i].key}~${metrics[i].metric}` : metrics[i].key);
-	const byKey = new Map(metrics.map((_, i) => [keyOf(i), i]));
+	const byKey = new Map(metrics.map((_, i) => [S.seriesKey(i), i]));
 	function decodeS(v: string | null): number[] {
 		if (v === null) return metrics.slice(0, 3).map((_, i) => i);
 		if (v === '~') return [];
@@ -36,7 +35,7 @@
 	}
 	function encodeS(is: number[]): string {
 		if (!is.length) return '~';
-		const keys = is.map(keyOf).join(',');
+		const keys = is.map((i) => S.seriesKey(i)).join(',');
 		return keys.length <= 240 ? keys : is.map((i) => `.${i}`).join(',');
 	}
 

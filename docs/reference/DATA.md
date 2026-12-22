@@ -273,7 +273,8 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
 { "sources": { "runtime-bench": {
     "label": "unreleased-dev.30", "date": "2026-11-07T10:18:12Z", "release": null,
     "spark": [1.4, 1.38, 1.2, 1.0], "sparkLabel": "geometric mean, relative to the newest version",
-    "badge": { "text": "no findings, all properties pass", "cls": "s-pass" } } } }
+    "badge": { "text": "no findings, all properties pass", "cls": "s-pass" } } },
+  "ratios": { "typescript-bench": { "ratio": 1.66, "keys": 1038 } } }
 ```
 
 - `label`, `date`, `release`: the latest version's (the last in `versions`).
@@ -289,6 +290,13 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
 - `badge`: the status line, `{ "text", "cls" }` (`cls` is a swatch class, or
   `""` for none), computed at the latest version; `null` for bench, or when
   the row it needs is missing.
+
+`ratios` has an entry per other `ok` bench source that shares benchmarks with
+the reference (the site's `baseline`, or the first `ok` bench source when that
+isn't set or published): `ratio` is the geometric mean, over the `keys`
+benchmarks both have, of its `instructions-opt` (or `instructions`, when it
+doesn't report that) divided by the reference's `instructions`, each at its
+latest version.
 
 
 ### Components
