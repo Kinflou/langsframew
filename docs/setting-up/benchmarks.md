@@ -6,16 +6,17 @@ over versions, compares any two versions, marks the versions where a number
 jumped, and compares sources with each other against a
 [baseline](../reference/glossary.md#baseline).
 
-There's no action that writes it: benchmark harnesses differ too much. Your
-harness, or a short script after it, writes the JSON, and `publish-report`
-publishes it. The exact format is in the
+For Rust benchmarks written with Gungraun, and Criterion for wall time,
+`report-rust-bench` writes it (see "Rust"). For any other harness, the
+harness or a short script after it writes the JSON. Either way,
+`publish-report` publishes it. The exact format is in the
 [data contract](../reference/DATA.md#bench).
 
 
 ## What to measure
 
 - **Instruction counts** (from Callgrind, through a harness such as
-  iai-callgrind) are the same on every run of the same code, on any machine.
+  Gungraun) are the same on every run of the same code, on any machine.
   A change of 1% is a real change, so they're the metric to put a limit on
   (see "Steps and the ledger").
 - **Wall time** depends on the machine and is noisy between runs. Record it
@@ -153,7 +154,8 @@ base's, and its exit status is the verdict. Gating is optional, and the site
 reads the ledger the same way with or without it.
 
 Bench the base and the head in the same job, so both run on the same
-machine, and write a bench report for each:
+machine, and write a bench report for each. For Gungraun's benchmarks,
+`gate-rust-bench` does all of it (see "Rust"); for any other harness:
 
 ```yaml
 gate:
@@ -222,3 +224,77 @@ entry to paste for each value that grew too much, and every value compared.
 Append your own sections to the job summary after it. Under GitHub Actions,
 failures, accepted regressions and removals are also annotations on the
 ledger's lines, and each failure goes to stderr as well.
+
+
+## Rust
+
+`report-rust-bench` writes the report, and `gate-rust-bench` benches a pull
+request's base and head and gates them. Both read instruction counts from
+[Gungraun](https://github.com/gungraun/gungraun) 0.20 (iai-callgrind's new
+name) and, when `wall-time` names a command, wall time from Criterion. Each
+has its inputs in its `action.yml`.
+
+```yaml
+jobs:
+  gate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
+      - run: cargo install --locked gungraun-runner --version 0.20.2
+      - uses: Kinflou/langsframew/.github/actions/gate-rust-bench@v0.7.0
+        with:
+          targets: comline-core parser_instructions   # one `<package> <bench>` per line
+          ledger: core/benches/accepted-regressions.yaml
+
+  publish:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
+      - run: cargo install --locked gungraun-runner --version 0.20.2
+      - uses: Kinflou/langsframew/.github/actions/report-rust-bench@v0.7.0
+        with:
+          output: reports/core.bench.json
+          targets: comline-core parser_instructions
+          wall-time: cargo bench -p comline-core --bench parser_time
+      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.7.0
+        with:
+          reports: reports/core.bench.json
+```
+
+- **The job** checks out the code and sets up the toolchain, valgrind and
+  `gungraun-runner`, which must be the version of the `gungraun` crate. In a
+  container, add `options: --security-opt seccomp=unconfined`: Gungraun
+  turns address randomization off with `setarch -R`, which Docker's default
+  seccomp profile refuses, and the benchmarks fail.
+- **Ids.** Gungraun's are `<group>/<function>`, then `/<case>` for a
+  benchmark with an id (`#[bench::n10(10)]`). A case id of one letter and
+  digits is the number (`n10` is `10`), so a family lines up. Criterion's
+  are its own, `<group>/<function>/<parameter>`. Name a Criterion benchmark
+  like its Gungraun one and both metrics are under one id. Two benchmarks
+  sharing an id are an error, which names both files.
+- **Ids Rust can't spell,** such as `framing/decode/jsonrpc@1/16`:
+  `rewrite-ids` names a command that rewrites a report's ids, given the
+  report's path. The gate runs the head's copy on both reports.
+- **Instruction counts** are Callgrind's total `Ir`. **Wall time** is
+  Criterion's mean, recorded with `runner`, and with its confidence
+  interval's width over it as the spread.
+- **The gate** benches the base first, in a worktree, then the head, each
+  into its own target directory. A bench binary's path is in its arguments,
+  and its length moves some counts, so both paths are the same length. A
+  target the base doesn't have is skipped there, so it's recorded only. Wall
+  time is measured on the head alone: it's never gated.
+
+Both run `langsframew report rust-bench`, which you can also run yourself:
+bench with `cargo bench --bench <target> -- --save-summary=json`, then name
+Gungraun's output directory with `--gungraun` (`target/gungraun`) and
+Criterion's with `--criterion` (`target/criterion`).

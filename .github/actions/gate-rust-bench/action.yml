@@ -1,0 +1,95 @@
+name: Gate Rust benchmarks
+description: >
+  On a pull request, bench the base and then the head with Gungraun, in this
+  job on this machine, write a bench report for each, and run `langsframew
+  gate bench` on them with the repository's ledger. The step fails when the
+  gate does, and its summary goes to the job's. The calling job checks out
+  the code and sets up the Rust toolchain, valgrind and `gungraun-runner`
+  (the version of the `gungraun` crate). Run it from a plain `pull_request`
+  trigger, never `pull_request_target`: it needs only `contents: read`.
+
+inputs:
+  targets:
+    description: >
+      The Gungraun bench targets, one `<package> <bench>` per line. The base
+      skips those it doesn't have, so a target the pull request adds is
+      recorded only.
+    required: true
+  ledger:
+    description: The ledger, from the repository's root, e.g. `core/benches/accepted-regressions.yaml`.
+    required: true
+  wall-time:
+    description: >
+      A command that benches wall time with Criterion, run once on the head,
+      e.g. `cargo bench -p core --bench parse_time`. Empty for none.
+    default: ''
+  runner:
+    description: A label for the machine class, recorded with each wall time.
+    default: github-hosted
+  rewrite-ids:
+    description: >
+      A command that rewrites a report's benchmark ids, given the report's
+      path as its last argument. It runs on both reports, the head's copy of
+      it. Empty for none.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/../install.sh"
+    - name: Bench the base
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        if [ -z "$BASE_SHA" ]; then
+          echo "::error::gate-rust-bench runs on pull requests"
+          exit 1
+        fi
+        tmp="$RUNNER_TEMP/langsframew-bench"
+        rm -rf "$tmp"
+        # In a container, the workspace may belong to another user than the job.
+        git() { command git -c safe.directory="$GITHUB_WORKSPACE" "$@"; }
+        git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch -q --depth 1 origin "$BASE_SHA"
+        git worktree add -q -f --detach "$tmp/base" "$BASE_SHA"
+        # Base and head build into separate target directories, on paths of
+        # the same length. In a shared one, the head's older source mtimes
+        # can make Cargo reuse the base's build; and a bench binary's path is
+        # in its arguments, where its length moves the heap and some counts.
+        (cd "$tmp/base" && GITHUB_SHA="$BASE_SHA" CARGO_TARGET_DIR="$tmp/base-target" GUNGRAUN_HOME="$tmp/base-gungraun" \
+          bash "$GITHUB_ACTION_PATH/../bench.sh" "$tmp/base.bench.json" --known)
+    - name: Bench the head
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.targets }}
+        WALL_TIME: ${{ inputs.wall-time }}
+        RUNNER_LABEL: ${{ inputs.runner }}
+      run: |
+        tmp="$RUNNER_TEMP/langsframew-bench"
+        CARGO_TARGET_DIR="$tmp/head-target" GUNGRAUN_HOME="$tmp/head-gungraun" CRITERION_HOME="$tmp/head-criterion" \
+          bash "$GITHUB_ACTION_PATH/../bench.sh" "$tmp/head.bench.json"
+    - name: Gate
+      shell: bash
+      env:
+        PR: ${{ github.event.pull_request.number }}
+        LEDGER: ${{ inputs.ledger }}
+        REWRITE_IDS: ${{ inputs.rewrite-ids }}
+      run: |
+        tmp="$RUNNER_TEMP/langsframew-bench"
+        reports=("$tmp/head.bench.json")
+        base=()
+        if [ -f "$tmp/base.bench.json" ]; then
+          reports+=("$tmp/base.bench.json")
+          base=(--base "$tmp/base.bench.json")
+        fi
+        if [ -n "$REWRITE_IDS" ]; then
+          for report in "${reports[@]}"; do
+            bash -c "$REWRITE_IDS \"\$1\"" rewrite-ids "$report"
+          done
+        fi
+        langsframew gate bench --pr "$PR" "${base[@]}" --head "$tmp/head.bench.json" \
+          --base-ledger "$tmp/base/$LEDGER" --ledger "$LEDGER" --markdown "$GITHUB_STEP_SUMMARY"

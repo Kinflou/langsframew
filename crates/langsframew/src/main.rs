@@ -92,6 +92,13 @@ enum Report {
     /// A `coverage` report from `cargo llvm-cov --json --summary-only`.
     RustCoverage(report::coverage::Args),
 
+    /// A `bench` report from Gungraun's summaries and Criterion's estimates.
+    RustBench(report::bench::Args),
+
+    /// The workspace's bench targets, `<package> <bench>` per line (for the bench actions).
+    #[command(hide = true)]
+    RustBenchTargets,
+
     /// A `fuzz` report from cargo-fuzz runs.
     #[command(subcommand)]
     Fuzz(Fuzz),
@@ -152,6 +159,8 @@ fn main() -> ExitCode {
             Report::Size(a) => report::size::main(&a),
             Report::RustCompile(a) => report::compile::main(&a),
             Report::RustCoverage(a) => report::coverage::main(&a),
+            Report::RustBench(a) => report::bench::main(&a),
+            Report::RustBenchTargets => report::bench::targets(),
             Report::Fuzz(Fuzz::Target(a)) => report::fuzz::target(&a),
             Report::Fuzz(Fuzz::Proptest(a)) => report::fuzz::proptest(&a),
             Report::Fuzz(Fuzz::Combine(a)) => report::fuzz::combine(&a),

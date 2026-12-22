@@ -492,8 +492,10 @@ Through GitHub Actions, as today:
 - **`publish-report`** commits a report to the producer's `reports` branch.
 - **`report-*`** measure things that are measured the same way everywhere
   (`report-size`, `report-fuzz`, `report-rust-compile`,
-  `report-rust-coverage`). Adapters for other ecosystems are added the same
-  way.
+  `report-rust-coverage`, `report-rust-bench`). Adapters for other
+  ecosystems are added the same way.
+- **`gate-rust-bench`** benches a pull request's base and head with Gungraun
+  and runs the bench gate on them, for repositories that want it.
 - **`build-site`** takes a config file and writes the static site, so a
   consumer needs only a config repository and a Pages workflow.
 

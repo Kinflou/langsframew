@@ -29,9 +29,10 @@ cargo run --release -- synthetic --scale 10 --out site/static/data
 | `report size` | `report-size` |
 | `report rust-compile` | `report-rust-compile` |
 | `report rust-coverage` | `report-rust-coverage` |
+| `report rust-bench` | `report-rust-bench` |
 | `report fuzz {target,proptest,combine}` | `report-fuzz` |
 | `publish` | `publish-report` |
-| `gate bench` | none: run it in your workflow (docs/setting-up/benchmarks.md) |
+| `gate bench` | `gate-rust-bench`, for Gungraun's benchmarks |
 
 `langsframew <subcommand> --help` lists each one's flags.
 

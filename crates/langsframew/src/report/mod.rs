@@ -1,6 +1,7 @@
 //! Producers: each writes one kind's report (DATA.md) for `publish` to
 //! commit. A failure is a message for stderr and exit status 1.
 
+pub mod bench;
 pub mod compile;
 pub mod coverage;
 pub mod fuzz;
