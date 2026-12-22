@@ -55,6 +55,8 @@ fn better(kind: &str, metric: &str, typ: &str) -> Option<&'static str> {
     match (kind, metric, typ) {
         (_, _, "verdict" | "state") => None,
         ("coverage", _, _) | ("fuzz", "executions" | "corpus", _) => Some("higher"),
+        // How long and how much a run tested, not how well it went.
+        ("fuzz", "seconds" | "cases", _) => None,
         _ => Some("lower"),
     }
 }

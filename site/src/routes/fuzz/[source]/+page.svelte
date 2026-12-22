@@ -4,7 +4,7 @@
 	import FuzzChart from '#lib/FuzzChart.svelte';
 	import Shard from '#lib/Shard.svelte';
 	import VirtualTable from '#lib/VirtualTable.svelte';
-	import { fmtNum, type Metric } from '#lib/data.svelte.ts';
+	import { fmtNum } from '#lib/data.svelte.ts';
 
 	interface Target {
 		seconds?: number | null;
@@ -18,12 +18,10 @@
 		proptest?: { cases?: number; properties?: Record<string, string>; error?: string } | null;
 	}
 	let id = $derived(page.params.source ?? '');
-	// executions and corpus: more is better; findings and verdicts: more is worse.
-	const direction = (m: Metric) => (m.metric === 'executions' || m.metric === 'corpus' ? -1 : m.metric === 'findings' ? 1 : 0);
 </script>
 
 {#key id}
-	<SourcePage {id} heading="Fuzzing" {direction}>
+	<SourcePage {id} heading="Fuzzing">
 		{#snippet chart(src, ctx)}
 			<FuzzChart {src} {ctx} />
 		{/snippet}

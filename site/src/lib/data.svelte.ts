@@ -519,6 +519,7 @@ export function betterOf(m: Metric, kind: Kind): 'higher' | 'lower' | null {
 	if (m.better !== undefined) return m.better;
 	if (m.type !== 'number') return null;
 	if (kind === 'coverage' || (kind === 'fuzz' && (m.metric === 'executions' || m.metric === 'corpus'))) return 'higher';
+	if (kind === 'fuzz' && (m.metric === 'seconds' || m.metric === 'cases')) return null;
 	return 'lower';
 }
 /** 1 when an increase is a regression, -1 when a decrease is, 0 when neither. */

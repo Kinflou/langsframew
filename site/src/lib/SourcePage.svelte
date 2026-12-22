@@ -15,7 +15,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { UrlState } from './url.svelte';
-	import { directionOf, loadSource, shortCommit, shortDate, type Metric, type Source } from './data.svelte';
+	import { directionOf, loadSource, shortCommit, shortDate, type Source } from './data.svelte';
 	import VersionPicker from './VersionPicker.svelte';
 	import DeltaTable from './DeltaTable.svelte';
 	import MultiGrid from './MultiGrid.svelte';
@@ -25,14 +25,12 @@
 		id,
 		heading,
 		chart,
-		detail,
-		direction
+		detail
 	}: {
 		id: string;
 		heading: string;
 		chart: Snippet<[Source, Ctx]>;
 		detail: Snippet<[Source, number]>;
-		direction?: (m: Metric) => number;
 	} = $props();
 
 	const url = new UrlState(['a', 'b', 'v', 'at']);
@@ -154,7 +152,7 @@
 		<VersionPicker name="b" {items} value={url.get('b')} onpick={(k) => url.set({ b: k })} />
 	</div>
 	{#if a !== null && b !== null}
-		<DeltaTable {src} {a} {b} {group} {threshold} {text} direction={direction ?? ((m) => directionOf(m, src!.index.kind))} />
+		<DeltaTable {src} {a} {b} {group} {threshold} {text} direction={(m) => directionOf(m, src!.index.kind)} />
 	{:else}
 		<p class="muted">Pick two versions.</p>
 	{/if}
