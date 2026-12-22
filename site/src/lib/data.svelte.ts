@@ -60,6 +60,14 @@ export interface ComponentInfo {
 	/** Its members file: per source, its keys. */
 	members: string;
 }
+/** The declared components by type, libraries first; `id` is the group's anchor on /component/. */
+export const byType = (components: ComponentInfo[]) =>
+	([
+		{ id: 'libraries', label: 'Libraries', type: 'library' },
+		{ id: 'binaries', label: 'Binaries', type: 'binary' }
+	] as const)
+		.map((g) => ({ ...g, list: components.filter((c) => c.type === g.type) }))
+		.filter((g) => g.list.length);
 export const RATIOS = 'Benchmark ratios';
 export const ratioTitle = (p: Site) => (p.baseline ? `${RATIOS} to ${p.baseline.name}` : RATIOS);
 export interface Manifest {

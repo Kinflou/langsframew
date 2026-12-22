@@ -1,16 +1,23 @@
 <script lang="ts">
-	// /component/: every declared binary and library as a card.
-	import { onMount } from 'svelte';
+	// /component/: every declared library and binary as a card, by type.
+	import { onMount, tick } from 'svelte';
 	import { page } from '$app/state';
 	import ComponentCards from '#lib/ComponentCards.svelte';
-	import { errText, loadManifest, type ComponentInfo, type ManifestSource } from '#lib/data.svelte.ts';
+	import { byType, errText, loadManifest, type ComponentInfo, type ManifestSource } from '#lib/data.svelte.ts';
 
 	let components = $state<ComponentInfo[] | null>(null);
 	let sources = $state<ManifestSource[]>([]);
 	let err = $state('');
+	let groups = $derived(byType(components ?? []));
 	onMount(() => {
 		loadManifest().then(
-			(m) => ((sources = m.sources), (components = m.components)),
+			async (m) => {
+				sources = m.sources;
+				components = m.components;
+				// The groups weren't there when the browser looked for the URL's anchor.
+				await tick();
+				if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+			},
 			(e) => (err = errText(e))
 		);
 	});
@@ -22,7 +29,12 @@
 <p class="secondary">Each binary and library, with the features, tests, benchmarks, fuzz targets and measurements that are its own.</p>
 {#if err}<p class="error">{err}</p>{/if}
 {#if components}
-	{#if components.length}<ComponentCards {components} {sources} />{:else}<p class="muted">No components declared.</p>{/if}
+	{#each groups as g (g.id)}
+		{#if groups.length > 1}<h2 id={g.id}>{g.label}</h2>{/if}
+		<ComponentCards components={g.list} {sources} />
+	{:else}
+		<p class="muted">No components declared.</p>
+	{/each}
 {:else if !err}
 	<p class="muted">loading…</p>
 {/if}

@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { comparisons, type Kind, kindLabel, loadManifest, type Manifest, RATIOS, under } from '#lib/data.svelte.ts';
+	import { byType, comparisons, type ComponentInfo, type Kind, kindLabel, loadManifest, type Manifest, RATIOS, under } from '#lib/data.svelte.ts';
 
 	let { children } = $props();
 	let manifest = $state<Manifest | null>(null);
@@ -42,6 +42,16 @@
 		return ratios.length ? [section(m, kind), { label: RATIOS, href: '/ratio/', items: ratios }] : [section(m, kind)];
 	}
 
+	// The components' sections: libraries and binaries, or one plain list when all are of one type.
+	function componentSections(components: ComponentInfo[]): Section[] {
+		const groups = byType(components).map((g) => ({
+			label: g.label,
+			href: `/component/#${g.id}`,
+			items: g.list.map((c) => ({ href: `/component/${c.id}/`, label: c.title }))
+		}));
+		return groups.length > 1 ? groups : groups.map(({ items }) => ({ items }));
+	}
+
 	let nav = $derived.by(() => {
 		const entries: Entry[] = [{ label: 'Overview', href: '/', prefixes: [], sections: [] }];
 		const m = manifest;
@@ -51,7 +61,7 @@
 				label: 'Components',
 				href: '/component/',
 				prefixes: ['/component/'],
-				sections: [{ items: m.components.map((c) => ({ href: `/component/${c.id}/`, label: c.title, note: c.type })) }]
+				sections: componentSections(m.components)
 			});
 		for (const g of GROUPS) {
 			const kinds = g.kinds.filter((k) => m.sources.some((s) => s.kind === k));
