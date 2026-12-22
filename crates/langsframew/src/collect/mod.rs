@@ -26,7 +26,7 @@ use publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
-pub const FORMAT: i64 = 7;
+pub const FORMAT: i64 = 8;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];
 pub const UNRELEASED: &str = "unreleased";
 
@@ -536,7 +536,7 @@ pub fn run(opts: &Options, runs: Option<Box<Runs>>) -> i32 {
 }
 
 fn run_inner(opts: &Options, runs: Option<Box<Runs>>) -> Result<i32, ConfigError> {
-    let Config { site, projects, matrices, repos, sources, components } = load_config(&opts.sources)?;
+    let Config { site, comparisons, projects, matrices, repos, sources, components } = load_config(&opts.sources)?;
     let io = |e: std::io::Error| ConfigError(format!("{}: {e}", opts.out.display()));
 
     reset_out(&opts.out).map_err(io)?;
@@ -567,7 +567,7 @@ fn run_inner(opts: &Options, runs: Option<Box<Runs>>) -> Result<i32, ConfigError
         entries[i] = manifest_entry(&col.meta(src), index);
     }
 
-    write_manifest(&opts.out, &entries, &site, &projects, &matrices, &components).map_err(io)?;
+    write_manifest(&opts.out, &entries, &site, &comparisons, &projects, &matrices, &components).map_err(io)?;
 
     Ok(if opts.strict && bad { 1 } else { 0 })
 }

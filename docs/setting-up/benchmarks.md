@@ -3,8 +3,8 @@
 A `bench` report records one or more numbers per benchmark for a version,
 such as instruction counts or wall time. The site charts every benchmark
 over versions, compares any two versions, marks the versions where a number
-jumped, and compares sources with each other against a
-[baseline](../reference/glossary.md#baseline).
+jumped, and shows the [comparisons](../reference/glossary.md#comparison) you
+declare between sources.
 
 For Rust benchmarks written with Gungraun, and Criterion for wall time,
 `report-rust-bench` writes it (see "Rust"). For any other harness, the
@@ -99,11 +99,21 @@ When file names follow the benchmark names, a `locate` template on the
 source does the same without the report: `locate: { path: "benches/{key}.rs" }`.
 See the data contract's "Locations".
 
-To compare sources (one implementation's benchmarks against another's), set
-the baseline in the sources file's `site`:
-`baseline: { source: runtime-bench, name: Rust }`. With two or more published
-bench sources, the site has a **Benchmark ratios** area, with each of the others
-against the baseline.
+To compare sources (one implementation's benchmarks against another's),
+declare it in the sources file:
+
+```yaml
+comparison:
+  - title: Runtime
+    against: { source: runtime-bench, name: Rust }
+    sources:
+      - { source: typescript-bench, name: TypeScript, metric: instructions-opt }
+```
+
+The site then has a **Benchmark ratios** area, here with "Runtime: TypeScript
+vs Rust". Benchmarks are matched by key, so give the same work the same name in
+both reports. A source no comparison names isn't compared with anything. See
+the data contract's "Comparisons".
 
 
 ## Steps and the ledger

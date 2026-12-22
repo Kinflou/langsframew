@@ -11,9 +11,6 @@ request, and bump `format` when the shape changes.
 # $schema: https://kinflou.github.io/langsframew/schema/sources.json
 site:
   title: Example Observatory                    # the site's name; default "Observatory"
-  # The bench source the ratio page compares against, and what to call it
-  # (default: the source's title). Optional.
-  baseline: { source: runtime-bench, name: Rust }
 
 project:                                        # optional; see "Projects"
   - id: example                                 # [a-z0-9-]+, unique
@@ -57,6 +54,13 @@ source:
     # `{key}` is the key, `repo` defaults to the source's
     locate: { path: "benches/{key}.rs" }
 
+  - id: typescript-bench
+    kind: bench
+    title: TypeScript runtime
+    repo: runtime
+    branch: reports
+    path: typescript.bench.json
+
   - id: runtime-fuzz
     kind: fuzz
     title: Rust runtime
@@ -89,6 +93,15 @@ component:                                      # optional; see "Components"
     match:                                      # source id → patterns over its keys
       runtime-bench: ['rpc/**', 'framing/**']
       wire-rust: [rust]                         # conformance: the subjects' names
+
+comparison:                                     # optional; see "Comparisons"
+  - title: Runtime                              # what is compared
+    against: { source: runtime-bench, name: Rust } # the reference, a bench source
+    sources:                                    # each is compared with the reference
+      - source: typescript-bench
+        name: TypeScript                        # default: the source's title
+        metric: instructions-opt                # default: instructions; `against` may have one too
+        note: Counted after JIT warm-up.        # optional: shown on the ratio page
 ```
 
 **YAML.** The sources file, ledgers and catalogs are YAML, or JSON, which
@@ -133,7 +146,24 @@ pointed at another project's catalog is unpublished, not judged against the
 wrong features. A component may name the project it is part of.
 
 A site with no matrix needs no project. A `project` that's a table, not a
-list, is a bad sources file: the site's title and baseline are under `site`.
+list, is a bad sources file: the site's title is under `site`.
+
+### Comparisons
+
+A comparison says which bench sources measure the same work, so that dividing
+one's numbers by another's means something. Nothing is compared unless it is
+declared here: publishing benchmarks doesn't make a source comparable.
+
+Each of `sources` makes a pair with `against`, shown as
+"`title`: `name` vs `against`'s `name`". The ratio is the first over the
+second, per benchmark, matched by key: the same work has the same key in both
+reports. `metric` is what is read from each side.
+
+There can be any number of comparisons, and a source can be in several, but a
+pair is declared once, and a source isn't compared with itself. Both sides
+must be declared bench sources; anything else is a bad sources file. A
+declared pair stays on the site when a side is unpublished or the two have no
+benchmark in common, and says so.
 
 
 ## Versions
@@ -225,11 +255,13 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 7,
+  "format": 8,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
-  "site": { "title": "Example Observatory",
-            "baseline": { "source": "runtime-bench", "name": "Rust" } },
+  "site": { "title": "Example Observatory" },
+  "comparisons": [ { "title": "Runtime", "note": "Counted after JIT warm-up.",
+                     "source": { "source": "typescript-bench", "name": "TypeScript", "metric": "instructions-opt" },
+                     "against": { "source": "runtime-bench", "name": "Rust", "metric": "instructions" } } ],
   "projects": [ { "id": "example", "title": "Example protocol", "description": "A wire protocol.",
                   "repo": "specification" } ],
   "matrices": [ { "id": "wire", "description": "Wire features × runtimes.", "project": "example" } ],
@@ -249,13 +281,15 @@ byte-identical output and the same names. Paths inside files are relative to
 ```
 
 `site`, `projects` and `matrices` are `site`, `project` and `matrix` as
-configured, with the defaults filled in (`baseline` is `null` when not set, as
-is a missing `description`; a project's `catalog` is left out). The site reads them at build time, and falls back to the
+configured, with the defaults filled in (a missing `description` is `null`; a project's `catalog` is left out). The site reads them at build time, and falls back to the
 defaults for a manifest that doesn't have them.
 
 A source that fails for any reason (unreachable, no versions, a report that
 doesn't parse) is `"unpublished"` with a `reason`; the run still succeeds. The
 collector exits non-zero only on a bad sources file or `--strict`.
+
+`comparisons` is one entry per declared pair, in the sources file's order (`[]`
+when none), with the defaults filled in and a missing `note` `null`.
 
 `components` is one entry per declared component, in the sources file's
 order (`[]` when none); see "Components".
@@ -274,7 +308,7 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
     "label": "unreleased-dev.30", "date": "2026-11-07T10:18:12Z", "release": null,
     "spark": [1.4, 1.38, 1.2, 1.0], "sparkLabel": "geometric mean, relative to the newest version",
     "badge": { "text": "no findings, all properties pass", "cls": "s-pass" } } },
-  "ratios": { "typescript-bench": { "ratio": 1.66, "keys": 1038 } } }
+  "ratios": { "typescript-bench/runtime-bench": { "ratio": 1.66, "keys": 1038, "better": "lower" } } }
 ```
 
 - `label`, `date`, `release`: the latest version's (the last in `versions`).
@@ -291,12 +325,11 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
   `""` for none), computed at the latest version; `null` for bench, or when
   the row it needs is missing.
 
-`ratios` has an entry per other `ok` bench source that shares benchmarks with
-the reference (the site's `baseline`, or the first `ok` bench source when that
-isn't set or published): `ratio` is the geometric mean, over the `keys`
-benchmarks both have, of its `instructions-opt` (or `instructions`, when it
-doesn't report that) divided by the reference's `instructions`, each at its
-latest version.
+`ratios` has an entry per declared pair (see "Comparisons") with benchmarks in
+common, keyed `<source>/<against>`: `ratio` is the geometric mean, over the
+`keys` benchmarks both have, of the source's metric divided by the
+reference's, each at its latest version. `better` is the metric's (see "Which
+way is better").
 
 
 ### Components

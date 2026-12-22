@@ -4,7 +4,7 @@
 	import ComponentCards from '#lib/ComponentCards.svelte';
 	import RatioCards from '#lib/RatioCards.svelte';
 	import SourceCards from '#lib/SourceCards.svelte';
-	import { errText, comparisons, KINDS, loadManifest, RATIOS, type Comparison, type ComponentInfo, type ManifestSource, under } from '#lib/data.svelte.ts';
+	import { errText, KINDS, loadManifest, RATIOS, type Comparison, type ComponentInfo, type ManifestSource, under } from '#lib/data.svelte.ts';
 
 	let sources = $state<ManifestSource[]>([]);
 	let components = $state<ComponentInfo[]>([]);
@@ -12,7 +12,7 @@
 	let err = $state('');
 	onMount(() => {
 		loadManifest().then(
-			(m) => ((sources = m.sources), (components = m.components), (ratios = comparisons(m))),
+			(m) => ((sources = m.sources), (components = m.components), (ratios = m.comparisons)),
 			(e) => (err = errText(e))
 		);
 	});

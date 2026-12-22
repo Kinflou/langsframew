@@ -494,7 +494,6 @@ it reached.
 ```yaml
 site:
   title: Comline Observatory                     # the site's name
-  baseline: { source: runtime-bench, name: Rust } # what "ratio to" compares against, or omitted
 
 project:
   - id: comline
@@ -551,8 +550,8 @@ platforms, where the actions build the binary).
 
 ## Migration
 
-1. **Generic in place:** `[project]` config for the title and baseline;
-   declared matrices replacing `MATRICES`; Comline's captions moved into its
+1. **Generic in place:** `[project]` config for the title and baseline (since
+   replaced by `comparison`); declared matrices replacing `MATRICES`; Comline's captions moved into its
    config. Comline's site is unchanged after this step.
 2. **Catalogs and claims:** the catalog format, the claims report, verdicts.
    The old conformance shapes are still read, and the data contract only

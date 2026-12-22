@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 //
-use super::publish::put;
+use super::publish::{better, put};
 use super::verdicts::VERDICTS;
 
 //
@@ -217,12 +217,12 @@ pub fn read_json(path: &Path) -> std::io::Result<Value> {
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
 
-/// A bench source's id and its latest version's numbers, by metric and key.
-type Bench = (String, HashMap<String, HashMap<String, f64>>);
+/// A bench source's numbers at its latest version, by metric and key.
+type Bench = HashMap<String, HashMap<String, f64>>;
 
-fn latest(id: &str, index: &Value, cols: &Cols) -> Bench {
+fn latest(index: &Value, cols: &Cols) -> Bench {
     let last = index["versions"].as_array().expect("versions").len() as u64 - 1;
-    let mut metrics: HashMap<String, HashMap<String, f64>> = HashMap::new();
+    let mut metrics = Bench::new();
 
     for (m, col) in index["metrics"].as_array().expect("metrics").iter().zip(cols) {
         let name = |k: &str| m[k].as_str().expect("a name").to_string();
@@ -233,21 +233,20 @@ fn latest(id: &str, index: &Value, cols: &Cols) -> Bench {
         }
     }
 
-    (id.to_string(), metrics)
+    metrics
 }
 
-/// Each bench source's instruction counts over the reference's, at their
-/// latest versions, as the ratio page opens on them. The reference is the
-/// baseline, or the first source when it isn't set or published.
-fn ratios(benches: &[Bench], baseline: Option<&str>) -> Map<String, Value> {
-    let Some(reference) = benches.iter().find(|b| Some(b.0.as_str()) == baseline).or(benches.first()) else {
-        return Map::new();
-    };
+/// Each declared comparison's ratio, source over reference, at their latest
+/// versions, keyed `<source>/<against>`. One without a benchmark in common,
+/// or with a side unpublished, has none.
+fn ratios(benches: &HashMap<String, Bench>, comparisons: &[Value]) -> Map<String, Value> {
     let mut out = Map::new();
 
-    for (id, metrics) in benches.iter().filter(|b| b.0 != reference.0) {
-        let metric = if metrics.contains_key("instructions-opt") { "instructions-opt" } else { "instructions" };
-        let (Some(ours), Some(theirs)) = (reference.1.get("instructions"), metrics.get(metric)) else { continue };
+    for c in comparisons {
+        let side = |k: &str| (c[k]["source"].as_str().expect("an id"), c[k]["metric"].as_str().expect("a metric"));
+        let ((id, metric), (reference, ref_metric)) = (side("source"), side("against"));
+        let numbers = |id: &str, metric: &str| benches.get(id).and_then(|b| b.get(metric));
+        let (Some(theirs), Some(ours)) = (numbers(id, metric), numbers(reference, ref_metric)) else { continue };
         let mut logs: Vec<f64> = ours
             .iter()
             .filter_map(|(k, r)| Some((r, theirs.get(k)?)))
@@ -259,18 +258,22 @@ fn ratios(benches: &[Bench], baseline: Option<&str>) -> Map<String, Value> {
 
         if !logs.is_empty() {
             let mean = (logs.iter().sum::<f64>() / logs.len() as f64).exp();
-            out.insert(id.clone(), json!({"ratio": (mean * 1e6).round() / 1e6, "keys": logs.len()}));
+            out.insert(
+                format!("{id}/{reference}"),
+                json!({"ratio": (mean * 1e6).round() / 1e6, "keys": logs.len(),
+                       "better": better("bench", metric, "number")}),
+            );
         }
     }
 
     out
 }
 
-/// One small file with every ok source's card and the bench sources' ratios;
+/// One small file with every ok source's card and the declared comparisons' ratios;
 /// returns its relative path.
-pub fn write_summary(out: &Path, entries: &[Value], site: &Value) -> std::io::Result<String> {
+pub fn write_summary(out: &Path, entries: &[Value], comparisons: &[Value]) -> std::io::Result<String> {
     let mut cards = Map::new();
-    let mut benches = Vec::new();
+    let mut benches = HashMap::new();
 
     for e in entries.iter().filter(|e| e["status"] == "ok") {
         let index = read_json(&out.join(e["index"].as_str().expect("an index path")))?;
@@ -286,13 +289,13 @@ pub fn write_summary(out: &Path, entries: &[Value], site: &Value) -> std::io::Re
         let id = e["id"].as_str().expect("an id");
 
         if e["kind"] == "bench" {
-            benches.push(latest(id, &index, &cols));
+            benches.insert(id.to_string(), latest(&index, &cols));
         }
 
         cards.insert(id.to_string(), card_summary(&index, &cols));
     }
 
-    let ratios = ratios(&benches, site["baseline"]["source"].as_str());
+    let ratios = ratios(&benches, comparisons);
 
     put(out, "sources", "summary", &json!({"sources": cards, "ratios": ratios}))
 }
@@ -313,21 +316,36 @@ mod tests {
     }
 
     #[test]
-    fn ratios_to_the_reference() {
-        let bench = |id: &str, metrics: Value| -> Bench { (id.into(), serde_json::from_value(metrics).unwrap()) };
-        let benches = [
-            bench("ts", json!({"instructions": {"a": 900.0}, "instructions-opt": {"a": 20.0, "b": 80.0, "x": 5.0}})),
-            bench("rust", json!({"instructions": {"a": 10.0, "b": 10.0, "zero": 0.0}})),
-            bench("go", json!({"instructions": {"a": 30.0, "zero": 4.0}})),
-            bench("wall", json!({"ns": {"a": 1.0}})),
-        ];
-        let r = ratios(&benches, Some("rust"));
-        // The optimizing tier when there is one; only shared keys, and never over zero.
-        assert_eq!(Value::from(r), json!({"ts": {"ratio": 4.0, "keys": 2}, "go": {"ratio": 3.0, "keys": 1}}));
-        // Without a published baseline, the first source.
-        let r = ratios(&benches[1..], Some("gone"));
-        assert_eq!(Value::from(r), json!({"go": {"ratio": 3.0, "keys": 1}}));
-        assert!(ratios(&benches[..1], None).is_empty() && ratios(&[], None).is_empty());
+    fn declared_ratios() {
+        let benches: HashMap<String, Bench> = serde_json::from_value(json!({
+            "ts": {"instructions": {"a": 900.0}, "instructions-opt": {"a": 20.0, "b": 80.0, "x": 5.0}},
+            "rust": {"instructions": {"a": 10.0, "b": 10.0, "zero": 0.0}},
+            "go": {"instructions": {"a": 30.0, "zero": 4.0}},
+            "parser": {"instructions": {"parse": 1.0}},
+        }))
+        .unwrap();
+        let pair = |s: &str, m: &str, a: &str| json!({"source": {"source": s, "metric": m}, "against": {"source": a, "metric": "instructions"}});
+        let r = ratios(
+            &benches,
+            &[
+                pair("ts", "instructions-opt", "rust"),
+                pair("go", "instructions", "rust"),
+                // The same source again, against another.
+                pair("go", "instructions", "ts"),
+                pair("parser", "instructions", "rust"), // nothing in common
+                pair("go", "ns", "rust"),               // no such metric
+                pair("gone", "instructions", "rust"),   // unpublished
+            ],
+        );
+        // Only shared keys, and never over zero.
+        assert_eq!(
+            Value::from(r),
+            json!({"ts/rust": {"ratio": 4.0, "keys": 2, "better": "lower"},
+                   "go/rust": {"ratio": 3.0, "keys": 1, "better": "lower"},
+                   "go/ts": {"ratio": 0.033333, "keys": 1, "better": "lower"}})
+        );
+        // Published benches are compared only when declared.
+        assert!(ratios(&benches, &[]).is_empty());
     }
 
     #[test]

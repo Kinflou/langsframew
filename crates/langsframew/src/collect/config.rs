@@ -80,6 +80,8 @@ pub struct Component {
 
 pub struct Config {
     pub site: Value,
+    /// One entry per compared pair (DATA.md "Comparisons").
+    pub comparisons: Vec<Value>,
     pub projects: Value,
     pub matrices: Value,
     pub repos: IndexMap<String, RepoCfg>,
@@ -212,9 +214,7 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
     }
 
     if doc.get("project").is_some_and(Value::is_object) {
-        return Err(ConfigError(
-            "`project` is a list of projects; the site's title and baseline are under `site`".into(),
-        ));
+        return Err(ConfigError("`project` is a list of projects; the site's title is under `site`".into()));
     }
 
     let mut projects: Vec<Value> = Vec::new();
@@ -381,14 +381,15 @@ pub fn load_config(path: &Path) -> Result<Config, ConfigError> {
         }
     }
 
-    let site = site_config(doc.get("site"), &sources)?;
+    let site = site_config(doc.get("site"))?;
+    let comparisons = comparisons(&doc, &sources)?;
     let mut components: Vec<Component> = Vec::new();
 
     for c in tables(&doc, "component")? {
         components.push(component_config(c, &sources, &declared, &components)?);
     }
 
-    Ok(Config { site, projects: projects.into(), matrices: matrices.into(), repos, sources, components })
+    Ok(Config { site, comparisons, projects: projects.into(), matrices: matrices.into(), repos, sources, components })
 }
 
 /// A `component` entry (DATA.md "Components").
@@ -437,29 +438,74 @@ fn component_config<T>(
     Ok(Component { id, title, typ, description, project, patterns })
 }
 
-/// `site`: the site's title, and the bench source the ratio page compares against.
-fn site_config(p: Option<&Value>, sources: &[Source]) -> Result<Value, ConfigError> {
+/// `site`: the site's title.
+fn site_config(p: Option<&Value>) -> Result<Value, ConfigError> {
     let empty = Map::new();
     let p = match p {
         None => &empty,
         Some(Value::Object(m)) => m,
         Some(_) => return Err(ConfigError("site: `site` is a table".into())),
     };
+    if p.contains_key("baseline") {
+        return Err(ConfigError("site: `baseline` is gone: declare each comparison under `comparison`".into()));
+    }
     let title = title(p, "Observatory").map_err(|e| ConfigError(format!("site: {e}")))?;
 
-    let baseline = match p.get("baseline") {
-        None => Value::Null,
-        Some(b) => {
-            let src = b.get("source").and_then(|id| sources.iter().find(|s| *id == s.id.as_str()));
-            let Some(src) = src.filter(|s| s.kind == "bench") else {
-                return Err(ConfigError("site: `baseline.source` must name a bench source".into()));
-            };
+    Ok(json!({"title": title}))
+}
 
-            let name = b.get("name").cloned().unwrap_or_else(|| src.title.clone());
-
-            json!({"source": src.id, "name": name})
-        }
+/// One side of a comparison: a bench source, what to call it, and its metric.
+fn side(t: &Map<String, Value>, sources: &[Source], what: &str) -> Result<Value, ConfigError> {
+    let bad = |e: &str| ConfigError(format!("{what}: {e}"));
+    let src = t.get("source").and_then(|id| sources.iter().find(|s| *id == s.id.as_str()));
+    let src = src.filter(|s| s.kind == "bench").ok_or_else(|| bad("`source` must name a bench source"))?;
+    let text = |k: &str, default: Value| match t.get(k) {
+        None => Ok(default),
+        Some(Value::String(s)) if !s.is_empty() => Ok(s.as_str().into()),
+        Some(_) => Err(bad(&format!("`{k}` is a non-empty string"))),
     };
 
-    Ok(json!({"title": title, "baseline": baseline}))
+    Ok(json!({"source": src.id, "name": text("name", src.title.clone())?,
+              "metric": text("metric", "instructions".into())?}))
+}
+
+/// `comparison` (DATA.md "Comparisons"), as one entry per pair of sources, in the file's order.
+fn comparisons(doc: &Value, sources: &[Source]) -> Result<Vec<Value>, ConfigError> {
+    let mut out: Vec<Value> = Vec::new();
+
+    for (i, c) in tables(doc, "comparison")?.into_iter().enumerate() {
+        let title = match c.get("title") {
+            Some(Value::String(t)) if !t.is_empty() => t,
+            _ => return Err(ConfigError(format!("comparison {}: `title` is a non-empty string", i + 1))),
+        };
+        let what = format!("comparison {title}");
+        let bad = |e: &str| ConfigError(format!("{what}: {e}"));
+        let against = c.get("against").and_then(Value::as_object).ok_or_else(|| bad("`against` is a table"))?;
+        let against = side(against, sources, &format!("{what}: against"))?;
+        let list = c.get("sources").and_then(Value::as_array).filter(|a| !a.is_empty());
+
+        for s in list.ok_or_else(|| bad("`sources` is a non-empty list of tables"))? {
+            let s = s.as_object().ok_or_else(|| bad("`sources` is a non-empty list of tables"))?;
+            let source = side(s, sources, &what)?;
+            let note = match s.get("note") {
+                None | Some(Value::Null) => Value::Null,
+                Some(n @ Value::String(_)) => n.clone(),
+                Some(_) => return Err(bad("`note` is a string")),
+            };
+
+            if source["source"] == against["source"] {
+                return Err(bad(&format!("{} is compared against itself", source["source"])));
+            }
+            let same =
+                |x: &Value| x["source"]["source"] == source["source"] && x["against"]["source"] == against["source"];
+            if out.iter().any(same) {
+                let (a, b) = (&source["source"], &against["source"]);
+                return Err(bad(&format!("{a} against {b} is declared twice")));
+            }
+
+            out.push(json!({"title": title, "source": source, "against": against, "note": note}));
+        }
+    }
+
+    Ok(out)
 }
