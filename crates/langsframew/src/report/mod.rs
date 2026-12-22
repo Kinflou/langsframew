@@ -41,10 +41,12 @@ pub fn write(path: &Path, v: &Value) -> Result<()> {
     std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// `cargo metadata --no-deps`.
-pub fn cargo_metadata() -> Result<Value> {
+/// `cargo metadata`: the workspace's packages, and with `deps` every package
+/// it resolves to.
+pub fn cargo_metadata(deps: bool) -> Result<Value> {
     let p = std::process::Command::new("cargo")
-        .args(["metadata", "--no-deps", "--format-version", "1"])
+        .args(["metadata", "--format-version", "1"])
+        .args((!deps).then_some("--no-deps"))
         .output()
         .map_err(|e| format!("cargo metadata: {e}"))?;
     if !p.status.success() {

@@ -4,8 +4,9 @@ description: >
   job on this machine, write a bench report for each, and run `langsframew
   gate bench` on them with the repository's ledger. The step fails when the
   gate does, and its summary goes to the job's. The calling job checks out
-  the code and sets up the Rust toolchain, valgrind and `gungraun-runner`
-  (the version of the `gungraun` crate). Run it from a plain `pull_request`
+  the code and sets up the Rust toolchain and valgrind. Each checkout gets
+  the `gungraun-runner` of its `gungraun`: the one on PATH if it's that
+  version, else one cargo installs. Run it from a plain `pull_request`
   trigger, never `pull_request_target`: it needs only `contents: read`.
 
 inputs:
@@ -32,6 +33,14 @@ inputs:
       path as its last argument. It runs on both reports, the head's copy of
       it. Empty for none.
     default: ''
+
+outputs:
+  report:
+    description: >
+      The head's bench report, for a step after the gate's, or empty when the
+      head didn't bench. The gate's step fails when the gate does, so that
+      step's `if` needs `!cancelled()`.
+    value: ${{ steps.head.outputs.report }}
 
 runs:
   using: composite
@@ -63,6 +72,7 @@ runs:
         (cd "$tmp/base" && GITHUB_SHA="$BASE_SHA" CARGO_TARGET_DIR="$tmp/base-target" GUNGRAUN_HOME="$tmp/base-gungraun" \
           bash "$GITHUB_ACTION_PATH/../bench.sh" "$tmp/base.bench.json" --known)
     - name: Bench the head
+      id: head
       shell: bash
       env:
         TARGETS: ${{ inputs.targets }}
@@ -72,6 +82,7 @@ runs:
         tmp="$RUNNER_TEMP/langsframew-bench"
         CARGO_TARGET_DIR="$tmp/head-target" GUNGRAUN_HOME="$tmp/head-gungraun" CRITERION_HOME="$tmp/head-criterion" \
           bash "$GITHUB_ACTION_PATH/../bench.sh" "$tmp/head.bench.json"
+        echo "report=$tmp/head.bench.json" >>"$GITHUB_OUTPUT"
     - name: Gate
       shell: bash
       env:

@@ -73,7 +73,7 @@ pub fn convert(
 }
 
 fn workspace_packages() -> Result<Vec<(String, String)>> {
-    let meta = super::cargo_metadata()?;
+    let meta = super::cargo_metadata(false)?;
     let package = |p: &Value| {
         let dir = Path::new(p["manifest_path"].as_str()?).parent()?.to_string_lossy().into_owned();
 
