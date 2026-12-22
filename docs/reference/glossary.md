@@ -214,6 +214,15 @@ In the [catalog](#catalog), the lowest [level](#level) of a feature's
 the bar. Set by the language, the same for every implementation. Changing
 it regrades every version on the next collection.
 
+### Role
+
+A kind of implementation that answers for some of the [features](#feature)
+only, such as a core that leaves the codecs to its host. Defined in the
+[catalog](#catalog) and named by a [subject](#subject) in its
+[claims report](#claims-report); features outside it are `n/a` there.
+[More](../understanding/proving-features.md#implementations-of-a-part-of-the-language) ·
+[format](DATA.md#roles)
+
 ### Runner
 
 What turns an implementation's tests into a
@@ -260,7 +269,7 @@ reason; the rest of the run still succeeds.
 What langsframew concludes about a [claim](#claim) at a
 [version](#version), from its [state](#state), [level](#level) and
 history: `proven`, `unproven`, `regressed`, `partial`, `ignored` or
-`unsupported`. Computed by the [collector](#collector), never reported.
+`unsupported`; or `n/a`, for a feature that doesn't apply to it. Computed by the [collector](#collector), never reported.
 [Table](DATA.md#verdicts)
 
 ### Version

@@ -10,7 +10,11 @@ import (
 	_catalog
 	ladder: [...#Ladder]
 	feature: [...#Feature]
+	role?: [...#Role]
 	_check: #check & {ladders: ladder, features: feature}
+	if role != _|_ {
+		_checkRoles: #checkRoles & {roles: role, features: feature}
+	}
 }
 
 // A catalog, `.json`: its features under `features`.
@@ -21,8 +25,12 @@ import (
 	"$schema"?: string
 	ladder: [...#Ladder]
 	features!: [...#Feature]
+	role?: [...#Role]
 	let fs = features
 	_check: #check & {ladders: ladder, features: fs}
+	if role != _|_ {
+		_checkRoles: #checkRoles & {roles: role, features: fs}
+	}
 }
 
 _catalog: {
@@ -61,6 +69,34 @@ _catalog: {
 			}
 		}
 	}
+}
+
+// Of roles: distinct ids, exact features in the catalog, and each former id
+// in one role's `replaces` and no longer a role.
+#checkRoles: {
+	roles: [...]
+	features: [...]
+	_features: [for f in features {f.id}]
+	_ids: [for r in roles {r.id}] & list.UniqueItems()
+	_former: [for r in roles if r.replaces != _|_ for old in r.replaces {old}] & list.UniqueItems()
+	for old in _former {
+		"replaces \(old)": false & list.Contains(_ids, old)
+	}
+	for r in roles for f in r.features if f !~ "[*?[]" {
+		"role \(r.id): \(f)": true & list.Contains(_features, f)
+	}
+}
+
+// A kind of implementation, and the features it answers for (DATA.md
+// "Roles").
+#Role: {
+	id!:          #Text
+	title?:       string
+	description?: string | null
+	// Ids, and globs over the catalog's; a feature brings its parts.
+	features!: [#Text, ...#Text]
+	// The ids it had before, none of them still a role.
+	replaces?: [#Text, ...#Text] & list.UniqueItems()
 }
 
 #Ladder: {

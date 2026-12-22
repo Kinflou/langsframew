@@ -21,6 +21,9 @@ package reports
 #Subject: {
 	name!: string & !="" & !~"/"
 	axes?: [=~"^[^/]*$"]: string & !~"/"
+	// The catalog's role it fills: features outside it don't apply (DATA.md
+	// "Roles"). Without one, it answers for every feature.
+	role?: string & !=""
 	// Feature id → what the implementation claims for it.
 	claims?: [string]: #Claim
 }

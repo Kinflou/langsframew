@@ -139,6 +139,11 @@
 		return `${under(`/conformance/${matrix}/`)}?${q}`;
 	}
 	const claimOf = (c: Column): Claim | undefined => shards[c.s.index.id]?.subjects?.[c.subject]?.[feature];
+	/** The column's role, when this feature is outside it. */
+	const outsideRole = (c: Column) => {
+		const role = c.s.index.roles?.[shards[c.s.index.id]?.roles?.[c.subject] ?? ''];
+		return role && !info?.retired && !role.features.includes(feature) ? role : null;
+	};
 	const partsOf = (c: Column) => shards[c.s.index.id]?.parts?.[c.subject]?.[feature];
 	const isUrl = (s: string) => /^https?:\/\//.test(s);
 
@@ -338,6 +343,7 @@
 								<td>
 									<a class="state" href={matrixHref(c)}><span class="swatch s-{cur.v ?? 'none'}"></span>{cur.v ?? 'not listed'}<Flags flags={Object.keys(claim?.flags ?? {})} /></a>
 									{#if acked}<div class="muted small" title="a drop of this claim is acknowledged in the ledger">acknowledged</div>{/if}
+									{#if outsideRole(c)}<div class="muted small" title={outsideRole(c)?.description}>outside its role, {outsideRole(c)?.title}</div>{/if}
 									{#if partsOf(c)}
 										{@const p = partsOf(c)!}
 										<div class="muted small" title={p.missing.length ? `not proven: ${p.missing.map(titleOf).join(', ')}` : undefined}>{p.proven.length} of {p.proven.length + p.missing.length} parts proven{claim ? '' : ', no claim of its own'}</div>

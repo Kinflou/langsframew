@@ -13,10 +13,11 @@ pub(crate) mod summary;
 pub(crate) mod verdicts;
 
 //
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 //
+use catalog::Catalog;
 use config::{Config, RepoCfg, Source, load_config, parse_config};
 use git::{Repo, Tag};
 use publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
@@ -25,12 +26,9 @@ use publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
-pub const FORMAT: i64 = 6;
+pub const FORMAT: i64 = 7;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];
 pub const UNRELEASED: &str = "unreleased";
-
-/// A source's features, and its project's releases when it has a catalog.
-type Catalog = (catalog::Features, Option<Vec<String>>);
 
 /// A source can't be published; the message becomes its `reason`.
 #[derive(Debug)]
@@ -94,7 +92,8 @@ pub struct Row {
 /// `shard` is the per-version file's content; `spread` maps `(key, metric)`
 /// to the value's run-to-run spread, where reported; `sources` is the report's
 /// `sources`, and `locations` what they and `locate` resolve to (DATA.md
-/// "Locations").
+/// "Locations"). `outside` is the keys of the `n/a` features outside their
+/// subject's role (DATA.md "Roles").
 #[derive(Clone, Debug, Default)]
 pub struct Norm {
     pub rows: IndexMap<Key, Row>,
@@ -105,6 +104,7 @@ pub struct Norm {
     pub spread: HashMap<Key, Value>,
     pub sources: Map<String, Value>,
     pub locations: Map<String, Value>,
+    pub outside: HashSet<String>,
 }
 
 pub struct Version {
@@ -225,9 +225,9 @@ impl<'a> Collector<'a> {
         repo.file(&repo.branch(&branch)?, path)
     }
 
-    /// The source's catalog and its project's releases, oldest first; none without a catalog.
-    fn features_for(&mut self, src: &Source) -> Result<Catalog, SourceError> {
-        let Some(spec) = &src.features else { return Ok((catalog::Features::new(), None)) };
+    /// The source's catalog, empty when it names none.
+    fn catalog_for(&mut self, src: &Source) -> Result<Catalog, SourceError> {
+        let Some(spec) = &src.features else { return Ok(Catalog::default()) };
         let Some(raw) = self.read_default(&spec.repo, &spec.path)? else {
             let branch = &self.cfgs[&spec.repo].default_branch;
             return Err(SourceError(format!("features file {} not found on {branch}", spec.path)));
@@ -268,13 +268,14 @@ impl<'a> Collector<'a> {
         };
 
         catalog::expand_tests(&mut features, suite.as_deref()).map_err(bad)?;
+        let roles = catalog::role_map(&doc, &features).map_err(bad)?;
 
         // `since` names a release: a tag of the project's repo, where the catalog is.
         let releases: Vec<String> = self.repo(&spec.repo)?.tags()?.into_iter().map(|t| t.version).collect();
 
         catalog::check_since(&features, &releases).map_err(bad)?;
 
-        Ok((features, Some(releases)))
+        Ok(Catalog { features, roles, releases: Some(releases) })
     }
 
     /// The source's ledger (DATA.md), each entry with the index of the first
@@ -480,21 +481,19 @@ impl<'a> Collector<'a> {
         let repo = self.repo(&src.repo)?;
         let tags = tag_map(repo.tags()?);
 
-        let (mut features, releases) =
-            if src.kind == "conformance" { self.features_for(src).map(|(f, r)| (Some(f), r))? } else { (None, None) };
+        let mut catalog = if src.kind == "conformance" { Some(self.catalog_for(src)?) } else { None };
 
         let mut ledger =
             if matches!(src.kind.as_str(), "bench" | "conformance") { self.ledger_for(src, &versions)? } else { None };
 
-        if let Some(fs) = features.as_mut() {
-            let checked = fs.values().any(|f| f.checks.as_ref().is_some_and(|c| !c.is_empty()));
+        if let Some(cat) = catalog.as_mut() {
+            let checked = cat.features.values().any(|f| f.checks.as_ref().is_some_and(|c| !c.is_empty()));
             if checked && src.evidence.fuzz.is_none() {
                 warn(&format!("{}: its catalog checks levels by fuzz, but it names no `evidence.fuzz`", src.id));
             }
 
             let fuzz = src.evidence.fuzz.as_ref().and_then(|id| self.fuzz.get(id)).map(Vec::as_slice);
-            verdicts::judge(&mut versions, fs, ledger.as_deref_mut(), releases.as_deref(), fuzz)
-                .map_err(SourceError)?;
+            verdicts::judge(&mut versions, cat, ledger.as_deref_mut(), fuzz).map_err(SourceError)?;
         }
 
         let steps = if src.kind == "bench" {
@@ -504,7 +503,7 @@ impl<'a> Collector<'a> {
         };
         let meta = self.meta(src);
         let index =
-            publish_source(out, &meta, &mut versions, &tags, features.as_ref(), ledger.as_deref(), steps.as_deref())?;
+            publish_source(out, &meta, &mut versions, &tags, catalog.as_ref(), ledger.as_deref(), steps.as_deref())?;
         if src.kind == "fuzz" {
             self.fuzz.insert(src.id.clone(), versions);
         }

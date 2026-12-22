@@ -225,7 +225,7 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 6,
+  "format": 7,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
   "site": { "title": "Example Observatory",
@@ -373,6 +373,11 @@ sources file's order, and `members` is the file's path.
   ladder; `tests`, `since` and `replaces` are as written, `null` when absent; `retired` is
   `false` for the catalog's features and `true` for a claimed id that isn't one (see "Renames").
   `null` for other kinds.
+
+- `roles` (conformance only): `{ "<role id>": { "title", "description",
+  "features", "replaces" } }` from the source's catalog, `features` the sorted
+  ids the role answers for, its globs, parts and parents expanded (see
+  "Roles"); `{}` when it has none. `null` for other kinds.
 
 - `evidence` (conformance only): the sources file's `evidence`, as
   `{ "fuzz": "<source id>" | null, "bench": "<source id>" | null }` (both
@@ -533,7 +538,7 @@ Input: a claims report (`<name>.claims.json`):
 {
   "format": 1, "commit": "…", "run": "…", "toolchain": "…", "against"?: "1.0",
   "subjects": [
-    { "name": "clox", "axes": { "target": "x86_64-unknown-linux-gnu" },
+    { "name": "clox", "axes": { "target": "x86_64-unknown-linux-gnu" }, "role"?: "core",
       "claims": { "<feature>": { "state", "level"?, "proven_by"?, "failing"?,
                                  "fuzzed_by"?, "benched_by"?, "note"?, "tracking"? } } }
   ]
@@ -548,7 +553,8 @@ keys of the source's `evidence.fuzz` source (a target, or
 `proptest/<property>`), and `benched_by`, keys of its `evidence.bench`
 source. Both are lists of strings; see "Evidence". `against` is the
 version of the project the claims were checked against; a subject's
-`against` axis overrides it (see "Catalog versions"). A report without a
+`against` axis overrides it (see "Catalog versions"). `role` is the catalog's
+role the subject fills (see "Roles"). A report without a
 `subjects` list doesn't parse.
 
 - Metric rows, `key` = `<subject>/<feature>` (subject = the column), all
@@ -563,8 +569,8 @@ version of the project the claims were checked against; a subject's
   - `metric` = `"verdict"`: computed by the collector, see "Verdicts". A
     parent's, rolled up from its parts, has no `state` row (see
     "Composition").
-  - `metric` = `"contradicted"`, `"weakened"`, `"premature"`: `true` when the claim is
-    flagged (see "Verdicts" and "Composition"). Only at the versions where it is.
+  - `metric` = `"contradicted"`, `"weakened"`, `"premature"`, `"out-of-role"`: `true` when the claim is
+    flagged (see "Verdicts", "Composition" and "Roles"). Only at the versions where it is.
 
 - `index.features`: the source's catalog: `features` in the sources file, else
   its project's `catalog`; `{}` when it has neither.
@@ -579,9 +585,10 @@ version of the project the claims were checked against; a subject's
   its `failing` ids, or the parts that disagree with it (see "Composition");
   for `weakened`, the ids that left `proven_by` (see "Verdicts"). `absent` is `null` when the feature has no `tests`, else the
   feature's tests (expanded) in neither `proven_by` nor `failing`; for
-  `premature`, the feature's `since`. A shard also carries
+  `premature`, the feature's `since`; for `out-of-role`, the subject's role. A shard also carries
   `"against": { "<subject>": "<version>" }`, each subject's `against` (`{}`
-  when none says), `"evidence": { "fuzz": "<version id>" | null }`: the
+  when none says), `"roles": { "<subject>": "<role>" }`, each subject's role by
+  the catalog's current id (`{}` when none names one), `"evidence": { "fuzz": "<version id>" | null }`: the
   evidence source's version the checks read, and, when the catalog has
   parents, `"parts": { "<subject>": { "<parent>": { "proven": [ids], "missing": [ids] } } }`:
   each parent's counted parts, those `proven` and the rest (see
@@ -619,10 +626,17 @@ Two formats, by extension:
       replaces: [closures/capture]              # optional: ids it had before, see below
       parent: closures                          # optional: the feature it is a part of, see below
       optional: true                            # optional, with a `parent`: default false
+
+  role:                                         # optional: see "Roles"
+    - id: core                                  # unique
+      title: Core                               # default: the id
+      description: "…"                          # optional
+      features: [closures]                      # ids, or globs over the features' ids
+      replaces: [kernel]                        # optional: ids it had before
   ```
 
 - `.json`: the same, with the features under `features` instead of
-  `feature`: `{ "project", "suite"?, "ladder"?: [...], "features": [{ id, title,
+  `feature`: `{ "project", "suite"?, "ladder"?: [...], "role"?: [...], "features": [{ id, title,
   description, ladder?, requires?, tests?, since?, replaces?, parent?, optional? }] }` (as the specification's
   `features.json`). Without `ladder`, it's a plain features list.
 
@@ -735,6 +749,34 @@ the project (a tag of its `repo`, as for cycles, oldest first) or
   which names the column as any axis does. The report's `against` never
   enters the column, so adding it keeps a column's history.
 
+#### Roles
+
+A role is a kind of implementation that answers for some of the features
+only, such as a core that leaves the codecs to its host. The catalog defines
+it, and a subject names the one it fills (`"role": "core"`), so what each kind
+owes is the project's decision, not the implementation's.
+
+- **A role's `features`** are ids and globs over the catalog's ids, with the
+  syntax of `tests`. A feature brings its parts, and its parents, whose
+  verdicts come from it (but not their other parts). An id the catalog
+  doesn't have, or a glob that matches none, is an error.
+- **A feature outside the subject's role** doesn't apply to it. Unclaimed,
+  it's `n/a`, as in "Catalog versions". Claimed, it keeps its verdict and is
+  flagged **`out-of-role`**: the role says one thing, the claims another.
+- **A feature inside it** reads as without a role: unclaimed, it has no
+  verdict. A subject without a `role` answers for every feature.
+- **Taking another role can't hide a drop.** A feature that was `proven`
+  while the subject answered for it, and is unclaimed and outside its role
+  now, is `"regressed"` (with no `state` row) until an `acknowledged` entry
+  makes it `n/a`. The catalog is read at the tip, so when it changes what a
+  role covers, that holds for every version and nothing regresses.
+- **`replaces`** lists the ids a role had before: reports naming one read as
+  the role. An id is in one role's `replaces` at most, and isn't a role.
+- **A role the catalog doesn't have** unpublishes the source, at any version
+  of the report: rename a role with `replaces`, and keep one that published
+  reports name.
+- **Retired features** are in no role, and aren't flagged.
+
 #### Renames
 
 Before levels and verdicts, claims under a feature's former ids are read as
@@ -762,7 +804,8 @@ A parent's verdict, in each column at each version, comes from its parts,
 after every part's own:
 
 - **A part counts** when it isn't `optional` and applies to the version:
-  not `n/a`, nor flagged `premature`.
+  not `n/a`, nor flagged `premature`. One outside the subject's role doesn't
+  count either, whatever its verdict (see "Roles").
 - **A parent with counted parts, at least one of them claimed**, rolls up:
   `"proven"` when every counted part is `proven`, `"partial"` when some are,
   `"unproven"` when none is. Any other verdict of a part, or no claim, counts
@@ -795,7 +838,7 @@ Per claim (a column and a feature) per version, in version order:
 | `"unproven"` | `state` is `supported`, and `level` is below `requires` or `null`, `failing` isn't empty, or some of the feature's `tests` are `absent` |
 | `"partial"` / `"ignored"` / `"unsupported"` | the `state` |
 | `"regressed"` | any of the above but `proven`, when an earlier version of the same source had it `proven` |
-| `"n/a"` | no claim, and the feature's `since` is later than the subject's `against` (see "Catalog versions") |
+| `"n/a"` | no claim, and the feature's `since` is later than the subject's `against` (see "Catalog versions"), or it's outside the subject's role (see "Roles") |
 | `null` | `state` is `null` |
 
 An `acknowledged` entry in the source's ledger (see "Ledgers") forgets,

@@ -205,6 +205,16 @@ fn fixture() -> &'static Fixture {
                         .into(),
                 ),
                 ("suite/orphan.yaml", "project: lox\nfeature:\n  - id: core/closures\n    parent: core\n".into()),
+                (
+                    "suite/roles.yaml",
+                    "project: lox\nfeature: [{id: closures}, {id: classes}, {id: strings}, {id: maps}]\n\
+                     role: [{id: core, title: Core, features: [cl*], replaces: [kernel]}]\n"
+                        .into(),
+                ),
+                (
+                    "suite/bad-role.yaml",
+                    "project: lox\nfeature: [{id: closures}]\nrole: [{id: kernel, features: [nope]}]\n".into(),
+                ),
                 ("suite/catalog.toml", "project = \"lox\"\n".into()),
             ],
             "Merge pull request #6 from x/ledger",
@@ -260,6 +270,11 @@ fn fixture() -> &'static Fixture {
         let mut cl3: Value = serde_json::from_str(&cl3).unwrap();
         cl3["against"] = json!("0.1.0");
         commit(&w, &[("claims.json", cl3.to_string())], "cl3", "2026-01-05T09:40:00+00:00");
+        // `half` fills a role, by its former id; `whole` names none.
+        let half = json!({"name": "half", "role": "kernel",
+                          "claims": {"closures": {"state": "supported"}, "maps": {"state": "supported"}}});
+        let rl = json!({"commit": c4, "subjects": [half, {"name": "whole", "claims": {}}]});
+        commit(&w, &[("roles.json", rl.to_string())], "rl", "2026-01-05T09:50:00+00:00");
         git(&w, &["checkout", "-q", "main"], None);
         let clone = root.join("clone");
         let o = Command::new("git").args(["clone", "-q"]).arg(&w).arg(&clone).output().unwrap();
@@ -690,7 +705,7 @@ fn unpublished_path_missing() {
 #[test]
 fn manifest() {
     let m = read(&out().join("manifest.json"));
-    assert_eq!(m["format"], 6);
+    assert_eq!(m["format"], 7);
     assert_eq!(
         strs(&m["sources"], "id"),
         json!(["bench", "wire", "claims", "fuzz", "gone"]).as_array().unwrap().clone()
@@ -911,7 +926,7 @@ fn conformance_runtime_shape() {
                                                   "lowered": null, "proven_by": ["a", "b"], "fuzzed_by": null,
                                                   "benched_by": null, "note": null, "tracking": null, "failing": null,
                                                   "flags": null, "absent": null}}},
-               "against": {}, "evidence": {"fuzz": null}})
+               "against": {}, "roles": {}, "evidence": {"fuzz": null}})
     );
     assert_eq!(
         chunk(out, &idx["versions"][1]["shard"])["subjects"]["rust"]["handshake"],
@@ -1273,6 +1288,43 @@ fn bad_component() {
     ] {
         assert!(config(&with(&doc, "component", c.clone()).to_string()).is_err(), "{c}");
     }
+}
+
+#[test]
+fn roles() {
+    let f = fixture();
+    let src = |id: &str, catalog: &str| {
+        format!(
+            "  - {{id: {id}, kind: conformance, matrix: wire, title: S, repo: r, branch: reports, path: roles.json, features: suite/{catalog}}}\n"
+        )
+    };
+    let srcs = [("roles", "roles.yaml"), ("norole", "parts.yaml"), ("badrole", "bad-role.yaml")];
+    let o = f.opts("out-roles", &srcs.map(|(id, c)| src(id, c)).concat(), "roles.yaml");
+    assert_eq!(collect::run(&o, None), 0);
+    for (id, reason) in [("norole", "half's role kernel isn't in the catalog"), ("badrole", "feature nope isn't in")] {
+        let (entry, _) = load(&o.out, id);
+        assert_eq!(entry["status"], "unpublished");
+        assert!(entry["reason"].as_str().unwrap().contains(reason), "{entry}");
+    }
+    let idx = load(&o.out, "roles").1.unwrap();
+    assert_eq!(
+        idx["roles"],
+        json!({"core": {"title": "Core", "description": null, "features": ["classes", "closures"], "replaces": ["kernel"]}})
+    );
+    let shard = chunk(&o.out, &idx["versions"][0]["shard"]);
+    assert_eq!(shard["roles"], json!({"half": "core"}));
+    let rows = chunk(&o.out, &idx["cycles"].as_array().unwrap().last().unwrap()["chunk"]);
+    let value = |k: &str, m: &str| {
+        let at = idx["metrics"].as_array().unwrap().iter().position(|x| x["key"] == k && x["metric"] == m)?;
+        Some(rows["values"][at][0].clone())
+    };
+    assert_eq!(value("half/closures", "verdict"), Some(json!("proven")));
+    assert_eq!(value("half/classes", "verdict"), None);
+    assert_eq!(value("half/strings", "verdict"), Some(json!("n/a")));
+    assert_eq!(value("half/maps", "out-of-role"), Some(json!(true)));
+    assert_eq!(value("whole/strings", "verdict"), None);
+    // Other kinds have none.
+    assert_eq!(load(&o.out, "bench").1.unwrap()["roles"], Value::Null);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-// Reads the dataset described in DATA.md (format 6) and nothing else.
+// Reads the dataset described in DATA.md (format 7) and nothing else.
 // Every file is fetched at most once and kept in memory.
 import { resolve } from '$app/paths';
 
@@ -122,12 +122,22 @@ export interface Index {
 	metrics: Metric[];
 	/** Conformance: the catalog's features; `levels` is the feature's ladder, weakest first. */
 	features: Record<string, Feature> | null;
+	/** Conformance: the catalog's roles, their features expanded (DATA.md "Roles"). */
+	roles: Record<string, Role> | null;
 	/** Bench: the accepted-regressions ledger; conformance: acknowledged regressions (DATA.md "Ledgers"). */
 	ledger?: (LedgerEntry | AckEntry)[] | null;
 	/** Bench: the steps file, when its ledger names limits (DATA.md "Steps"). */
 	steps: string | null;
 	/** Conformance: the sources its claims' `fuzzed_by` and `benched_by` keys are in (DATA.md "Evidence"). */
 	evidence: { fuzz: string | null; bench: string | null } | null;
+}
+/** A kind of implementation, and the features it answers for. */
+export interface Role {
+	title: string;
+	description: string | null;
+	features: string[];
+	/** The ids it had before. */
+	replaces: string[] | null;
 }
 export interface Feature {
 	title: string;
@@ -177,6 +187,8 @@ export interface ConfShard {
 	subjects: Record<string, Record<string, Claim>>;
 	/** The version of the project each subject was checked against, when it says (DATA.md "Catalog versions"). */
 	against: Record<string, string>;
+	/** The role each subject fills, when it names one (DATA.md "Roles"). */
+	roles: Record<string, string>;
 	/** The evidence source's version the checks read. */
 	evidence: { fuzz: string | null };
 	/** Per subject and parent, its counted parts: those `proven` and those not (DATA.md "Composition"). */
@@ -209,7 +221,8 @@ export const whyText = (l: Lowered) => l.why.map((w) => (w.key ? `${w.key}: ${w.
 export const FLAGS = {
 	contradicted: { glyph: '!', text: 'the claim and its evidence disagree: claimed supported with failing tests, or against its parts' },
 	weakened: { glyph: '−', text: 'still proven, by fewer tests than the version before' },
-	premature: { glyph: '»', text: 'claimed for a feature newer than the version it was checked against' }
+	premature: { glyph: '»', text: 'claimed for a feature newer than the version it was checked against' },
+	'out-of-role': { glyph: '/', text: "claimed for a feature outside the column's role" }
 } as const;
 export type Flag = keyof typeof FLAGS;
 export const FLAG_NAMES = Object.keys(FLAGS) as Flag[];
@@ -275,7 +288,7 @@ interface Chunk {
 	spread?: ((number | null)[] | null)[];
 }
 
-export const FORMAT = 6;
+export const FORMAT = 7;
 
 const files = new Map<string, Promise<unknown>>();
 

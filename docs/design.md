@@ -420,6 +420,35 @@ feature:
   the catalog's rows, while any version has a claim on it.
 - **`replaces` names only ids not in the catalog**, each once per feature.
 
+### Roles
+
+Status: **built** ([#66](https://github.com/Kinflou/langsframew/issues/66))
+
+A subject answers for the whole catalog, even when part of it was never its
+job. Comline's shared core, a C ABI that other runtimes bind to, does the
+handshakes, envelopes and framing, and leaves the codecs to its host.
+
+```yaml
+role:
+  - id: protocol-core
+    features: [name-hash, handshake-*, outcome, stream, envelope-*]
+```
+
+- **The catalog defines a role; a subject names it.** A "not applicable"
+  state on a claim would let an implementation hide its gaps.
+- **A feature outside the role is `n/a`** when unclaimed, and flagged
+  `out-of-role` when claimed. Inside it, everything reads as without a role.
+- **A feature brings its parts**, which it is made of, and its parents, whose
+  verdicts come from it.
+- **Narrowing a role is a regression** where it drops a proven feature, until
+  the ledger acknowledges it: that is the implementation's change. A change to
+  what the catalog's role covers isn't one: that is the project's decision,
+  and it holds for the whole history, as `requires` does.
+- **A role has `replaces`,** as a feature does. The catalog is read at the
+  tip, so without it a renamed role would unpublish every report naming it.
+- **One role per subject,** named in the report, since one report can hold
+  subjects of different kinds. A list, read as the union, can come later.
+
 ### Matrices
 
 Today a conformance source names one of two hard-coded matrices (`wire`,

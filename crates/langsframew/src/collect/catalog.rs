@@ -50,6 +50,34 @@ pub struct Feature {
     pub retired: bool,
 }
 
+/// A catalog's roles by id.
+pub type Roles = BTreeMap<String, Role>;
+
+/// A kind of implementation, and the features it answers for (DATA.md
+/// "Roles"). It serializes as the index has it.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Role {
+    pub title: Value,
+
+    pub description: Value,
+
+    /// Expanded (see `role_map`), sorted.
+    pub features: BTreeSet<String>,
+
+    pub replaces: Option<Vec<String>>,
+}
+
+/// What a conformance source is judged by.
+#[derive(Clone, Debug, Default)]
+pub struct Catalog {
+    pub features: Features,
+
+    pub roles: Roles,
+
+    /// The project's releases, oldest first; None without a catalog.
+    pub releases: Option<Vec<String>>,
+}
+
 /// A level checked by fuzz, no older than `within` days when given (DATA.md "Evidence").
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "by", rename = "fuzz")]
@@ -180,6 +208,71 @@ pub fn catalog_map(doc: &Value) -> Result<Features> {
             return Err(format!("feature {fid}: replaces {old}, which is still in the catalog"));
         }
     }
+    Ok(out)
+}
+
+/// A catalog's roles, each one's `features` expanded against the catalog's
+/// ids (globs as in `expand_tests`). A feature brings its parts, which it is
+/// made of, and its parents, whose verdicts come from it. `replaces` names ids
+/// no role has, each in one role: a report's role must read as one.
+pub fn role_map(doc: &Value, features: &Features) -> Result<Roles> {
+    let mut out = Roles::new();
+
+    for r in tables(doc, "role")? {
+        let rid = text(r, "id")
+            .filter(|id| !out.contains_key(id))
+            .ok_or(format!("role {:?}: needs a unique `id`", r.get("id")))?;
+        let bad = |why: &str| format!("role {rid}: {why}");
+        let named = r
+            .get("features")
+            .and_then(strings)
+            .filter(|fs| !fs.is_empty())
+            .ok_or_else(|| bad("`features` must be a non-empty list of ids or globs"))?;
+        let replaces = field(r.get("replaces"), |r| {
+            strings(r).filter(|ids| !ids.is_empty() && repeated(ids.iter().map(String::as_str)).is_none())
+        })
+        .ok_or_else(|| bad("`replaces` must be a non-empty list of distinct ids"))?;
+
+        let mut within: BTreeSet<String> = BTreeSet::new();
+        for n in &named {
+            if !n.contains(['*', '?', '[']) {
+                if !features.contains_key(n) {
+                    return Err(bad(&format!("feature {n} isn't in the catalog")));
+                }
+                within.insert(n.clone());
+                continue;
+            }
+            let pat = glob::Pattern::new(n).map_err(|e| bad(&format!("bad glob {n}: {e}")))?;
+            let matched: Vec<&String> = features.keys().filter(|id| pat.matches_with(id, GLOB)).collect();
+            if matched.is_empty() {
+                return Err(bad(&format!("glob {n} matches no feature")));
+            }
+            within.extend(matched.into_iter().cloned());
+        }
+
+        let above =
+            |id: &str| std::iter::successors(features[id].parent.as_deref(), |p| features[*p].parent.as_deref());
+        let parts: Vec<String> = features.keys().filter(|id| above(id).any(|p| within.contains(p))).cloned().collect();
+        let parents: Vec<String> = within.iter().flat_map(|id| above(id)).map(str::to_string).collect();
+        within.extend(parts.into_iter().chain(parents));
+
+        let role = Role {
+            title: r.get("title").cloned().unwrap_or_else(|| json!(rid)),
+            description: r.get("description").cloned().unwrap_or(Value::Null),
+            features: within,
+            replaces,
+        };
+        out.insert(rid, role);
+    }
+
+    let old: Vec<&str> = out.values().flat_map(|r| r.replaces.iter().flatten()).map(String::as_str).collect();
+    if let Some(id) = old.iter().find(|id| out.contains_key(**id)) {
+        return Err(format!("role {id} is replaced, but still in the catalog"));
+    }
+    if let Some(id) = repeated(old.iter().copied()) {
+        return Err(format!("role {id} is replaced by more than one role"));
+    }
+
     Ok(out)
 }
 
@@ -410,6 +503,44 @@ mod tests {
                                      {"id": "c/b", "parent": "c", "since": "unreleased"}]});
 
         assert_eq!(check_since(&catalog_map(&doc).unwrap(), &releases), Ok(()));
+    }
+
+    #[test]
+    fn roles() {
+        let features = json!([{"id": "a"}, {"id": "b-1"}, {"id": "b-2"}, {"id": "c"}, {"id": "c/x", "parent": "c"},
+                              {"id": "c/y", "parent": "c"}, {"id": "c/y/z", "parent": "c/y"}]);
+        let map = |roles: Value| {
+            let doc = json!({"feature": features, "role": roles});
+            role_map(&doc, &catalog_map(&doc).unwrap())
+        };
+        let of = |named: Value| json!(map(json!([{"id": "r", "features": named}])).unwrap()["r"].features);
+
+        assert_eq!(of(json!(["a", "b-*"])), json!(["a", "b-1", "b-2"]));
+        // A feature brings its parts, and its parents but not their other parts.
+        assert_eq!(of(json!(["c"])), json!(["c", "c/x", "c/y", "c/y/z"]));
+        assert_eq!(of(json!(["c/x"])), json!(["c", "c/x"]));
+        assert_eq!(of(json!(["c/y"])), json!(["c", "c/y", "c/y/z"]));
+
+        assert_eq!(
+            json!(map(json!([{"id": "r", "features": ["a"], "replaces": ["q"]}])).unwrap()),
+            json!({"r": {"title": "r", "description": null, "features": ["a"], "replaces": ["q"]}})
+        );
+        assert!(map(json!([])).unwrap().is_empty());
+
+        for roles in [
+            json!([{"features": ["a"]}]),
+            json!([{"id": "r"}]),
+            json!([{"id": "r", "features": []}]),
+            json!([{"id": "r", "features": "a"}]),
+            json!([{"id": "r", "features": ["nope"]}]),
+            json!([{"id": "r", "features": ["n*"]}]),
+            json!([{"id": "r", "features": ["[a"]}]),
+            json!([{"id": "r", "features": ["a"]}, {"id": "r", "features": ["a"]}]),
+            json!([{"id": "r", "features": ["a"], "replaces": ["r"]}]),
+            json!([{"id": "r", "features": ["a"], "replaces": ["q"]}, {"id": "s", "features": ["a"], "replaces": ["q"]}]),
+        ] {
+            assert!(map(roles.clone()).is_err(), "{roles}");
+        }
     }
 
     #[test]
