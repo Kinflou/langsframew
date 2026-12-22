@@ -72,7 +72,7 @@ jobs:
         run: |
           cargo +nightly fuzz run ${{ matrix.target }} -- \
             -max_total_time=600 -print_final_stats=1 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
-      - uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.10.0
+      - uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.11.0
         with:
           mode: target
           name: ${{ matrix.target }}
@@ -100,13 +100,13 @@ jobs:
         with:
           pattern: fuzz-stats-*
           path: ${{ runner.temp }}/stats
-      - uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.10.0
+      - uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.11.0
         with:
           mode: combine
           fragments: ${{ runner.temp }}/stats
           expect: ids_parse ids_compile idp_parse
           output: reports/core.fuzz.json
-      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.10.0
+      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.11.0
         with:
           reports: reports/core.fuzz.json
 ```
@@ -117,7 +117,7 @@ rest:
 
 ```yaml
       - run: PROPTEST_CASES=100000 cargo test --release 2>&1 | tee "$RUNNER_TEMP/proptest.log"
-      - uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.10.0
+      - uses: Kinflou/langsframew/.github/actions/report-fuzz@v0.11.0
         with:
           mode: proptest
           log: ${{ runner.temp }}/proptest.log
