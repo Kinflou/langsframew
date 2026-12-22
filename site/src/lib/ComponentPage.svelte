@@ -8,23 +8,19 @@
 	import VirtualTable from './VirtualTable.svelte';
 	import Tests from './Tests.svelte';
 	import Flags from './Flags.svelte';
+	import Verdict from './Verdict.svelte';
 	import FileLink from './FileLink.svelte';
-	import { KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, loadSource, parseSubject, shortDate, under, type Claim, type ComponentInfo, type Kind, type Location, type Metric, type Source, type Value } from './data.svelte';
+	import { KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, loadSource, shortDate, under, type Claim, type ComponentInfo, type Kind, type Location, type Metric, type Source, type Value } from './data.svelte';
+	import { catalogOf, columnId, columnsOf, countable, groupOf, matrixHref, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column } from './conformance';
 
 	type ConfShard = { subjects: Record<string, Record<string, Pick<Claim, 'proven_by' | 'failing' | 'absent' | 'flags'>>>; locations?: Record<string, Location> };
-	interface Column {
-		src: Source;
-		subject: string;
-		name: string;
-		axes: [string, string][];
-		/** feature → the metric index of its verdict (its state in a dataset without verdicts) */
-		rows: Map<string, number>;
-	}
 	interface Feature {
 		id: string;
 		title: string;
 		description: string | null;
 		retired: boolean;
+		/** It has parts among the shown features. */
+		parts: boolean;
 	}
 	interface Table {
 		label: string;
@@ -95,31 +91,21 @@
 
 	/** Conformance: one section per matrix, its columns the component's subjects in each source on it. */
 	function conformance(matrix: string, sl: Source[]): Section {
-		const cols: Column[] = [];
-		for (const s of sl) {
-			const subjects = new Map<string, Map<string, number>>();
-			for (const [key, ms] of rowsOf(s, members[s.index.id] ?? [])) {
-				const cut = key.indexOf('/');
-				const subject = key.slice(0, cut);
-				const i = ms.get('verdict') ?? ms.get('state');
-				if (i === undefined) continue;
-				if (!subjects.has(subject)) subjects.set(subject, new Map());
-				subjects.get(subject)!.set(key.slice(cut + 1), i);
-			}
-			for (const [subject, rows] of subjects) cols.push({ src: s, subject, ...parseSubject(subject), rows });
-		}
+		const mine = new Map(sl.map((s) => [s, new Set(members[s.index.id])]));
+		const cols = columnsOf(sl, (s, key) => mine.get(s)!.has(key));
 		// The catalogs' features, in their order, that a column has a claim for; then the retired ones it has.
+		const catalog = catalogOf(sl);
 		const have = new Set(cols.flatMap((c) => [...c.rows.keys()]));
-		const seen = new Map<string, Feature>();
-		for (const s of sl)
-			for (const [fid, f] of Object.entries(s.index.features ?? {}))
-				if (have.has(fid) && !seen.has(fid)) seen.set(fid, { id: fid, title: (f.title ?? fid).replaceAll('`', ''), description: f.description, retired: f.retired });
-		for (const fid of have) if (!seen.has(fid)) seen.set(fid, { id: fid, title: fid, description: null, retired: true });
-		// Grouped by the id's first segment, as on the matrix.
+		const shownParents = new Set([...have].map((id) => catalog[id]?.parent));
+		const feats = [...new Set([...Object.keys(catalog), ...have])]
+			.filter((id) => have.has(id))
+			.map((id): Feature => ({ id, title: titleIn(catalog, id), description: catalog[id]?.description ?? null, retired: catalog[id]?.retired ?? true, parts: shownParents.has(id) }))
+			.sort((a, b) => Number(a.retired) - Number(b.retired));
+		// Grouped as on the matrix.
+		const parents = parentsIn(catalog);
 		const groups = new Map<string, Feature[]>();
-		for (const f of [...seen.values()].sort((a, b) => Number(a.retired) - Number(b.retired))) {
-			const cut = f.id.indexOf('/');
-			const g = cut < 0 ? '' : f.id.slice(0, cut);
+		for (const f of feats) {
+			const g = groupOf(catalog, parents, f.id);
 			if (!groups.has(g)) groups.set(g, []);
 			groups.get(g)!.push(f);
 		}
@@ -153,28 +139,12 @@
 		return out;
 	});
 
-	function verdict(c: Column, feat: string): Value | undefined {
-		const i = c.rows.get(feat);
-		if (i === undefined) return undefined;
-		void c.src.rev;
-		return c.src.columns[i][c.src.latest()];
-	}
-	const proven = (v: Value | undefined) => v === 'proven' || v === 'supported';
-	function tally(cols: Column[], feats: Feature[]) {
-		let n = 0,
-			of = 0;
-		for (const c of cols)
-			for (const f of feats) {
-				if (f.retired) continue;
-				const v = verdict(c, f.id);
-				if (v === undefined || v === null || v === 'n/a') continue;
-				of++;
-				if (proven(v)) n++;
-			}
-		return `${n} of ${of} proven`;
-	}
-	function cellHref(matrix: string, c: Column, feat: string) {
-		return under(`/conformance/${matrix}/`) + `?cell=${encodeURIComponent(`${c.src.index.id}.${c.subject}/${feat}`)}`;
+	/** Counted as on the matrix, over the claims listed. */
+	function provenText(cols: Column[], feats: Feature[]) {
+		const ids = countable(feats);
+		const ts = cols.map((c) => tally(c, ids, c.s.latest()));
+		const sum = (f: (t: Map<string, number>) => number) => ts.reduce((n, t) => n + f(t), 0);
+		return `${sum(provenOf)} of ${sum((t) => totalOf(t) - (t.get('none') ?? 0))} proven`;
 	}
 
 	/** A metric's newest loaded value, and the version it's from. */
@@ -212,15 +182,15 @@
 			{@const all = sec.groups.flatMap((g) => g.feats)}
 			<h2>Features and tests · <a href={under(`/conformance/${sec.matrix}/`)}>{sec.matrix}</a></h2>
 			<p class="muted">
-				{tally(sec.cols, all)} at each source's newest version ({sec.cols.map((c) => `${c.src.index.title} ${c.src.index.versions[c.src.latest()].label}`).filter((x, k, a) => a.indexOf(x) === k).join(', ')}).
+				{provenText(sec.cols, all)} at each source's newest version ({sec.cols.map((c) => `${c.s.index.title} ${c.s.index.versions[c.s.latest()].label}`).filter((x, k, a) => a.indexOf(x) === k).join(', ')}).
 			</p>
 			<div class="scroll">
 				<table class="features">
 					<thead>
 						<tr>
 							<th>feature</th>
-							{#each sec.cols as c (`${c.src.index.id}.${c.subject}`)}
-								<th title={c.src.index.title}>
+							{#each sec.cols as c (columnId(c))}
+								<th title={c.s.index.title}>
 									{c.name}{#each c.axes as [k, v] (k)}{' '}<span class="axis" title={k}>{v}</span>{/each}
 								</th>
 							{/each}
@@ -229,20 +199,20 @@
 					<tbody>
 						{#each sec.groups as g (g.name)}
 							{#if sec.groups.length > 1}
-								<tr class="group"><th colspan={sec.cols.length + 1}>{g.name || '(no group)'} <span class="muted">· {tally(sec.cols, g.feats)}</span></th></tr>
+								<tr class="group"><th colspan={sec.cols.length + 1}>{g.name || '(no group)'} <span class="muted">· {provenText(sec.cols, g.feats)}</span></th></tr>
 							{/if}
 							{#each g.feats as f (f.id)}
 								<tr class:retired={f.retired}>
 									<td class="feat" title={[f.description, f.retired && 'retired: no longer in the catalog'].filter(Boolean).join('\n') || undefined}><a class="flink" href={featureHref(sec.matrix, f.id)}>{f.title}</a><div class="muted mono">{f.id}</div></td>
-									{#each sec.cols as c (`${c.src.index.id}.${c.subject}`)}
-										{@const v = verdict(c, f.id)}
-										{@const claim = shards[c.src.index.id]?.subjects?.[c.subject]?.[f.id]}
+									{#each sec.cols as c (columnId(c))}
+										{@const v = c.rows.has(f.id) ? valueAt(c, f.id, c.s.latest()) : undefined}
+										{@const claim = shards[c.s.index.id]?.subjects?.[c.subject]?.[f.id]}
 										<td>
 											{#if v === undefined}
 												<span class="muted">–</span>
 											{:else}
-												<a class="state" href={cellHref(sec.matrix, c, f.id)}><span class="swatch s-{v ?? 'none'}"></span>{v ?? 'not listed'}<Flags flags={Object.keys(claim?.flags ?? {})} /></a>
-												<Tests {claim} locs={shards[c.src.index.id]?.locations} />
+												<a class="state" href={matrixHref(sec.matrix, c, f.id)}><Verdict v={v} /><Flags flags={Object.keys(claim?.flags ?? {})} /></a>
+												<Tests {claim} locs={shards[c.s.index.id]?.locations} />
 											{/if}
 										</td>
 									{/each}
@@ -273,7 +243,7 @@
 							{#each vals as x, k (k)}
 								{@const m = metricOf(s, r.at[k])}
 								<td class="num">
-									{#if x && m?.type === 'verdict'}<span class="state"><span class="swatch s-{x.v}"></span>{x.v}</span>{:else}{fmtUnit(x?.v, m?.unit ?? null)}{/if}
+									{#if x && m?.type === 'verdict'}<span class="state"><Verdict v={x.v} /></span>{:else}{fmtUnit(x?.v, m?.unit ?? null)}{/if}
 								</td>
 							{/each}
 							<td class="muted">{vi >= 0 ? s.index.versions[vi].label : '–'}</td>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	// N versions side by side: one column per chosen version.
 	import VirtualTable from './VirtualTable.svelte';
+	import Verdict from './Verdict.svelte';
 	import FileLink from './FileLink.svelte';
 	import { fmtUnit, type Location, type Source, type Value } from './data.svelte';
 
@@ -51,7 +52,7 @@
 			<td title={r.name}>{r.name} <FileLink loc={locs[r.key]} /></td>
 			{#each r.vals as x, k (k)}
 				<td class="num">
-					{#if typeof x === 'string'}<span class="state"><span class="swatch s-{x}"></span>{x}</span>{:else}{fmtUnit(x, r.unit)}{/if}
+					{#if typeof x === 'string'}<span class="state"><Verdict v={x} /></span>{:else}{fmtUnit(x, r.unit)}{/if}
 				</td>
 			{/each}
 		</tr>
