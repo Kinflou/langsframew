@@ -190,8 +190,8 @@ binary that links it can both claim the library's benchmarks. A pattern that
 matches nothing is reported as a warning at collection, which is how you find
 out that a renamed subject or benchmark has left its component.
 
-`type` is `binary` or `library`, and it only changes how the site labels the
-component. `project` is optional, but naming it is what lets the site say
+`type` is `binary` or `library`, and it only changes how the site labels and
+groups the component. `project` is optional, but naming it is what lets the site say
 "part of Lox".
 
 
