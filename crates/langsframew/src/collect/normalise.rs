@@ -168,24 +168,27 @@ fn sorted_list(v: Option<&Value>) -> Result<Value> {
 pub fn conformance(rep: &Value) -> Result<Norm> {
     let rep = object(rep)?;
     let list = rep.get("subjects").and_then(Value::as_array).ok_or("no `subjects` list")?;
-    let version = |v: Option<&Value>, what: &str| match v {
+    let named = |v: Option<&Value>, what: &str| match v {
         None => Ok(None),
         Some(Value::String(v)) if !v.is_empty() => Ok(Some(v.clone())),
-        Some(_) => Err(format!("{what} is a version")),
+        Some(_) => Err(what.to_string()),
     };
 
-    let against = version(rep.get("against"), "`against`")?;
+    let against = named(rep.get("against"), "`against` is a version")?;
 
-    // Each subject's `against`: its axis, else the report's.
-    let mut checked = Map::new();
+    // Each subject's `against` (its axis, else the report's) and `role`.
+    let (mut checked, mut roles) = (Map::new(), Map::new());
     let mut subjects: Vec<(String, Option<&Value>)> = Vec::new();
 
     for x in list {
         let x = object(x)?;
         let col = claims_column(x.get("name"), x.get("axes"))?;
-        if let Some(v) = version(x.get("axes").and_then(|a| a.get("against")), "an `against` axis")?.or(against.clone())
-        {
+        let axis = named(x.get("axes").and_then(|a| a.get("against")), "an `against` axis is a version")?;
+        if let Some(v) = axis.or(against.clone()) {
             checked.insert(col.clone(), json!(v));
+        }
+        if let Some(r) = named(x.get("role"), "a subject's `role` is a role's id")? {
+            roles.insert(col.clone(), json!(r));
         }
 
         subjects.push((col, x.get("claims")));
@@ -223,7 +226,7 @@ pub fn conformance(rep: &Value) -> Result<Norm> {
         shard.insert(subject, Value::Object(sh));
     }
 
-    norm.shard = json!({ "subjects": shard, "against": checked, "evidence": {"fuzz": null} });
+    norm.shard = json!({ "subjects": shard, "against": checked, "roles": roles, "evidence": {"fuzz": null} });
 
     Ok(norm)
 }

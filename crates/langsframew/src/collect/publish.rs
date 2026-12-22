@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 //
-use super::catalog::Features;
+use super::catalog::Catalog;
 use super::config::Component;
 use super::git::Tag;
 use super::{Key, UNRELEASED, Version, summary, warn};
@@ -68,7 +68,7 @@ pub fn publish_source(
     src: &Meta,
     versions: &mut [Version],
     tags: &HashMap<String, Tag>,
-    features: Option<&Features>,
+    catalog: Option<&Catalog>,
     ledger: Option<&[Map<String, Value>]>,
     steps: Option<&[Value]>,
 ) -> std::io::Result<String> {
@@ -165,7 +165,7 @@ pub fn publish_source(
         "id": src.id, "kind": src.kind, "title": src.title, "repo": src.repo, "repo_url": src.repo_url,
         "branch": src.branch, "path": src.path, "matrix": src.matrix,
         "versions": index_versions, "cycles": cycles, "releases": chunk("releases", &rel)?, "metrics": metrics,
-        "features": features.filter(|_| src.kind == "conformance"),
+        "features": catalog.map(|c| &c.features), "roles": catalog.map(|c| &c.roles),
         "ledger": ledger, "steps": steps, "evidence": src.evidence,
     });
 

@@ -6,7 +6,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 //
-use super::catalog::{Feature, Features};
+use super::catalog::{Catalog, Feature, Features, Roles};
 use super::{Key, Row, UNRELEASED, Version, key, prefix};
 use crate::Result;
 
@@ -15,24 +15,28 @@ use chrono::DateTime;
 use serde_json::{Map, Value, json};
 
 pub const VERDICTS: [&str; 6] = ["proven", "unproven", "regressed", "partial", "ignored", "unsupported"];
-/// The verdict of a feature newer than the version a subject was checked against.
+/// The verdict of a feature that doesn't apply to a subject: newer than the version it was checked
+/// against, or outside its role.
 pub const NA: &str = "n/a";
+/// The flag of a claim on a feature outside its subject's role.
+const OUT_OF_ROLE: &str = "out-of-role";
 
 /// A conformance source's verdicts, in its `versions` (in order): `rename`,
-/// then `applies` when there are `releases` (without a catalog no feature has
-/// a `since`, so every one applies), `check_levels` against `fuzz`,
-/// `add_verdicts` and `roll_up`. `features` gains the retired ids, and
-/// `ledger` the renames.
+/// then `applies` and `within_roles` when there are `releases` (without a
+/// catalog there is no `since` and no role, so every feature applies),
+/// `check_levels` against `fuzz`, `add_verdicts` and `roll_up`. `catalog`'s
+/// features gain the retired ids, and `ledger` the renames.
 pub(crate) fn judge(
     versions: &mut [Version],
-    features: &mut Features,
+    catalog: &mut Catalog,
     mut ledger: Option<&mut [Map<String, Value>]>,
-    releases: Option<&[String]>,
     fuzz: Option<&[Version]>,
 ) -> Result<()> {
+    let Catalog { features, roles, releases } = catalog;
     rename(versions, features, ledger.as_deref_mut())?;
     if let Some(releases) = releases {
         applies(versions, features, releases)?;
+        within_roles(versions, features, roles)?;
     }
 
     let ledger = ledger.as_deref();
@@ -221,13 +225,53 @@ fn applies(versions: &mut [Version], features: &Features, releases: &[String]) -
             for &(fid, s, _) in since.iter().filter(|(_, _, from)| *from > at) {
                 let k = format!("{subject}/{fid}");
                 match v.norm.shard["subjects"][subject].get_mut(fid.as_str()) {
-                    Some(c) => c["flags"] = json!({"premature": [s]}),
+                    Some(c) => c["flags"]["premature"] = json!([s]),
                     None => v.norm.row(key(&k, "verdict"), json!(NA), None, "state"),
                 }
             }
         }
 
         v.norm.shard["against"] = checked;
+    }
+
+    Ok(())
+}
+
+/// Which features each subject answers for (DATA.md "Roles"): one outside the
+/// role it names (the shard's `roles`, there renamed to the catalog's ids) is
+/// `n/a` when the subject doesn't claim it, and flagged `out-of-role` when it
+/// does. Retired features are outside every catalog, so no role decides them.
+/// A role the catalog doesn't have is an error.
+fn within_roles(versions: &mut [Version], features: &Features, roles: &Roles) -> Result<()> {
+    let former: HashMap<&str, &str> =
+        roles.iter().flat_map(|(id, r)| r.replaces.iter().flatten().map(move |old| (&**old, &**id))).collect();
+
+    for v in versions.iter_mut() {
+        let mut named = std::mem::take(&mut v.norm.shard["roles"]);
+        for (subject, name) in named.as_object_mut().into_iter().flatten() {
+            let given = name.as_str().expect("a role's id");
+            let id = former.get(given).copied().unwrap_or(given);
+            let Some(role) = roles.get(id) else {
+                return Err(format!("version {}: {subject}'s role {id} isn't in the catalog", prefix(&v.id, 10)));
+            };
+            for fid in
+                features.iter().filter(|(fid, f)| !f.retired && !role.features.contains(*fid)).map(|(fid, _)| fid)
+            {
+                let k = format!("{subject}/{fid}");
+                match v.norm.shard["subjects"][subject].get_mut(fid.as_str()) {
+                    Some(c) => c["flags"][OUT_OF_ROLE] = json!([id]),
+                    // One that's newer than `against` is `n/a` already, whatever the role.
+                    None if v.norm.rows.contains_key(&key(&k, "verdict")) => {}
+                    None => {
+                        v.norm.row(key(&k, "verdict"), json!(NA), None, "state");
+                        v.norm.outside.insert(k);
+                    }
+                }
+            }
+            *name = json!(id);
+        }
+
+        v.norm.shard["roles"] = named;
     }
 
     Ok(())
@@ -257,10 +301,15 @@ fn acknowledged(ledger: Option<&[Map<String, Value>]>) -> HashSet<(String, usize
 /// is a row, and the shard's `flags` names its ids. A feature's `required`
 /// tests (`catalog::expand_tests`) must all be in `proven_by` or `failing`
 /// for a `supported` claim to be `proven`; the shard's `absent` lists the
-/// rest, and such a feature is never `weakened`.
+/// rest, and such a feature is never `weakened`. A feature proven while its
+/// subject answered for it, and `n/a` now because the subject took another
+/// role, is `regressed` until acknowledged: a role can't hide a drop.
 fn add_verdicts(versions: &mut [Version], features: &Features, ledger: Option<&[Map<String, Value>]>) {
     let acks = acknowledged(ledger);
     let mut proven: HashSet<String> = HashSet::new();
+
+    // Those proven while inside their subject's role.
+    let mut owed: HashSet<String> = HashSet::new();
 
     // Each claim's `proven_by` at the last version that had it.
     let mut before: HashMap<String, Vec<Value>> = HashMap::new();
@@ -272,6 +321,7 @@ fn add_verdicts(versions: &mut [Version], features: &Features, ledger: Option<&[
         for k in claims {
             if acks.contains(&(k.clone(), vi)) {
                 proven.remove(&k);
+                owed.remove(&k);
             }
             let (subject, feat) = k.split_once('/').unwrap_or(("", ""));
             let claim = shard.get_mut("subjects").and_then(|s| s.get_mut(subject)).and_then(|s| s.get_mut(feat));
@@ -321,22 +371,37 @@ fn add_verdicts(versions: &mut [Version], features: &Features, ledger: Option<&[
             }
             if verdict.as_deref() == Some("proven") {
                 proven.insert(k.clone());
+                if !rows.contains_key(&key(&k, OUT_OF_ROLE)) {
+                    owed.insert(k.clone());
+                }
             } else if verdict.is_some() && proven.contains(&k) {
                 verdict = Some("regressed".into());
             }
             rows.insert(key(&k, "verdict"), Row { value: json!(verdict), unit: None, typ: "state" });
+        }
+
+        for k in &v.norm.outside {
+            if acks.contains(&(k.clone(), vi)) {
+                proven.remove(k);
+                owed.remove(k);
+            }
+            if owed.contains(k) {
+                rows.insert(key(k, "verdict"), Row { value: json!("regressed"), unit: None, typ: "state" });
+            }
         }
     }
 }
 
 /// Each parent's verdict from its parts (DATA.md "Composition"), after
 /// `add_verdicts`. A part counts when it's required and applies to the version
-/// (not `n/a`, nor `premature`); a parent with counted parts, one of them
+/// and the subject's role (not `n/a`, nor `premature` or `out-of-role`, nor
+/// `regressed` by leaving the role); a parent with counted parts, one of them
 /// claimed, is `proven` when they all are, `partial` when some are and
 /// `unproven` when none is, and the shard's `parts` names which. A parent the
 /// subject claims keeps its own verdict, flagged `contradicted` when the parts
 /// disagree on `proven`. A parent that was `proven`, either way, and isn't now
-/// is `regressed`, unless acknowledged.
+/// is `regressed`, unless acknowledged; so is one that left the role, as in
+/// `add_verdicts`.
 fn roll_up(versions: &mut [Version], features: &Features, ledger: Option<&[Map<String, Value>]>) {
     let mut parts: HashMap<&str, Vec<&str>> = HashMap::new();
 
@@ -354,10 +419,10 @@ fn roll_up(versions: &mut [Version], features: &Features, ledger: Option<&[Map<S
     let mut parents: Vec<&str> = parts.keys().copied().collect();
     parents.sort_by_key(|p| (std::cmp::Reverse(p.matches('/').count()), *p));
     let acks = acknowledged(ledger);
-    let mut proven: HashSet<String> = HashSet::new();
+    let (mut proven, mut owed): (HashSet<String>, HashSet<String>) = Default::default();
 
     for (vi, v) in versions.iter_mut().enumerate() {
-        let (rows, shard) = (&mut v.norm.rows, &mut v.norm.shard);
+        let (rows, shard, outside) = (&mut v.norm.rows, &mut v.norm.shard, &v.norm.outside);
         let subjects: Vec<String> =
             shard["subjects"].as_object().into_iter().flatten().map(|(s, _)| s.clone()).collect();
         for subject in &subjects {
@@ -365,6 +430,7 @@ fn roll_up(versions: &mut [Version], features: &Features, ledger: Option<&[Map<S
                 let k = format!("{subject}/{p}");
                 if acks.contains(&(k.clone(), vi)) {
                     proven.remove(&k);
+                    owed.remove(&k);
                 }
                 let verdict_of = |id: &str| {
                     rows.get(&key(format!("{subject}/{id}"), "verdict"))
@@ -373,13 +439,22 @@ fn roll_up(versions: &mut [Version], features: &Features, ledger: Option<&[Map<S
                 };
                 let mut verdict = verdict_of(p);
                 if verdict.as_deref() == Some(NA) {
+                    if outside.contains(&k) && owed.contains(&k) {
+                        rows.insert(key(&k, "verdict"), Row { value: json!("regressed"), unit: None, typ: "state" });
+                    }
                     continue;
                 }
-                let premature = |id: &str| !shard["subjects"][subject][id]["flags"]["premature"].is_null();
+                let excluded = |id: &str| {
+                    let flags = &shard["subjects"][subject][id]["flags"];
+
+                    !flags["premature"].is_null()
+                        || !flags[OUT_OF_ROLE].is_null()
+                        || outside.contains(&format!("{subject}/{id}"))
+                };
                 let counted: Vec<(&str, Option<String>)> = parts[p]
                     .iter()
                     .map(|c| (*c, verdict_of(c)))
-                    .filter(|(c, vd)| vd.as_deref() != Some(NA) && !premature(c))
+                    .filter(|(c, vd)| vd.as_deref() != Some(NA) && !excluded(c))
                     .collect();
                 if counted.iter().any(|(_, vd)| vd.is_some()) {
                     let (yes, no): (Vec<_>, Vec<_>) =
@@ -413,6 +488,9 @@ fn roll_up(versions: &mut [Version], features: &Features, ledger: Option<&[Map<S
                 let Some(vd) = verdict else { continue };
                 let vd = if vd == "proven" {
                     proven.insert(k.clone());
+                    if !rows.contains_key(&key(&k, OUT_OF_ROLE)) {
+                        owed.insert(k.clone());
+                    }
 
                     vd
                 } else if proven.contains(&k) {
@@ -430,7 +508,7 @@ fn roll_up(versions: &mut [Version], features: &Features, ledger: Option<&[Map<S
 mod tests {
     use super::*;
     use crate::collect::Norm;
-    use crate::collect::catalog::{catalog_map, expand_tests};
+    use crate::collect::catalog::{catalog_map, expand_tests, role_map};
     use crate::collect::normalise::{conformance, fuzz};
 
     /// A conformance version at `date` with one claim per `(feature, claim)`.
@@ -634,6 +712,112 @@ mod tests {
         assert_eq!(vs[2].norm.shard["subjects"]["r"]["c"]["flags"], json!({"contradicted": ["c/a", "c/b"]}));
         assert_eq!(row(&vs[2], "c", "state"), s("unsupported"));
         assert_eq!(row(&vs[0], "c", "state"), None);
+    }
+
+    /// `r`'s verdict on `f` at each of `vs`.
+    fn verdicts_of(vs: &[Version], f: &str) -> Vec<Value> {
+        vs.iter()
+            .map(|v| v.norm.rows.get(&key(format!("r/{f}"), "verdict")).map_or(Value::Null, |r| r.value.clone()))
+            .collect()
+    }
+
+    /// Versions of `r`, one per `(role, claims)`, judged by a catalog.
+    fn with_roles(catalog: Value, reps: &[(Option<&str>, Value)], ledger: &[Value]) -> Result<Vec<Version>> {
+        let features = catalog_map(&catalog).unwrap();
+        let roles = role_map(&catalog, &features).unwrap();
+        let mut cat = Catalog { features, roles, releases: Some(vec!["1.0".into()]) };
+        let mut vs: Vec<Version> = reps
+            .iter()
+            .enumerate()
+            .map(|(i, (role, claims))| {
+                let mut subject = json!({"name": "r", "claims": claims});
+                if let Some(role) = role {
+                    subject["role"] = json!(role);
+                }
+                let rep = json!({"against": "1.0", "subjects": [subject]});
+                Version::new(i.to_string(), i.to_string(), "d".into(), "c".into(), conformance(&rep).unwrap())
+            })
+            .collect();
+        let mut ledger: Vec<Map<String, Value>> = ledger.iter().map(|e| e.as_object().unwrap().clone()).collect();
+        judge(&mut vs, &mut cat, Some(&mut ledger), None)?;
+
+        Ok(vs)
+    }
+
+    #[test]
+    fn roles_decide_what_applies() {
+        let catalog = json!({
+            "feature": [{"id": "in"}, {"id": "gap"}, {"id": "out"}, {"id": "extra"}, {"id": "new", "since": "unreleased"}],
+            "role": [{"id": "core", "features": ["in", "gap"], "replaces": ["kernel"]}]});
+        let sup = json!({"state": "supported"});
+        let claims = json!({"in": sup, "extra": sup, "gone": sup, "new": sup});
+        let vs = with_roles(catalog.clone(), &[(Some("kernel"), claims), (Some("core"), json!({}))], &[]).unwrap();
+
+        // The role's former id reads as it.
+        assert_eq!(vs[0].norm.shard["roles"], json!({"r": "core"}));
+        assert_eq!(verdicts_of(&vs, "in"), [json!("proven"), Value::Null]);
+        // A gap inside the role stays one; outside it, `n/a`.
+        assert_eq!(verdicts_of(&vs, "gap"), [Value::Null, Value::Null]);
+        assert_eq!(verdicts_of(&vs, "out"), [json!(NA), json!(NA)]);
+        // Claimed outside the role: its verdict, flagged. It was never owed, so dropping it isn't a regression.
+        assert_eq!(verdicts_of(&vs, "extra"), [json!("proven"), json!(NA)]);
+        assert_eq!(vs[0].norm.rows[&key("r/extra", OUT_OF_ROLE)].value, true);
+        assert_eq!(vs[0].norm.shard["subjects"]["r"]["extra"]["flags"], json!({"out-of-role": ["core"]}));
+        // Both reasons a feature doesn't apply are kept.
+        let both = json!({"premature": ["unreleased"], "out-of-role": ["core"]});
+        assert_eq!(vs[0].norm.shard["subjects"]["r"]["new"]["flags"], both);
+        // A retired feature is in no role, and isn't flagged.
+        assert_eq!(vs[0].norm.shard["subjects"]["r"]["gone"]["flags"], Value::Null);
+
+        let err = with_roles(catalog, &[(Some("nope"), json!({}))], &[]).err().unwrap();
+        assert!(err.contains("r's role nope isn't in the catalog"), "{err}");
+        assert!(conformance(&json!({"subjects": [{"name": "r", "role": ""}]})).is_err());
+    }
+
+    #[test]
+    fn a_role_cant_hide_a_drop() {
+        let catalog = json!({"feature": [{"id": "in"}, {"id": "out"}, {"id": "new", "since": "unreleased"}],
+                             "role": [{"id": "core", "features": ["in"]}]});
+        let sup = json!({"state": "supported"});
+        let all = json!({"in": sup, "out": sup, "new": sup});
+        let some = json!({"in": sup});
+        let core = Some("core");
+        let run = |reps: &[(Option<&str>, Value)], ledger: &[Value]| with_roles(catalog.clone(), reps, ledger).unwrap();
+        let ack = |v: u64| json!({"subject": "r", "feature": "out", "version": v});
+
+        // Proven, then dropped as the subject takes a role without it.
+        let drop = [(None, all.clone()), (core, some.clone()), (core, some.clone())];
+        let vs = run(&drop, &[]);
+        assert_eq!(verdicts_of(&vs, "out"), [json!("proven"), json!("regressed"), json!("regressed")]);
+        // A feature newer than `against` never applied: `n/a`.
+        assert_eq!(verdicts_of(&vs, "new"), [json!("proven"), json!(NA), json!(NA)]);
+        assert_eq!(verdicts_of(&run(&drop, &[ack(1)]), "out"), [json!("proven"), json!(NA), json!(NA)]);
+        assert_eq!(verdicts_of(&run(&drop, &[ack(2)]), "out"), [json!("proven"), json!("regressed"), json!(NA)]);
+        // Still claimed for a while first: dropping it later is no different.
+        let later = [(None, all.clone()), (core, all.clone()), (core, some.clone())];
+        assert_eq!(verdicts_of(&run(&later, &[]), "out"), [json!("proven"), json!("proven"), json!("regressed")]);
+        // Always in the role: it never answered for it.
+        let always = [(core, all), (core, some)];
+        assert_eq!(verdicts_of(&run(&always, &[]), "out"), [json!("proven"), json!(NA)]);
+    }
+
+    #[test]
+    fn roles_and_parts() {
+        let catalog = json!({
+            "feature": [{"id": "c"}, {"id": "c/a", "parent": "c"}, {"id": "c/b", "parent": "c"},
+                        {"id": "d"}, {"id": "d/a", "parent": "d"}],
+            "role": [{"id": "half", "features": ["c/a"]}]});
+        let sup = json!({"state": "supported"});
+        let all = json!({"c/a": sup, "c/b": {"state": "partial"}, "d/a": sup});
+        let half = json!({"c/a": sup});
+        let vs = with_roles(catalog, &[(Some("half"), all.clone()), (None, all), (Some("half"), half)], &[]).unwrap();
+
+        // `c/b` is outside the role, claimed or not, so `c` is what `c/a` is.
+        assert_eq!(verdicts_of(&vs, "c"), [json!("proven"), json!("regressed"), json!("proven")]);
+        assert_eq!(vs[2].norm.shard["parts"]["r"]["c"], json!({"proven": ["c/a"], "missing": []}));
+        // `d` was proven by its part while the subject answered for it.
+        assert_eq!(verdicts_of(&vs, "d"), [json!(NA), json!("proven"), json!("regressed")]);
+        assert_eq!(verdicts_of(&vs, "d/a"), [json!("proven"), json!("proven"), json!("regressed")]);
     }
 
     #[test]

@@ -292,6 +292,39 @@ not the parent. Which optional parts a build offers is an axis
 there, and doesn't decide its parent.
 
 
+## Implementations of a part of the language
+
+Some implementations answer for only part of the features, by design: a
+protocol core that leaves the codecs to whatever embeds it, a parser without
+an evaluator. Calling the rest `unsupported` makes a finished core look
+unfinished, and leaving it out looks like an oversight. The catalog names
+each kind of implementation as a **role**:
+
+```yaml
+role:
+  - id: core
+    title: Protocol core
+    features: [handshake, envelope-*]     # ids or globs; a feature brings its parts
+```
+
+and a subject says which one it fills:
+
+```json
+{ "name": "c-abi", "role": "core", "claims": { … } }
+```
+
+- **Features outside the role are `n/a`** for that column, greyed out and
+  left out of its counts. One it claims anyway is flagged `out-of-role`.
+- **Features inside it read as usual**, so a gap still shows as one.
+- **The language decides what a role covers.** An implementation can't call a
+  feature "not applicable" on its own.
+- **Taking a role doesn't hide a drop.** A feature the column had proven, and
+  stops claiming because its new role leaves it out, is `regressed` until an
+  `acknowledged` ledger entry says the change is deliberate.
+- **Renaming a role** takes `replaces: [<old id>]`, since old reports still
+  name it.
+
+
 ## When the catalog changes
 
 Raising `requires` should regrade old versions. Adding, renaming or removing
@@ -316,5 +349,5 @@ feature:
 - **A feature removed from the catalog** stays as a greyed-out row, after
   the others, while any version has a claim on it. Rollups leave it out.
 
-The [data contract](../reference/DATA.md) has the rules ("Catalog versions"
-and "Renames").
+The [data contract](../reference/DATA.md) has the rules ("Catalog versions",
+"Roles" and "Renames").

@@ -157,6 +157,13 @@
                             }
                         }
                     ]
+                },
+                "role": {
+                    "type": "string",
+                    "description": "The catalog's role it fills: features outside it don't apply (DATA.md\n\"Roles\"). Without one, it answers for every feature.",
+                    "not": {
+                        "const": ""
+                    }
                 }
             },
             "required": [

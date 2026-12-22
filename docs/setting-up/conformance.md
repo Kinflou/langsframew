@@ -148,6 +148,11 @@ column, `clox[target=x86_64-unknown-linux-gnu]`:
 
 Neither a name nor an axis value may contain `/`.
 
+**A subject that answers for part of the language only** names its role,
+`"role": "core"` (`Subject`'s `role`, with the crate), when the catalog
+defines one: features outside it are `n/a` rather than missing. See
+[Implementations of a part of the language](../understanding/proving-features.md#implementations-of-a-part-of-the-language).
+
 
 ## A workflow
 
