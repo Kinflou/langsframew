@@ -112,7 +112,7 @@
 <h1>{heading}{src ? `: ${src.index.title}` : ''}</h1>
 {#if src}
 	<p class="secondary">
-		<a href={src.index.repo_url}>{src.index.repo}</a> · <span class="mono">{src.index.branch}:{src.index.path}</span> ·
+		<a href={src.index.repo_url}>{src.index.repo}</a> · <a class="mono" href="{src.index.repo_url}/blob/{src.index.branch}/{src.index.path}">{src.index.branch}:{src.index.path}</a> ·
 		{src.index.versions.length} versions, {src.index.metrics.length} series
 	</p>
 {/if}
