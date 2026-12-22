@@ -31,6 +31,7 @@ cargo run --release -- synthetic --scale 10 --out site/static/data
 | `report rust-coverage` | `report-rust-coverage` |
 | `report fuzz {target,proptest,combine}` | `report-fuzz` |
 | `publish` | `publish-report` |
+| `gate bench` | none: run it in your workflow (docs/setting-up/benchmarks.md) |
 
 `langsframew <subcommand> --help` lists each one's flags.
 

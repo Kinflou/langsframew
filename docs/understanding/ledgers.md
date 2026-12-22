@@ -7,9 +7,10 @@ entry against an account, so the books can be checked later. Here the
 entries explain the history: without them, a deliberate change and a
 mistake look the same on the site.
 
-langsframew doesn't decide what gets merged. Your CI does that. The ledger
-is how the repository tells langsframew, and the people reading the site,
-which of the changes that look bad were intended.
+Your CI decides what gets merged; for benchmarks, langsframew's
+[gate](../setting-up/benchmarks.md#gating-pull-requests) can decide, if you
+want it to. The ledger is how the repository tells langsframew, and the
+people reading the site, which of the changes that look bad were intended.
 
 
 ## Two kinds
@@ -137,7 +138,9 @@ from the version that measured it. See
 - **Not a way to hide a result.** The numbers and states are unchanged; the
   entry only adds an explanation, and the site shows the reason next to the
   change.
-- **Not a gate.** Whether a slowdown or a dropped claim may be merged is
-  your CI's decision, before the ledger is ever read.
+- **Not a gate by itself.** Whether a slowdown or a dropped claim may be
+  merged is your CI's decision. For benchmarks, the
+  [bench gate](../setting-up/benchmarks.md#gating-pull-requests) can make it,
+  holding each pull request to the ledger.
 
 The exact format is in the [data contract](../reference/DATA.md#ledgers).

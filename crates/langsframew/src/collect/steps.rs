@@ -83,8 +83,9 @@ pub(crate) fn steps(versions: &[Version], limits: &[Option<Limits>], ledger: &[M
             let Some(a) = before.get(k) else { continue };
             let b = &after[k];
             let (Some(from), Some(to)) = (a.value.as_f64(), b.value.as_f64()) else { continue };
-            let (percent, limit) = ((to - from) / from.abs() * 100.0, limits[&k.1]);
-            if from == 0.0 || percent.abs() <= limit {
+            let Some(percent) = change(from, to) else { continue };
+            let limit = limits[&k.1];
+            if percent.abs() <= limit {
                 continue;
             }
 
@@ -101,6 +102,12 @@ pub(crate) fn steps(versions: &[Version], limits: &[Option<Limits>], ledger: &[M
     }
 
     out
+}
+
+/// The change from `from` to `to`, in percent of `from`; None from 0. The
+/// gate compares a pull request's values the same way.
+pub(crate) fn change(from: f64, to: f64) -> Option<f64> {
+    (from != 0.0).then(|| (to - from) / from.abs() * 100.0)
 }
 
 #[cfg(test)]

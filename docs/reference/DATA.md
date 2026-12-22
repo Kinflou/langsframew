@@ -450,7 +450,9 @@ first, in file order:
 (`metric` and `max_percent` are `null` on removals, `renamed_to` on
 acceptances; a missing `reason` is `null`). An `accepted` entry without
 `metric`, or `limits` that aren't such a map, make it a ledger that doesn't
-parse.
+parse. `langsframew gate bench` holds a pull request's entries to stricter
+rules (the Benchmarks guide's "Gating pull requests"); the collector reads
+them as above.
 
 `version` is the index (into `versions`) of the first version whose measured
 `commit` contains the pull request's merge, or `null` when there is none (not

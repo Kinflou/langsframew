@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 //
-use langsframew::{collect, publish, report, synthetic};
+use langsframew::{collect, gate, publish, report, synthetic};
 
 //
 use clap::{Parser, Subcommand};
@@ -59,6 +59,10 @@ enum Cmd {
     #[command(subcommand)]
     Report(Report),
 
+    /// Check a pull request against its base; the exit status is the verdict.
+    #[command(subcommand)]
+    Gate(Gate),
+
     /// Commit reports to the `reports` branch, where the collector reads them.
     Publish {
         #[arg(required = true)]
@@ -91,6 +95,12 @@ enum Report {
     /// A `fuzz` report from cargo-fuzz runs.
     #[command(subcommand)]
     Fuzz(Fuzz),
+}
+
+#[derive(Subcommand)]
+enum Gate {
+    /// The head's bench report against the base's, by the limits in the base's ledger.
+    Bench(gate::bench::Args),
 }
 
 #[derive(Subcommand)]
@@ -146,6 +156,7 @@ fn main() -> ExitCode {
             Report::Fuzz(Fuzz::Proptest(a)) => report::fuzz::proptest(&a),
             Report::Fuzz(Fuzz::Combine(a)) => report::fuzz::combine(&a),
         }),
+        Cmd::Gate(Gate::Bench(a)) => done(gate::bench::main(&a)),
         Cmd::Publish { reports, branch, readme, dry_run } => {
             done(publish::main(&reports, &branch, readme.as_deref(), dry_run))
         }
