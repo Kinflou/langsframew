@@ -5,7 +5,7 @@ use std::path::Path;
 
 //
 use super::timeline::Timeline;
-use crate::collect::catalog::{Features, Limits};
+use crate::collect::catalog::{Catalog, Limits};
 use crate::collect::git::Tag;
 use crate::collect::locate::keys;
 use crate::collect::normalise::{self, normaliser};
@@ -16,8 +16,8 @@ use crate::collect::{Norm, Version, steps, verdicts};
 use serde_json::{Map, Value, json};
 
 pub(super) enum Ledger<'a> {
-    /// A conformance source's features and acknowledged entries.
-    Conformance(&'a Features, &'a [Map<String, Value>]),
+    /// A conformance source's catalog, without its releases, and acknowledged entries.
+    Conformance(&'a Catalog, &'a [Map<String, Value>]),
 
     /// A bench source's limits, each from a version on. Every tenth rise
     /// beyond them is accepted, by a pull request of its own.
@@ -69,15 +69,14 @@ impl Emitter<'_> {
             evidence,
         };
 
-        let (mut features, mut entries, mut steps) = (None, None, None);
+        let (mut catalog, mut entries, mut steps) = (None, None, None);
         match ledger {
-            Some(Ledger::Conformance(fs, acks)) => {
-                let (fs, acks) = (features.insert(fs.clone()), entries.insert(acks.to_vec()));
+            Some(Ledger::Conformance(cat, acks)) => {
+                let (cat, acks) = (catalog.insert(cat.clone()), entries.insert(acks.to_vec()));
                 let mut releases: Vec<&Tag> = tags.values().collect();
                 releases.sort_by(|a, b| a.date.cmp(&b.date));
-                let releases: Vec<String> = releases.into_iter().map(|t| t.version.clone()).collect();
-                verdicts::judge(&mut versions, fs, Some(&mut acks[..]), Some(&releases), fuzz)
-                    .expect("synthetic verdicts");
+                cat.releases = Some(releases.into_iter().map(|t| t.version.clone()).collect());
+                verdicts::judge(&mut versions, cat, Some(&mut acks[..]), fuzz).expect("synthetic verdicts");
             }
             Some(Ledger::Bench(changes)) => {
                 let limits: Vec<Option<Limits>> = (0..versions.len())
@@ -108,7 +107,7 @@ impl Emitter<'_> {
             &meta,
             &mut versions,
             tags,
-            features.as_ref(),
+            catalog.as_ref(),
             entries.as_deref(),
             steps.as_deref(),
         )?;

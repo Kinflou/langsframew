@@ -9,7 +9,7 @@
 //! initial data's gzipped size, and switching what a comparison compares.
 //!
 //! Every kind of source is in it, with the cases the site draws: renames and
-//! retired features, parents and parts, features not yet applicable, levels
+//! retired features, parents and parts, features not yet applicable, a role taken midway, levels
 //! lowered for stale or failing fuzzing, contradicted and weakened claims,
 //! bench limits that change and the steps beyond them, and components. Reports are made in the collector's input shapes and go
 //! through its own normalisers, verdicts and writers, so the dataset can't
@@ -20,12 +20,12 @@ mod rng;
 mod timeline;
 
 //
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 //
 use crate::collect::UNRELEASED;
-use crate::collect::catalog::{Check, Feature, Features, Limits};
+use crate::collect::catalog::{Catalog, Check, Feature, Features, Limits, Role, Roles};
 use crate::collect::config::Component;
 use crate::collect::normalise;
 use crate::collect::publish::{reset_out, write_manifest};
@@ -179,6 +179,18 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
     let group = json!("synthetic group-1: made of its features");
     features.insert("group-1".into(), Feature { title: json!("group 1"), description: group, ..Feature::default() });
 
+    // A role that leaves out every fourth group.
+    let outside = |k: usize| k / 5 % 4 == 3;
+    let within = feats.iter().enumerate().filter(|(k, _)| !outside(*k)).map(|(_, f)| f.clone());
+    let role = Role {
+        title: json!("Core"),
+        description: json!("synthetic: leaves every fourth group to its host"),
+        features: within.chain(["group-1".to_string()]).collect::<BTreeSet<_>>(),
+        replaces: None,
+    };
+    let catalog = Catalog { features, roles: Roles::from([("core".to_string(), role)]), releases: None };
+    let features = &catalog.features;
+
     // Runtime A's claims name its fuzz targets (0-3) and benchmarks; runtime B has no fuzz source, so
     // its `fuzzed` claims are lowered; the generators' name targets 4-6. Every source renames the second
     // feature and retires `group-0/dropped`.
@@ -254,7 +266,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         em.emit(
             (sid, "conformance", title, Some(matrix)),
             &tl,
-            Some(Ledger::Conformance(&features, &ack)),
+            Some(Ledger::Conformance(&catalog, &ack)),
             (ev, fuzz),
             |i, commit, _| {
                 // The wasm runtime is checked against the release before its cycle's: it leaves out the
@@ -265,11 +277,15 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                     Some(a) => features[&feats[k]].since.as_deref().is_some_and(|s| s == UNRELEASED || s > a),
                     None => false,
                 };
+
+                // Runtime B takes the role halfway: it drops what is outside it (regressed where it was
+                // proven, else n/a), but for every fifth feature, still claimed (out-of-role).
+                let role = sid == "syn-wire-b" && i as f64 >= n / 2.0;
                 let mut subs = Vec::new();
                 for (s, cs) in subjects.iter().zip(claims.iter_mut()) {
                     let mut claims = Map::new();
                     for (k, (f, (state, level, from))) in feats.iter().zip(cs.iter_mut()).enumerate() {
-                        if i < *from || newer(k) && k != 17 {
+                        if i < *from || newer(k) && k != 17 || role && outside(k) && k % 5 != 0 {
                             continue;
                         }
                         if rng.chance(0.5 / n) {
@@ -319,10 +335,14 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                     if (i as f64) < n / 2.0 {
                         claims.insert("group-0/dropped".into(), json!({"state": "supported"}));
                     }
-                    subs.push(match &axes {
-                        Some(axes) => json!({"name": s, "axes": axes, "claims": claims}),
-                        None => json!({"name": s, "claims": claims}),
-                    });
+                    let mut subject = json!({"name": s, "claims": claims});
+                    if let Some(axes) = &axes {
+                        subject["axes"] = axes.clone();
+                    }
+                    if role {
+                        subject["role"] = json!("core");
+                    }
+                    subs.push(subject);
                 }
                 let mut rep = json!({"format": 1, "commit": commit, "subjects": subs});
                 if let Some(a) = against {

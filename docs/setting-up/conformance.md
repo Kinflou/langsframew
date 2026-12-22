@@ -41,7 +41,7 @@ When the suite is a corpus of cases the runner puts to the implementation
 
 ```toml
 [dev-dependencies]
-langsframew-runner = { git = "https://github.com/Kinflou/langsframew", tag = "v0.8.2" }
+langsframew-runner = { git = "https://github.com/Kinflou/langsframew", tag = "v0.9.0" }
 ```
 
 Implement `Case` for your cases, and `Request` and `Reply` for their
@@ -148,6 +148,11 @@ column, `clox[target=x86_64-unknown-linux-gnu]`:
 
 Neither a name nor an axis value may contain `/`.
 
+**A subject that answers for part of the language only** names its role,
+`"role": "core"` (`Subject`'s `role`, with the crate), when the catalog
+defines one: features outside it are `n/a` rather than missing. See
+[Implementations of a part of the language](../understanding/proving-features.md#implementations-of-a-part-of-the-language).
+
 
 ## A workflow
 
@@ -178,7 +183,7 @@ jobs:
         env:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ./tools/claims.py --log "$RUNNER_TEMP/test.log" --commit "$GITHUB_SHA" --run "$RUN" >clox.claims.json
-      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.8.2
+      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.9.0
         with:
           reports: clox.claims.json
 ```

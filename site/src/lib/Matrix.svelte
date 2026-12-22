@@ -260,6 +260,8 @@
 	let cellShard = $state<Claim | null>(null);
 	/** The version the cell's column was checked against, when it says. */
 	let cellAgainst = $state<string | null>(null);
+	/** The role the cell's column fills, when it names one. */
+	let cellRole = $state<string | null>(null);
 	let cellLocs = $state<Record<string, Location>>({});
 	/** The cell's counted parts, when its feature is a parent. */
 	let cellParts = $state<Parts | null>(null);
@@ -277,6 +279,7 @@
 		s.shard<ConfShard>(vi).then((sh) => {
 			cellShard = sh.subjects?.[subject]?.[feat] ?? null;
 			cellAgainst = sh.against?.[subject] ?? null;
+			cellRole = sh.roles?.[subject] ?? null;
 			cellParts = sh.parts?.[subject]?.[feat] ?? null;
 			cellLocs = sh.locations ?? {};
 			cellShardFor = key;
@@ -409,7 +412,7 @@
 	<dt>parts</dt>
 	<dd>
 		{p.proven.length} of {p.proven.length + p.missing.length} proven
-		<div class="muted small">optional parts, and those newer than the version checked against, don't count</div>
+		<div class="muted small">optional parts, and those newer than the version checked against or outside the column's role, don't count</div>
 		{#if p.missing.length}
 			<div class="small">not proven: {#each p.missing as id, i (id)}{#if i}{', '}{/if}<button class="link" onclick={() => openCell(c, id)}>{features.find((f) => f.id === id)?.title ?? id}</button>{/each}</div>
 		{/if}
@@ -540,6 +543,13 @@
 			</div>
 			{#if cellShardFor !== key}
 				<p class="muted">loading…</p>
+			{:else if !cellShard && cellRole && s.index.roles?.[cellRole] && !s.index.roles[cellRole].features.includes(cell.feat)}
+				{@const role = s.index.roles[cellRole]}
+				{#if stateOf(cell.col, cell.feat, vi) === 'regressed'}
+					<p class="muted">regressed: proven before this column took the role <strong title={role.description}>{role.title}</strong>, which leaves this feature out. Acknowledge the drop in the ledger to make it n/a.</p>
+				{:else}
+					<p class="muted">n/a: outside this column's role, <strong title={role.description}>{role.title}</strong>.</p>
+				{/if}
 			{:else if !cellShard && stateOf(cell.col, cell.feat, vi) === 'n/a'}
 				<p class="muted">n/a: added after {cellAgainst}, the version this column was checked against.</p>
 			{:else if !cellShard && cellParts}
@@ -557,6 +567,7 @@
 				<dl>
 					<dt>verdict</dt><dd class="state"><span class="swatch s-{vd ?? 'none'}"></span>{vd ?? '–'}</dd>
 					{#if cellAgainst}<dt>checked against</dt><dd>{cellAgainst}</dd>{/if}
+					{#if cellRole}<dt>role</dt><dd title={s.index.roles?.[cellRole]?.description}>{s.index.roles?.[cellRole]?.title ?? cellRole}</dd>{/if}
 					{#each Object.entries(cellShard.flags ?? {}) as [fl, ids] (fl)}
 						<dt>{fl}</dt>
 						<dd>

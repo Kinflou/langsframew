@@ -71,7 +71,7 @@ Publish it from the job that runs the benchmarks, and add the source to
 `sources.yaml`:
 
 ```yaml
-- uses: Kinflou/langsframew/.github/actions/publish-report@v0.8.2
+- uses: Kinflou/langsframew/.github/actions/publish-report@v0.9.0
   with:
     reports: reports/rust.bench.json
 ```
@@ -165,7 +165,7 @@ gate:
   runs-on: ubuntu-24.04
   steps:
     - uses: actions/checkout@v7
-    - uses: Kinflou/langsframew/.github/actions/setup@v0.8.2
+    - uses: Kinflou/langsframew/.github/actions/setup@v0.9.0
     - name: Bench the base and the head
       env:
         BASE: ${{ github.event.pull_request.base.sha }}
@@ -249,7 +249,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
-      - uses: Kinflou/langsframew/.github/actions/gate-rust-bench@v0.8.2
+      - uses: Kinflou/langsframew/.github/actions/gate-rust-bench@v0.9.0
         with:
           targets: comline-core parser_instructions   # one `<package> <bench>` per line
           ledger: core/benches/accepted-regressions.yaml
@@ -264,12 +264,12 @@ jobs:
         with:
           fetch-depth: 0
       - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
-      - uses: Kinflou/langsframew/.github/actions/report-rust-bench@v0.8.2
+      - uses: Kinflou/langsframew/.github/actions/report-rust-bench@v0.9.0
         with:
           output: reports/core.bench.json
           targets: comline-core parser_instructions
           wall-time: cargo bench -p comline-core --bench parser_time
-      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.8.2
+      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.9.0
         with:
           reports: reports/core.bench.json
 ```

@@ -137,6 +137,60 @@
                 }
             ]
         },
+        "Role": {
+            "type": "object",
+            "description": "A kind of implementation, and the features it answers for (DATA.md\n\"Roles\").",
+            "additionalProperties": false,
+            "properties": {
+                "description": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "features": {
+                    "type": "array",
+                    "description": "Ids, and globs over the catalog's; a feature brings its parts.",
+                    "items": {
+                        "$ref": "#/$defs/Text"
+                    },
+                    "prefixItems": [
+                        {
+                            "$ref": "#/$defs/Text"
+                        }
+                    ],
+                    "minItems": 1
+                },
+                "id": {
+                    "$ref": "#/$defs/Text"
+                },
+                "replaces": {
+                    "type": "array",
+                    "description": "The ids it had before, none of them still a role.",
+                    "items": {
+                        "$ref": "#/$defs/Text"
+                    },
+                    "prefixItems": [
+                        {
+                            "$ref": "#/$defs/Text"
+                        }
+                    ],
+                    "minItems": 1,
+                    "uniqueItems": true
+                },
+                "title": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "features",
+                "id"
+            ]
+        },
         "Text": {
             "type": "string",
             "not": {
@@ -163,6 +217,12 @@
         "project": {
             "description": "The declared project it belongs to.",
             "$ref": "#/$defs/Id"
+        },
+        "role": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/Role"
+            }
         },
         "suite": {
             "description": "A file in the catalog's repo listing the suite's test ids, which\n`tests` globs expand against.",

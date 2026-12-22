@@ -180,7 +180,7 @@ button.on {
 	background: transparent;
 	border: 1px dashed var(--text-muted);
 }
-/* A feature newer than the version the column was checked against: greyed, not empty. */
+/* A feature newer than the version the column was checked against, or outside its role: greyed, not empty. */
 .s-n\/a {
 	background: var(--surface-2);
 	border: 1px solid var(--border);
@@ -205,7 +205,8 @@ button.on {
 	background: var(--warning);
 	color: #0b0b0b;
 }
-.f-premature {
+.f-premature,
+.f-out-of-role {
 	background: var(--neutral);
 }
 .up-bad {

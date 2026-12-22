@@ -143,6 +143,11 @@ pub struct Subject {
 
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub axes: BTreeMap<String, String>,
+
+    /// The catalog's role it fills, when it answers for part of the language
+    /// only; none answers for every feature.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 /// The claims report for `subjects`. `commit` is the commit measured, which
