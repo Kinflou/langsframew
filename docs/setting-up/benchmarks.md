@@ -110,10 +110,10 @@ by how many percent. A **step** is a move of more than a metric's limit from
 one version to the next. A metric without a limit has no steps, so a source
 whose ledger names no limits shows its charts and nothing more.
 
-langsframew doesn't stop a slowdown from being merged; your CI decides that,
-with the same limits. What langsframew does is show which steps were
-expected. If your CI lets a slowdown through on purpose, add an entry to the
-ledger in the same pull request:
+Whether a slowdown may be merged is your CI's decision, with the same limits;
+langsframew can make it for you (see "Gating pull requests"). Either way, it
+shows which steps were expected. If your CI lets a slowdown through on
+purpose, add an entry to the ledger in the same pull request:
 
 `core/benches/accepted-regressions.yaml`
 ```yaml
@@ -143,3 +143,82 @@ reason; any other rise is **unexplained**.
 
 [Ledgers](../understanding/ledgers.md) explains the rest: removed and renamed
 benchmarks, and how an entry finds its version.
+
+
+## Gating pull requests
+
+If you want langsframew to decide, `langsframew gate bench` holds each pull
+request to the ledger's limits: it compares the head's bench report with the
+base's, and its exit status is the verdict. Gating is optional, and the site
+reads the ledger the same way with or without it.
+
+Bench the base and the head in the same job, so both run on the same
+machine, and write a bench report for each:
+
+```yaml
+gate:
+  if: github.event_name == 'pull_request'
+  runs-on: ubuntu-24.04
+  steps:
+    - uses: actions/checkout@v7
+    - uses: Kinflou/langsframew/.github/actions/setup@v0.7.0
+    - name: Bench the base and the head
+      env:
+        BASE: ${{ github.event.pull_request.base.sha }}
+      run: |
+        git fetch -q --depth 1 origin "$BASE"
+        git worktree add "$RUNNER_TEMP/base" "$BASE"
+        (cd "$RUNNER_TEMP/base" && ./bench.sh "$RUNNER_TEMP/base.bench.json")
+        ./bench.sh "$RUNNER_TEMP/head.bench.json"
+    - name: Gate
+      env:
+        PR: ${{ github.event.pull_request.number }}
+        LEDGER: core/benches/accepted-regressions.yaml
+      run: |
+        langsframew gate bench --pr "$PR" \
+          --base "$RUNNER_TEMP/base.bench.json" --head "$RUNNER_TEMP/head.bench.json" \
+          --base-ledger "$RUNNER_TEMP/base/$LEDGER" --ledger "$LEDGER" \
+          --markdown "$GITHUB_STEP_SUMMARY"
+```
+
+`./bench.sh` stands for your harness and the script after it that writes the
+report. Run the gate from a plain `pull_request` trigger, never
+`pull_request_target`: it needs only `contents: read`.
+
+Each value of a metric the base's ledger limits is compared with the base's:
+
+| On the head | Verdict |
+|---|---|
+| A value grew by at most its limit | passes |
+| It grew by more, and an `accepted` entry this pull request adds covers it, up to its `max_percent` | passes, listed as accepted |
+| It grew by more, with no such entry, or beyond its `max_percent` | fails |
+| A benchmark the base had is gone, and a `removed` entry this pull request adds says so | passes, listed |
+| It's gone, and no entry says so | fails |
+| It was removed with `renamed_to` | its new id is compared with its old values |
+| A new benchmark, not a rename | recorded only |
+| A metric without a limit | recorded only |
+
+And the ledger's own rules:
+
+- **The limits are the base's.** A pull request can't loosen the gate for
+  itself: a limit it changes applies from the next one.
+- **Only this pull request's entries count.** Entries already on the base are
+  history, and loosen nothing; a new entry's `pr` must be this pull
+  request's number.
+- **The ledger is append-only.** A pull request that changes or drops an
+  entry the base has fails.
+- **Every entry must be needed.** An `accepted` entry for a value that didn't
+  grow beyond its limit fails, and so does one naming a benchmark or metric
+  that isn't there; so does a `removed` entry for a benchmark the head still
+  runs, or a rename to an id the base already had.
+- **Entries are checked in full:** the keys each table takes, a `reason`, and
+  a `max_percent` above the metric's limit.
+- **Until the base's ledger names limits, nothing is gated.** The pull request
+  that adds them, and may rewrite the ledger as it does, is recorded only; its
+  ledger only has to be one the collector reads.
+
+The summary (`--markdown`) gives the verdict, each failure, an `accepted`
+entry to paste for each value that grew too much, and every value compared.
+Append your own sections to the job summary after it. Under GitHub Actions,
+failures, accepted regressions and removals are also annotations on the
+ledger's lines, and each failure goes to stderr as well.

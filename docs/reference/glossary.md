@@ -89,6 +89,16 @@ One thing a language has, named in its [catalog](#catalog) with a stable id
 such as `closures/upvalue-capture`. A row of the [matrix](#matrix). It may
 be made of [parts](#part).
 
+### Gate
+
+A check a pull request's CI runs against its base, whose exit status decides
+whether it may be merged. langsframew's bench gate holds a pull request to
+the [limits](#limit) in the base's benchmark [ledger](#ledger), with the
+entries the pull request adds as the costs it accepts. It's optional: the
+site doesn't depend on it.
+
+[More](../setting-up/benchmarks.md#gating-pull-requests)
+
 ### Ladder
 
 A scale of [evidence](#evidence), weakest first, declared in the

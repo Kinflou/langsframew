@@ -103,8 +103,9 @@ with its inputs in its `action.yml`:
 
 [Conformance tests](conformance.md) (claims reports, written by your own
 runner), [Fuzzing](fuzzing.md) (`report-fuzz`, a job per target and one that
-combines them) and [Benchmarks](benchmarks.md) (written by your own harness)
-each have a page of their own.
+combines them) and [Benchmarks](benchmarks.md) (written by your own harness,
+and gated by `langsframew gate bench` if you want) each have a page of their
+own.
 
 The coverage and compile actions expect the Rust toolchain to be set up
 already. Every action runs the `langsframew` binary: the one attached to the

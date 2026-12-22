@@ -21,9 +21,11 @@ and is being made usable by anyone who builds a language.
   (`cargo test`, cargo-fuzz, vitest…). They emit reports; langsframew reads
   them. Running every ecosystem's harness would mean rebuilding them all,
   worse.
-- **It publishes verdicts; it doesn't gate.** A claim is proven or not, and
+- **It publishes verdicts; gating is opt-in.** A claim is proven or not, and
   the site says so with its history. Whether a red result blocks a pull
-  request or a release stays each repository's decision, in its own CI.
+  request or a release stays each repository's decision, in its own CI. A
+  repository can let langsframew decide for its benchmarks, by its ledger's
+  limits (`langsframew gate bench`); the site never depends on it.
 - **The language owns its catalog.** Which features exist, and how strong the
   evidence for each must be, lives in the language's repository (for Comline,
   its specification). langsframew reads it.
