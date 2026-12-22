@@ -4,8 +4,8 @@ description: >
   set, and write a `bench` report (DATA.md, kind `bench`): each benchmark's
   instruction count, and its wall time. Publish the file with
   `publish-report`. The calling job checks out the code and sets up the Rust
-  toolchain, valgrind and `gungraun-runner` (the version of the `gungraun`
-  crate).
+  toolchain and valgrind. The checkout gets the `gungraun-runner` of its
+  `gungraun`: the one on PATH if it's that version, else one cargo installs.
 
 inputs:
   output:

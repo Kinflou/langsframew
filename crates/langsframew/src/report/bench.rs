@@ -5,7 +5,7 @@
 //! run's URL.
 
 //
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 //
@@ -63,7 +63,7 @@ pub fn main(a: &Args) -> Result<()> {
 /// Print the workspace's bench targets, `<package> <bench>` per line: what
 /// the bench actions can run in a checkout.
 pub fn targets() -> Result<()> {
-    let meta = super::cargo_metadata()?;
+    let meta = super::cargo_metadata(false)?;
 
     for p in meta["packages"].as_array().into_iter().flatten() {
         for t in p["targets"].as_array().into_iter().flatten() {
@@ -74,6 +74,33 @@ pub fn targets() -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Print the version of `gungraun` the workspace resolves to, or nothing when
+/// it has none: the runner the bench actions need for a checkout.
+pub fn runner() -> Result<()> {
+    let meta = super::cargo_metadata(true)?;
+    if let Some(version) = gungraun_version(&meta)? {
+        println!("{version}");
+    }
+
+    Ok(())
+}
+
+/// The version of `gungraun` among a workspace's packages, if any; one runner
+/// serves a checkout, so several are an error.
+fn gungraun_version(meta: &Value) -> Result<Option<&str>> {
+    let packages = meta["packages"].as_array().into_iter().flatten();
+    let versions: BTreeSet<&str> =
+        packages.filter(|p| p["name"] == "gungraun").filter_map(|p| p["version"].as_str()).collect();
+
+    match versions.len() {
+        0 | 1 => Ok(versions.first().copied()),
+        _ => {
+            let listed = versions.into_iter().collect::<Vec<_>>().join(" and ");
+            Err(format!("error: the workspace resolves `gungraun` to {listed}: one runner serves a checkout"))
+        }
+    }
 }
 
 /// Each harness's benchmarks, by id; an id a harness has twice is an error.
@@ -241,6 +268,19 @@ mod tests {
         std::fs::write(d.path().join("summary.json"), r#"{"version": "6"}"#).unwrap();
         let e = gungraun(d.path()).unwrap_err();
         assert!(e.ends_with("Gungraun's summary format \"6\", but this reads format 7 (Gungraun 0.20)"), "{e}");
+    }
+
+    #[test]
+    fn the_gungraun_a_workspace_resolves_to() {
+        let meta = |versions: &[&str]| {
+            let gungraun = versions.iter().map(|v| json!({"name": "gungraun", "version": v}));
+            json!({"packages": gungraun.chain([json!({"name": "criterion", "version": "0.8.2"})]).collect::<Vec<_>>()})
+        };
+
+        assert_eq!(gungraun_version(&meta(&[])), Ok(None));
+        assert_eq!(gungraun_version(&meta(&["0.20.2"])), Ok(Some("0.20.2")));
+        let e = "error: the workspace resolves `gungraun` to 0.20.1 and 0.20.2: one runner serves a checkout";
+        assert_eq!(gungraun_version(&meta(&["0.20.2", "0.20.1"])), Err(e.to_string()));
     }
 
     #[test]

@@ -93,7 +93,7 @@ pub struct Args {
 }
 
 pub fn main(a: &Args) -> Result<()> {
-    let meta = super::cargo_metadata()?;
+    let meta = super::cargo_metadata(false)?;
     let members: HashSet<String> =
         meta["packages"].as_array().into_iter().flatten().filter_map(|p| Some(p["name"].as_str()?.into())).collect();
     let html_path = a.timings.as_deref().map_or_else(

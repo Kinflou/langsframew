@@ -244,7 +244,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
-      - run: cargo install --locked gungraun-runner --version 0.20.2
       - uses: Kinflou/langsframew/.github/actions/gate-rust-bench@v0.8.0
         with:
           targets: comline-core parser_instructions   # one `<package> <bench>` per line
@@ -260,7 +259,6 @@ jobs:
         with:
           fetch-depth: 0
       - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
-      - run: cargo install --locked gungraun-runner --version 0.20.2
       - uses: Kinflou/langsframew/.github/actions/report-rust-bench@v0.8.0
         with:
           output: reports/core.bench.json
@@ -271,11 +269,19 @@ jobs:
           reports: reports/core.bench.json
 ```
 
-- **The job** checks out the code and sets up the toolchain, valgrind and
-  `gungraun-runner`, which must be the version of the `gungraun` crate. In a
-  container, add `options: --security-opt seccomp=unconfined`: Gungraun
+- **The job** checks out the code and sets up the toolchain and valgrind. In
+  a container, add `options: --security-opt seccomp=unconfined`: Gungraun
   turns address randomization off with `setarch -R`, which Docker's default
   seccomp profile refuses, and the benchmarks fail.
+- **The runner** must be the version of the `gungraun` crate, so each
+  checkout gets its own. It's the `gungraun-runner` on PATH if that's the
+  version, or else one that `cargo install --locked` builds, which takes two
+  minutes on four cores (an image with the runner saves them). So a pull
+  request that upgrades Gungraun is gated like any other, and a base from
+  before Gungraun is recorded only.
+- **One toolchain:** to bench the base and the head with one compiler
+  whatever their `rust-toolchain.toml` says, set `RUSTUP_TOOLCHAIN` (such as
+  `stable`) on the job.
 - **Ids.** Gungraun's are `<group>/<function>`, then `/<case>` for a
   benchmark with an id (`#[bench::n10(10)]`). A case id of one letter and
   digits is the number (`n10` is `10`), so a family lines up. Criterion's
@@ -293,6 +299,10 @@ jobs:
   and its length moves some counts, so both paths are the same length. A
   target the base doesn't have is skipped there, so it's recorded only. Wall
   time is measured on the head alone: it's never gated.
+- **After the gate,** the `report` output of `gate-rust-bench` is the head's
+  report, for a summary section of your own, or empty when the head didn't
+  bench. The gate's step fails when the gate does, so give yours
+  `if: ${{ !cancelled() && steps.<id>.outputs.report }}`.
 
 Both run `langsframew report rust-bench`, which you can also run yourself:
 bench with `cargo bench --bench <target> -- --save-summary=json`, then name
