@@ -378,6 +378,12 @@ export class Source {
 		this.releaseIdx = index.versions.flatMap((v, i) => (v.release ? [i] : []));
 	}
 
+	/** Metric `i`'s name in a chart's `?s=`. */
+	seriesKey(i: number) {
+		const m = this.index.metrics[i];
+		return this.multiMetric ? `${m.key}~${m.metric}` : m.key;
+	}
+
 	private loadChunk(path: string): Promise<void> {
 		if (this.loaded.has(path)) return Promise.resolve();
 		let p = this.pending.get(path);
