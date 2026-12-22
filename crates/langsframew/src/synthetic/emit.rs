@@ -5,19 +5,24 @@ use std::path::Path;
 
 //
 use super::timeline::Timeline;
-use crate::collect::catalog::Features;
+use crate::collect::catalog::{Features, Limits};
 use crate::collect::git::Tag;
 use crate::collect::locate::keys;
 use crate::collect::normalise::{self, normaliser};
 use crate::collect::publish::{Meta, manifest_entry, publish_source};
-use crate::collect::verdicts;
-use crate::collect::{Norm, Version};
+use crate::collect::{Norm, Version, steps, verdicts};
 
 //
 use serde_json::{Map, Value, json};
 
-/// A conformance source's features and ledger.
-pub(super) type Ledger<'a> = (&'a Features, &'a [Map<String, Value>]);
+pub(super) enum Ledger<'a> {
+    /// A conformance source's features and acknowledged entries.
+    Conformance(&'a Features, &'a [Map<String, Value>]),
+
+    /// A bench source's limits, each from a version on. Every tenth rise
+    /// beyond them is accepted, by a pull request of its own.
+    Bench(&'a [(usize, Limits)]),
+}
 
 /// A conformance source's evidence: `{fuzz, bench}`, and the fuzz source's versions.
 pub(super) type Evidence<'a> = (Value, Option<&'a [Version]>);
@@ -64,16 +69,49 @@ impl Emitter<'_> {
             evidence,
         };
 
-        let (mut features, mut ledger) = ledger.map(|(f, l)| (f.clone(), l.to_vec())).unzip();
-        if let Some(fs) = features.as_mut() {
-            let mut releases: Vec<&Tag> = tags.values().collect();
-            releases.sort_by(|a, b| a.date.cmp(&b.date));
-            let releases: Vec<String> = releases.into_iter().map(|t| t.version.clone()).collect();
-            verdicts::judge(&mut versions, fs, ledger.as_deref_mut(), Some(&releases), fuzz)
-                .expect("synthetic verdicts");
+        let (mut features, mut entries, mut steps) = (None, None, None);
+        match ledger {
+            Some(Ledger::Conformance(fs, acks)) => {
+                let (fs, acks) = (features.insert(fs.clone()), entries.insert(acks.to_vec()));
+                let mut releases: Vec<&Tag> = tags.values().collect();
+                releases.sort_by(|a, b| a.date.cmp(&b.date));
+                let releases: Vec<String> = releases.into_iter().map(|t| t.version.clone()).collect();
+                verdicts::judge(&mut versions, fs, Some(&mut acks[..]), Some(&releases), fuzz)
+                    .expect("synthetic verdicts");
+            }
+            Some(Ledger::Bench(changes)) => {
+                let limits: Vec<Option<Limits>> = (0..versions.len())
+                    .map(|i| changes.iter().rev().find(|(from, _)| *from <= i).map(|(_, l)| l.clone()))
+                    .collect();
+                let accepted: Vec<Map<String, Value>> = steps::steps(&versions, &limits, &[])
+                    .into_iter()
+                    .filter(|s| s["status"] == "unexplained")
+                    .step_by(10)
+                    .enumerate()
+                    .map(|(n, s)| {
+                        let cap = (s["percent"].as_f64().expect("a percent") * 100.0).ceil() / 100.0;
+                        let e = json!({"kind": "accepted", "pr": 100 + n, "bench": s["bench"], "metric": s["metric"],
+                                       "max_percent": cap, "renamed_to": null, "reason": "Paid for a fix.",
+                                       "version": s["version"]});
+
+                        e.as_object().expect("an object").clone()
+                    })
+                    .collect();
+                steps = Some(steps::steps(&versions, &limits, &accepted));
+                entries = Some(accepted);
+            }
+            None => {}
         }
 
-        let index = publish_source(self.out, &meta, &mut versions, tags, features.as_ref(), ledger.as_deref())?;
+        let index = publish_source(
+            self.out,
+            &meta,
+            &mut versions,
+            tags,
+            features.as_ref(),
+            entries.as_deref(),
+            steps.as_deref(),
+        )?;
         self.entries.push(manifest_entry(&meta, Ok(index)));
 
         Ok(versions)

@@ -16,7 +16,7 @@ which of the changes that look bad were intended.
 
 | Source kind | What a change that looks bad is | What the ledger records | What the site shows |
 |---|---|---|---|
-| `bench` | an instruction count that rose more than 1% (a [step](../reference/glossary.md#step)) | `accepted` slowdowns, and `removed` (or renamed) benchmarks | the step as **accepted**, with its reason, instead of **unexplained** |
+| `bench` | a metric that rose more than its limit (a [step](../reference/glossary.md#step)) | `accepted` slowdowns, and `removed` (or renamed) benchmarks | the step as **accepted**, with its reason, instead of **unexplained** |
 | `conformance` | a [proven](../reference/glossary.md#proven) claim that stopped being proven, or lost tests from `proven_by` | `acknowledged` drops and trims | the claim's plain state, with the reason, instead of **regressed**; no **weakened** flag |
 
 Other kinds have no ledger.
@@ -39,7 +39,8 @@ source:
 
 The collector reads it from the tip of the repository's **default branch**,
 not from the reports branch, so an entry is part of the code change it
-explains: add it in the same pull request. A ledger that's missing or
+explains: add it in the same pull request. A bench ledger's limits are the
+exception: they're read at each version's commit (see below). A ledger that's missing or
 doesn't parse counts as empty, with a warning; the source is still
 published.
 
@@ -65,9 +66,12 @@ contains it.
 `core/benches/accepted-regressions.yaml`
 ```yaml
 # $schema: https://kinflou.github.io/langsframew/schema/bench-ledger.json
+limits:
+  instructions: 1
 accepted:
   - pr: 76
     bench: framing/decode/jsonrpc@1/16
+    metric: instructions
     max_percent: 1.1
     reason: Validates the header before decoding.
 removed:
@@ -77,17 +81,24 @@ removed:
     reason: Renamed with the RPC module.
 ```
 
-- **`accepted`**: a slowdown of `bench`, by at most `max_percent`, that
-  pull request `pr` brought on purpose. A step on that benchmark at the
-  version that measured the pull request is shown as accepted, with the
-  reason. A step at any other version, or on another benchmark, is still
-  unexplained.
+- **`limits`**: each gated metric's limit, in percent. A move of more than
+  it from one version to the next is a step. A metric without a limit has no
+  steps, and needs no entries.
+- **`accepted`**: a slowdown of `bench`'s `metric`, by at most `max_percent`,
+  that pull request `pr` brought on purpose. A step on that benchmark and
+  metric at the version that measured the pull request is shown as accepted,
+  with the reason. A step at any other version, or on another benchmark or
+  metric, is still unexplained.
 - **`removed`**: a benchmark that pull request `pr` removed, and its new name
   in `renamed_to` if it was renamed, so the site can say why the series ends
   and where it continues.
 
-Wall-time metrics (those with a runner) are never marked as steps, so they
-never need an entry. See [Benchmarks](../setting-up/benchmarks.md).
+Limits can change, and a change mustn't rewrite the past. Each version's
+limits are the ledger's at the commit it measured, and the step from one
+version to the next is judged by the earlier version's limits: the ones the
+changes in between were gated by. A version whose ledger names no limits
+starts no steps, so history from before the first `limits` has none. See
+[Benchmarks](../setting-up/benchmarks.md).
 
 
 ## Conformance ledgers

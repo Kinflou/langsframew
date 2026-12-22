@@ -28,17 +28,27 @@ function gzipSize(path: string) {
 	return n;
 }
 
+const dataPath = (url: string) => new URL(url).pathname.match(/\/data\/(.+)$/)?.[1];
+
 /** Open a page; return FCP and the compressed size of data fetched before it rendered. */
 async function open(page: Page, path: string, chart: boolean) {
-	const fetched: string[] = [];
+	let fetched: string[] = [];
 	let rendered = false;
 	page.on('request', (r) => {
-		const m = new URL(r.url()).pathname.match(/\/data\/(.+)$/);
-		if (m && !rendered) fetched.push(m[1]);
+		const p = dataPath(r.url());
+		if (p && !rendered) fetched.push(p);
 	});
 	await page.goto(path);
-	if (chart) await page.waitForFunction(() => (window as unknown as { __chartRendered?: number }).__chartRendered !== undefined);
-	else await page.waitForLoadState('networkidle');
+	if (chart) {
+		await page.waitForFunction(() => (window as unknown as { __chartRendered?: number }).__chartRendered !== undefined);
+		// What the page started fetching before the chart was drawn, by its own clock: what it fetches
+		// after (a bench source's steps) can't delay the chart, however soon after it starts.
+		const urls = await page.evaluate(() => {
+			const drawn = (window as unknown as { __chartRendered: number }).__chartRendered;
+			return performance.getEntriesByType('resource').flatMap((e) => (e.startTime <= drawn ? [e.name] : []));
+		});
+		fetched = urls.flatMap((u) => dataPath(u) ?? []);
+	} else await page.waitForLoadState('networkidle');
 	rendered = true;
 	const fcp = await page.evaluate(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity);
 	const bytes = [...new Set(fetched)].reduce((n, p) => n + gzipSize(p), 0);

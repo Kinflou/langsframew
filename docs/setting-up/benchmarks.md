@@ -16,7 +16,8 @@ publishes it. The exact format is in the
 
 - **Instruction counts** (from Callgrind, through a harness such as
   iai-callgrind) are the same on every run of the same code, on any machine.
-  A change of 1% is a real change, so they're what the site marks steps on.
+  A change of 1% is a real change, so they're the metric to put a limit on
+  (see "Steps and the ledger").
 - **Wall time** depends on the machine and is noisy between runs. Record it
   with the **runner** it ran on, so times from different machines are never
   in one series, and with its **spread** (how much it varies between runs) so
@@ -104,25 +105,41 @@ the baseline in `project`:
 
 ## Steps and the ledger
 
-A **step** is an instruction count that moved more than 1% from one version
-to the next. Wall time isn't checked: its noise would mark steps everywhere.
+The repository's ledger names the **limits**: which metrics are gated, and
+by how many percent. A **step** is a move of more than a metric's limit from
+one version to the next. A metric without a limit has no steps, so a source
+whose ledger names no limits shows its charts and nothing more.
 
-langsframew doesn't stop a slowdown from being merged; your CI decides that.
-What it does is show which steps were expected. If your CI lets a slowdown
-through on purpose, add an entry to the repository's ledger in the same
-pull request:
+langsframew doesn't stop a slowdown from being merged; your CI decides that,
+with the same limits. What langsframew does is show which steps were
+expected. If your CI lets a slowdown through on purpose, add an entry to the
+ledger in the same pull request:
 
 `core/benches/accepted-regressions.yaml`
 ```yaml
 # $schema: https://kinflou.github.io/langsframew/schema/bench-ledger.json
+limits:
+  instructions: 1
 accepted:
   - pr: 76
     bench: framing/decode/jsonrpc@1/16
+    metric: instructions
     max_percent: 1.1
     reason: Validates the header before decoding.
 ```
 
 The step that pull request caused is then shown as **accepted**, with its
-reason; any other rise is **unexplained**. [Ledgers](../understanding/ledgers.md)
-explains the rest: removed and renamed benchmarks, and how an entry finds
-its version.
+reason; any other rise is **unexplained**.
+
+- **Limit instruction counts,** not wall time on shared runners: its noise
+  would mark steps everywhere. A metric is named as the report names it,
+  with its runner (`wall_ns@dedicated`), so wall time on a machine of your
+  own can have a limit too.
+- **There's no default.** A limit is a policy your CI holds to, so the ledger
+  says it.
+- **A limit change counts from the version after it.** Each version's limits
+  are the ledger's at the commit it measured, and a step is judged by the
+  version before it: the limits the change was gated by.
+
+[Ledgers](../understanding/ledgers.md) explains the rest: removed and renamed
+benchmarks, and how an entry finds its version.

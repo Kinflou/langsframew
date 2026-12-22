@@ -8,6 +8,7 @@ mod github;
 pub(crate) mod locate;
 pub mod normalise;
 pub(crate) mod publish;
+pub(crate) mod steps;
 pub(crate) mod summary;
 pub(crate) mod verdicts;
 
@@ -24,7 +25,7 @@ use publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
-pub const FORMAT: i64 = 5;
+pub const FORMAT: i64 = 6;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];
 pub const UNRELEASED: &str = "unreleased";
 
@@ -410,7 +411,7 @@ impl<'a> Collector<'a> {
 
         let tags = tag_map(repo.tags()?);
 
-        Ok(publish_source(out, &self.meta(src), &mut versions, &tags, None, None)?)
+        Ok(publish_source(out, &self.meta(src), &mut versions, &tags, None, None, None)?)
     }
 
     /// Publish one source; returns the index path.
@@ -496,8 +497,14 @@ impl<'a> Collector<'a> {
                 .map_err(SourceError)?;
         }
 
+        let steps = if src.kind == "bench" {
+            self.steps_for(src, &versions, ledger.as_deref().unwrap_or_default())?
+        } else {
+            None
+        };
         let meta = self.meta(src);
-        let index = publish_source(out, &meta, &mut versions, &tags, features.as_ref(), ledger.as_deref())?;
+        let index =
+            publish_source(out, &meta, &mut versions, &tags, features.as_ref(), ledger.as_deref(), steps.as_deref())?;
         if src.kind == "fuzz" {
             self.fuzz.insert(src.id.clone(), versions);
         }

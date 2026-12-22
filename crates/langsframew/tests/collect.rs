@@ -74,9 +74,12 @@ feature:
 ";
 
 const LEDGER: &str = "
+limits:
+  instructions: 1
 accepted:
   - pr: 5
     bench: a/b/16
+    metric: instructions
     max_percent: 2.5
     reason: 'be right (#4)'
 removed:
@@ -137,13 +140,29 @@ fn fixture() -> &'static Fixture {
         let wire = |s: Value| json!({"subjects": [{"name": "rust", "claims": s}]}).to_string();
         let c2 = commit(
             &w,
-            &[("src.txt", "2".into()), ("wire.json", wire(json!({"envelope": {"state": "supported", "proven_by": ["b", "a"]}})))],
+            &[
+                ("src.txt", "2".into()),
+                ("wire.json", wire(json!({"envelope": {"state": "supported", "proven_by": ["b", "a"]}}))),
+                ("ledger.yaml", "limits: {instructions: 5}\n".into()),
+            ],
             "c2",
             "2026-01-02T10:00:00+00:00",
         );
         git(&w, &["tag", "v0.1.0"], Some("2026-01-03T10:00:00+00:00"));
-        let c3 = commit(&w, &[("src.txt", "3".into())], "c3 (#5)", "2026-01-04T10:00:00+00:00");
-        let c4 = commit(&w, &[("src.txt", "4".into())], "c4", "2026-01-05T10:00:00+00:00");
+        // The bench ledger's limits by version: none at c1, 5% at c2, 4% (and a misspelt metric) at
+        // c3; at c4 it doesn't parse.
+        let c3 = commit(
+            &w,
+            &[("src.txt", "3".into()), ("ledger.yaml", "limits: {instructions: 4, instruction: 1}\n".into())],
+            "c3 (#5)",
+            "2026-01-04T10:00:00+00:00",
+        );
+        let c4 = commit(
+            &w,
+            &[("src.txt", "4".into()), ("ledger.yaml", "limits: {instructions: -1}\n".into())],
+            "c4",
+            "2026-01-05T10:00:00+00:00",
+        );
         commit(
             &w,
             &[(
@@ -493,12 +512,56 @@ fn ledger() {
     assert_eq!(
         idx["ledger"],
         json!([
-            {"kind": "accepted", "pr": 5, "bench": "a/b/16", "max_percent": 2.5,
+            {"kind": "accepted", "pr": 5, "bench": "a/b/16", "metric": "instructions", "max_percent": 2.5,
              "renamed_to": null, "reason": "be right (#4)", "version": 2},
-            {"kind": "removed", "pr": 99, "bench": "solo", "max_percent": null,
+            {"kind": "removed", "pr": 99, "bench": "solo", "metric": null, "max_percent": null,
              "renamed_to": "solo2", "reason": "renamed", "version": null}])
     );
     assert_eq!(load(out, "fuzz").1.unwrap()["ledger"], Value::Null);
+}
+
+#[test]
+fn steps() {
+    let out = out();
+    let steps = chunk(out, &load(out, "bench").1.unwrap()["steps"])["steps"].clone();
+    let step = |version: usize, bench: &str, from: i64, to: i64, limit: f64, status: &str, entry: Value| {
+        let percent = (to - from) as f64 / from as f64 * 100.0;
+        json!({"version": version, "bench": bench, "metric": "instructions", "from": from, "to": to,
+               "percent": percent, "limit": limit, "status": status, "entry": entry})
+    };
+
+    // 1 by c1's ledger: none. 2 by c2's 5%: a/b/16 +9.1%, accepted for #5; a/b/256 +4.8% isn't one,
+    // though it would be by c3's 4%. 3 by c3's 4%: both. 4 by version 3's, which measured no commit
+    // of the repo: none.
+    assert_eq!(
+        steps,
+        json!([
+            step(2, "a/b/16", 11, 12, 5.0, "accepted", json!(0)),
+            step(3, "a/b/16", 12, 13, 4.0, "unexplained", Value::Null),
+            step(3, "a/b/256", 22, 23, 4.0, "unexplained", Value::Null),
+        ])
+    );
+    for sid in ["claims", "fuzz"] {
+        assert_eq!(load(out, sid).1.unwrap()["steps"], Value::Null);
+    }
+}
+
+#[test]
+fn ledger_limits_warn() {
+    let f = fixture();
+    let p = f.sources("", "w.yaml");
+    let o = f.cli(&[
+        "--sources",
+        p.to_str().unwrap(),
+        "--out",
+        f.root.join("o-l").to_str().unwrap(),
+        "--local",
+        &f.local(),
+    ]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("bench: the ledger limits instruction, which no report has"), "{err}");
+    let c4 = &f.c[3][..10];
+    assert!(err.contains(&format!("bench: ledger ledger.yaml at {c4}: `limits` maps metric names")), "{err}");
 }
 
 #[test]
@@ -625,7 +688,7 @@ fn unpublished_path_missing() {
 #[test]
 fn manifest() {
     let m = read(&out().join("manifest.json"));
-    assert_eq!(m["format"], 5);
+    assert_eq!(m["format"], 6);
     assert_eq!(
         strs(&m["sources"], "id"),
         json!(["bench", "wire", "claims", "fuzz", "gone"]).as_array().unwrap().clone()

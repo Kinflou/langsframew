@@ -11,7 +11,7 @@
 //! Every kind of source is in it, with the cases the site draws: renames and
 //! retired features, parents and parts, features not yet applicable, levels
 //! lowered for stale or failing fuzzing, contradicted and weakened claims,
-//! and components. Reports are made in the collector's input shapes and go
+//! bench limits that change and the steps beyond them, and components. Reports are made in the collector's input shapes and go
 //! through its own normalisers, verdicts and writers, so the dataset can't
 //! drift from the real format. A fixed seed makes it the same on every run.
 
@@ -25,11 +25,11 @@ use std::path::Path;
 
 //
 use crate::collect::UNRELEASED;
-use crate::collect::catalog::{Check, Feature, Features};
+use crate::collect::catalog::{Check, Feature, Features, Limits};
 use crate::collect::config::Component;
 use crate::collect::normalise;
 use crate::collect::publish::{reset_out, write_manifest};
-use emit::{Emitter, Evidence};
+use emit::{Emitter, Evidence, Ledger};
 use rng::{Rng, drift, spread};
 use timeline::{fmt, timeline};
 
@@ -56,15 +56,24 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
     let born: Vec<usize> =
         ids.iter().map(|_| if rng.chance(0.85) { 0 } else { rng.int(0, tl.0.len() as i64 - 1) as usize }).collect();
 
-    em.emit(("syn-bench", "bench", "Synthetic bench", None), &tl, None, NONE, |i, commit, _| {
-        let mut benches = Map::new();
-        for (m, bid) in ids.iter().enumerate().filter(|(m, _)| i >= born[*m]) {
-            base[m] = drift(rng, base[m]);
-            benches.insert(bid.clone(), json!({"ir": base[m]}));
-        }
+    // Its ledger names limits from a tenth of the way in (no steps before), and loosens them later.
+    let n = tl.0.len();
+    let limits = [(n / 10, 1.0), (n * 7 / 10, 2.0)].map(|(from, p)| (from, Limits::from([("instructions".into(), p)])));
+    em.emit(
+        ("syn-bench", "bench", "Synthetic bench", None),
+        &tl,
+        Some(Ledger::Bench(&limits)),
+        NONE,
+        |i, commit, _| {
+            let mut benches = Map::new();
+            for (m, bid) in ids.iter().enumerate().filter(|(m, _)| i >= born[*m]) {
+                base[m] = drift(rng, base[m]);
+                benches.insert(bid.clone(), json!({"ir": base[m]}));
+            }
 
-        json!({"commit": commit, "toolchain": "rustc (synthetic)", "benches": benches})
-    })?;
+            json!({"commit": commit, "toolchain": "rustc (synthetic)", "benches": benches})
+        },
+    )?;
 
     // a second bench source (a "TypeScript" runtime): ~60% of the keys at 2-8x, plus its own,
     // in format 2 with an optimising tier and each one's spread
@@ -245,7 +254,7 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         em.emit(
             (sid, "conformance", title, Some(matrix)),
             &tl,
-            Some((&features, &ack)),
+            Some(Ledger::Conformance(&features, &ack)),
             (ev, fuzz),
             |i, commit, _| {
                 // The wasm runtime is checked against the release before its cycle's: it leaves out the
