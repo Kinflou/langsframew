@@ -10,7 +10,7 @@
 	import Flags from './Flags.svelte';
 	import Verdict from './Verdict.svelte';
 	import FileLink from './FileLink.svelte';
-	import { KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, loadSource, shortDate, under, type Claim, type ComponentInfo, type Kind, type Location, type Metric, type Source, type Value } from './data.svelte';
+	import { KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, openSource, errText, shortDate, under, type Claim, type ComponentInfo, type Kind, type Location, type Metric, type Source, type Value } from './data.svelte';
 	import { catalogOf, columnId, columnsOf, countable, groupOf, matrixHref, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column } from './conformance';
 
 	type ConfShard = { subjects: Record<string, Record<string, Pick<Claim, 'proven_by' | 'failing' | 'absent' | 'flags'>>>; locations?: Record<string, Location> };
@@ -51,9 +51,8 @@
 				members = await loadMembers(c);
 				const ok = await Promise.all(
 					c.sources.map((sid) =>
-						loadSource(sid).then(
-							async (s) => {
-								await s.loadInitial();
+						openSource(sid).then(
+							(s) => {
 								// The newest shard: a conformance source's claims, and every source's locations.
 								if (s.index.kind !== 'ci')
 									s.shard<ConfShard>(s.latest()).then(
@@ -64,14 +63,14 @@
 									);
 								return s;
 							},
-							(e) => (problems.push(String(e.message ?? e)), null)
+							(e) => (problems.push(errText(e)), null)
 						)
 					)
 				);
 				srcs = ok.filter((x): x is Source => !!x);
 				loaded = true;
 			})
-			.catch((e) => (err = String(e.message ?? e)));
+			.catch((e) => (err = errText(e)));
 	});
 
 	const ROW_LABEL: Record<string, string> = { bench: 'benchmark', fuzz: 'target', size: 'artifact', compile: 'crate', coverage: 'unit', ci: 'workflow' };
@@ -185,7 +184,7 @@
 				{provenText(sec.cols, all)} at each source's newest version ({sec.cols.map((c) => `${c.s.index.title} ${c.s.index.versions[c.s.latest()].label}`).filter((x, k, a) => a.indexOf(x) === k).join(', ')}).
 			</p>
 			<div class="scroll">
-				<table class="features">
+				<table class="claims">
 					<thead>
 						<tr>
 							<th>feature</th>
@@ -256,55 +255,15 @@
 {/each}
 
 <style>
-	.crumbs {
-		margin: 0 0 4px;
-		font-size: 13px;
-	}
-	.scroll {
-		overflow-x: auto;
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		background: var(--surface-1);
-	}
-	.features {
-		width: 100%;
-		border-collapse: collapse;
-	}
-	.features th,
-	.features td {
-		text-align: left;
-		vertical-align: top;
-		padding: 4px 8px;
-		border-bottom: 1px solid var(--grid);
-	}
-	.features thead th {
-		background: var(--surface-2);
-		white-space: nowrap;
-	}
-	.features tr.retired {
+	.claims tr.retired {
 		opacity: 0.55;
 	}
-	.features tr.group th {
+	.claims tr.group th {
 		background: var(--surface-2);
 		font-weight: 600;
 	}
 	.feat {
 		min-width: 200px;
-	}
-	.flink {
-		color: inherit;
-		text-decoration: none;
-	}
-	.flink:hover {
-		color: var(--link);
-		text-decoration: underline;
-	}
-	.features a.state {
-		color: inherit;
-		text-decoration: none;
-	}
-	.features a.state:hover {
-		text-decoration: underline;
 	}
 	section :global(.vt) {
 		margin-top: 8px;

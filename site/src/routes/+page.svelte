@@ -4,7 +4,7 @@
 	import ComponentCards from '#lib/ComponentCards.svelte';
 	import RatioCards from '#lib/RatioCards.svelte';
 	import SourceCards from '#lib/SourceCards.svelte';
-	import { comparisons, KINDS, loadManifest, RATIOS, type Comparison, type ComponentInfo, type ManifestSource, under } from '#lib/data.svelte.ts';
+	import { errText, comparisons, KINDS, loadManifest, RATIOS, type Comparison, type ComponentInfo, type ManifestSource, under } from '#lib/data.svelte.ts';
 
 	let sources = $state<ManifestSource[]>([]);
 	let components = $state<ComponentInfo[]>([]);
@@ -13,7 +13,7 @@
 	onMount(() => {
 		loadManifest().then(
 			(m) => ((sources = m.sources), (components = m.components), (ratios = comparisons(m))),
-			(e) => (err = String(e))
+			(e) => (err = errText(e))
 		);
 	});
 	let groups = $derived(KINDS.map((k) => ({ ...k, list: sources.filter((s) => s.kind === k.kind) })).filter((g) => g.list.length));

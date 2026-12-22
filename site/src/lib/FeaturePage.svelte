@@ -4,6 +4,9 @@
 	// it, the fuzz targets and benchmarks it names (DATA.md "Evidence"), how the verdicts
 	// moved, the components that claim it and the acknowledged drops. An id that is only
 	// the first part of features' ids gets their group's page (FeatureGroup).
+	import { locationsAt } from './locations.svelte';
+	import Tracking from './Tracking.svelte';
+	import AckLink from './AckLink.svelte';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
@@ -13,7 +16,7 @@
 	import FeatureGroup from './FeatureGroup.svelte';
 	import Verdict from './Verdict.svelte';
 	import VerdictStrip from './VerdictStrip.svelte';
-	import { featureHref, fmtNum, loadMembers, loadSource, shortCommit, shortDate, under, whyText, type AckEntry, type Claim, type ComponentInfo, type ConfShard, type Feature, type Location, type ManifestSource, type Source, type Value } from './data.svelte';
+	import { featureHref, errText, fmtNum, loadMembers, openSource, shortDate, under, whyText, type AckEntry, type Claim, type ComponentInfo, type ConfShard, type Feature, type Location, type ManifestSource, type Source, type Value } from './data.svelte';
 	import { catalogOf, changesOf, columnId, columnsOf, loadMatrix, matrixHref, membersOf, titleIn, valueAt, type Column } from './conformance';
 
 	let { matrix, feature }: { matrix: string; feature: string } = $props();
@@ -44,8 +47,8 @@
 				loaded = true;
 				const evIds = new Set(srcs.flatMap((s) => [s.index.evidence?.fuzz, s.index.evidence?.bench]).filter((x) => !!x));
 				for (const id of evIds)
-					loadSource(id!).then(
-						async (x) => (await x.loadInitial(), (evSrcs[id!] = x)),
+					openSource(id!).then(
+						(x) => (evSrcs[id!] = x),
 						() => {}
 					);
 				const all = x.manifest.components;
@@ -57,7 +60,7 @@
 						() => {}
 					);
 			})
-			.catch((e) => (err = String(e.message ?? e)));
+			.catch((e) => (err = errText(e)));
 	});
 
 	// Columns: every subject, of every source on the matrix, with a claim about this feature.
@@ -91,7 +94,6 @@
 		return role && !info?.retired && !role.features.includes(feature) ? role : null;
 	};
 	const partsOf = (c: Column) => shards[c.s.index.id]?.parts?.[c.subject]?.[feature];
-	const isUrl = (s: string) => /^https?:\/\//.test(s);
 
 	// Each column's named evidence: fuzz targets at the version its checks read, and
 	// benchmarks at their newest value.
@@ -136,12 +138,7 @@
 			if (r.vi !== null) r.src.loadVersion(r.vi);
 			const at = evAt(r);
 			if (!(at in evLocs))
-				r.src.shard<{ locations?: Record<string, Location> }>(r.vi ?? r.src.latest()).then(
-					(sh) => {
-						evLocs[at] = sh.locations ?? {};
-					},
-					() => {}
-				);
+				locationsAt(r.src, r.vi ?? r.src.latest()).then((x) => (evLocs[at] = x));
 		}
 	});
 	/** A row's values: the fuzz target's or property's at its version, a benchmark's newest. */
@@ -250,7 +247,7 @@
 		<section>
 			<h2>Parts</h2>
 			<p class="secondary">Its verdict comes from its required parts, where a column doesn't claim it directly: proven when every one is, partial when some are. Optional parts are shown, but don't count.</p>
-			<ul class="plain">
+			<ul class="lines">
 				{#each parts as [id, f] (id)}
 					<li><a href={featureHref(matrix, id)}>{titleOf(id)}</a><span class="muted mono small">{id}</span>{#if f.optional}<span class="muted small">optional</span>{/if}</li>
 				{/each}
@@ -262,7 +259,7 @@
 		<h2>Support</h2>
 		{#if columns.length}
 			<div class="scroll">
-				<table class="support">
+				<table class="claims">
 					<thead>
 						<tr><th>column</th><th>verdict</th><th>since</th><th>level</th><th>tests</th><th>note</th></tr>
 					</thead>
@@ -298,7 +295,7 @@
 									{claim?.note ?? ''}
 									{#if claim?.tracking}
 										<div class="small">
-											{#if isUrl(claim.tracking)}<a href={claim.tracking}>{claim.tracking}</a>{:else}{claim.tracking}{/if}
+											<Tracking text={claim.tracking} />
 										</div>
 									{/if}
 									{#if !claim?.note && !claim?.tracking}<span class="muted">–</span>{/if}
@@ -318,7 +315,7 @@
 			<h2>Evidence</h2>
 			<p class="muted">The fuzz targets and benchmarks each column names for it; a fuzz target at the version its checks read. A key opens its file; its values, its chart.</p>
 			<div class="scroll">
-				<table class="support">
+				<table class="claims">
 					<thead>
 						<tr><th>column</th><th>kind</th><th>key</th><th>values</th><th>check</th></tr>
 					</thead>
@@ -350,7 +347,7 @@
 			<h2>History</h2>
 			<p class="muted">Each column's verdict at every version, oldest first; a version opens it on the matrix.</p>
 			<VerdictStrip rows={strip} onpick={pick} />
-			<ol class="timeline">
+			<ol class="lines timeline">
 				{#each changes as t (`${columnId(t.c)}.${t.vi}`)}
 					{@const v = t.c.s.index.versions[t.vi]}
 					<li>
@@ -368,7 +365,7 @@
 	{#if claimedBy.length}
 		<section>
 			<h2>Components</h2>
-			<ul class="plain">
+			<ul class="lines">
 				{#each claimedBy as x (x.info.id)}
 					<li>
 						<a href={under(`/component/${x.info.id}/`)}>{x.info.title}</a>
@@ -382,12 +379,12 @@
 	{#if acks.length}
 		<section>
 			<h2>Acknowledged</h2>
-			<ul class="plain" data-testid="acknowledged">
+			<ul class="lines" data-testid="acknowledged">
 				{#each acks as { a, s, col }, j (j)}
 					<li>
 						{#if a.version !== null && col}<a href={hrefAt(col, a.version)}>{s.index.versions[a.version].label}</a>{:else if a.version !== null}{s.index.versions[a.version].label}{:else}<span class="muted">not measured yet</span>{/if}
 						<span>{col?.title ?? a.subject}: {a.reason ?? 'no reason given'}</span>
-						<span>(<a href={a.pr !== null ? `${s.index.repo_url}/pull/${a.pr}` : `${s.index.repo_url}/commit/${a.commit}`}>{a.pr !== null ? `#${a.pr}` : shortCommit(a.commit!)}</a>)</span>
+						<span>(<AckLink ack={a} src={s} />)</span>
 					</li>
 				{/each}
 			</ul>
@@ -396,15 +393,8 @@
 {/if}
 
 <style>
-	.crumbs {
-		margin: 0 0 4px;
-		font-size: 13px;
-	}
 	h1 + .mono {
 		margin-top: -8px;
-	}
-	.small {
-		font-size: 12px;
 	}
 	.ladder {
 		display: flex;
@@ -439,55 +429,11 @@
 		border-color: var(--good);
 		font-weight: 600;
 	}
-	.scroll {
-		overflow-x: auto;
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		background: var(--surface-1);
-	}
-	.support {
-		width: 100%;
-		border-collapse: collapse;
-	}
-	.support th,
-	.support td {
-		text-align: left;
-		vertical-align: top;
-		padding: 4px 8px;
-		border-bottom: 1px solid var(--grid);
-		font-weight: normal;
-	}
-	.support thead th {
-		background: var(--surface-2);
-		font-weight: 600;
+	.claims tbody th {
 		white-space: nowrap;
-	}
-	.support tbody th {
-		white-space: nowrap;
-	}
-	.support a.state {
-		color: inherit;
-		text-decoration: none;
-	}
-	.support a.state:hover {
-		text-decoration: underline;
 	}
 	.below {
 		color: var(--serious);
-	}
-	.timeline,
-	.plain {
-		padding: 0;
-		list-style: none;
-	}
-	.timeline li,
-	.plain li {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 4px 10px;
-		align-items: baseline;
-		padding: 3px 0;
-		border-bottom: 1px solid var(--grid);
 	}
 	.timeline {
 		max-height: 320px;

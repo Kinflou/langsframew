@@ -16,3 +16,8 @@ export function pickItems(s: Source, prefix = '', note?: string): PickItem[] {
 
 export const SERIES = ['--series-1', '--series-2', '--series-3', '--series-4', '--series-5', '--series-6', '--series-7', '--series-8'];
 export const MAX_SERIES = SERIES.length;
+/** The first colour slot not in `used`, or -1. */
+export function freeSlot(used: Iterable<number>) {
+	const taken = new Set(used);
+	return SERIES.findIndex((_, k) => !taken.has(k));
+}

@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { comparisons, KINDS, type Kind, loadManifest, type Manifest, RATIOS, under } from '#lib/data.svelte.ts';
+	import { comparisons, type Kind, kindLabel, loadManifest, type Manifest, RATIOS, under } from '#lib/data.svelte.ts';
 
 	let { children } = $props();
 	let manifest = $state<Manifest | null>(null);
@@ -22,7 +22,6 @@
 		{ label: 'Testing', kinds: ['conformance', 'fuzz', 'coverage'] },
 		{ label: 'CI', kinds: ['ci'] }
 	];
-	const kindLabel = (k: Kind) => KINDS.find((x) => x.kind === k)!.label;
 
 	// A kind's menu section: its index, then each source (conformance: each matrix).
 	function section(m: Manifest, kind: Kind): Section {

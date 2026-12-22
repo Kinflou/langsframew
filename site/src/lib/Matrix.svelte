@@ -3,12 +3,15 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { UrlState } from './url.svelte';
-	import { FLAGS, FLAG_NAMES, VERDICTS, featureHref, testMatches, loadSource, mark, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value } from './data.svelte';
+	import { FLAGS, FLAG_NAMES, VERDICTS, featureHref, testMatches, errText, loadSource, markCompared, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
 	import type { AckEntry, Claim, ConfShard, Location, Parts } from './data.svelte';
 	import { catalogOf, changesOf, columnId, columnsOf, countable, flagsAt, groupOf, loadMatrix, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column } from './conformance';
 	import VirtualTable from './VirtualTable.svelte';
-	import Code from './Code.svelte';
+	import AckLink from './AckLink.svelte';
+	import CodeList from './CodeList.svelte';
+	import Tracking from './Tracking.svelte';
+	import { locationsAt } from './locations.svelte';
 	import Flags from './Flags.svelte';
 	import Verdict from './Verdict.svelte';
 	import VerdictHistory, { VERDICT_FILL } from './VerdictHistory.svelte';
@@ -30,7 +33,7 @@
 				({ srcs, unpublished } = x);
 				loaded = true;
 			},
-			(e) => (err = String(e))
+			(e) => (err = errText(e))
 		);
 	});
 
@@ -224,7 +227,7 @@
 					async (e) => {
 						const at = kind === 'fuzz' && sh.evidence?.fuzz ? e.index.versions.findIndex((v) => v.id === sh.evidence.fuzz) : e.latest();
 						if (at < 0) return;
-						const locs = (await e.shard<{ locations?: Record<string, Location> }>(at)).locations ?? {};
+						const locs = await locationsAt(e, at);
 						if (cellShardFor === key) cellEvLocs[kind] = locs;
 					},
 					() => {}
@@ -273,11 +276,7 @@
 	});
 	$effect(() => {
 		void diffs;
-		if (mode === 'compare' && performance.getEntriesByName('pick-input').length) {
-			mark('compare-done');
-			performance.measure('compare-switch', 'pick-input', 'compare-done');
-			performance.clearMarks('pick-input');
-		}
+		if (mode === 'compare') markCompared();
 	});
 
 	function setMode(m: string) {
@@ -295,7 +294,6 @@
 		const i = items.find((x) => x.key === key);
 		return i ? i.label + (i.note ? ` (${i.note})` : '') : '';
 	}
-	const isUrl = (s: string) => /^https?:\/\//.test(s);
 </script>
 
 <svelte:head><title>{matrix} conformance · {page.data.site.title}</title></svelte:head>
@@ -486,7 +484,7 @@
 						<dt>{fl}</dt>
 						<dd>
 							<span class="state"><Flags flags={[fl]} />{FLAGS[fl as keyof typeof FLAGS]?.text ?? ''}</span>
-							{#if ids?.length}<div class="small">{#each ids as p, i (p)}{#if i}{', '}{/if}<Code text={p} loc={cellLocs[p]} />{/each}</div>{/if}
+							{#if ids?.length}<div class="small"><CodeList ids={ids} locs={cellLocs} /></div>{/if}
 						</dd>
 					{/each}
 					{#if feat?.tests}
@@ -497,9 +495,9 @@
 						<dt>tests</dt>
 						<dd>
 							{passed.length + failing.length + absent.length} required: {passed.length} passed, {failing.length} failing, {absent.length} absent
-							<div class="muted small">the catalog's: {#each tests as p, i (p)}{#if i}{', '}{/if}<code>{p}</code>{/each}</div>
+							<div class="muted small">the catalog's: <CodeList ids={tests} /></div>
 						</dd>
-						{#if absent.length}<dt>absent</dt><dd>{#each absent as p, i (p)}{#if i}{', '}{/if}<Code text={p} loc={cellLocs[p]} />{/each}</dd>{/if}
+						{#if absent.length}<dt>absent</dt><dd><CodeList ids={absent} locs={cellLocs} /></dd>{/if}
 					{/if}
 					{#if cellParts}{@render partsOf(cell.col, cellParts)}{/if}
 					<dt>state</dt><dd>{cellShard.state ?? '–'}</dd>
@@ -508,12 +506,12 @@
 						{cellShard.level ?? '–'}{#if req}{' '}<span class="muted">(proven at {req})</span>{/if}
 						{#if cellShard.lowered}<div class="lowered">claimed {cellShard.lowered.from}; {cellShard.lowered.level} not reached: {whyText(cellShard.lowered)}</div>{/if}
 					</dd>
-					<dt>proven by</dt><dd>{#if cellShard.proven_by?.length}{#each cellShard.proven_by as p, i (p)}{#if i}{', '}{/if}<Code text={p} loc={cellLocs[p]} />{/each}{:else}–{/if}</dd>
-					<dt>fuzzed by</dt><dd>{#if cellShard.fuzzed_by?.length}{#each cellShard.fuzzed_by as p, i (p)}{#if i}{', '}{/if}<Code text={p} loc={cellEvLocs.fuzz[p]} />{/each}{:else}–{/if}</dd>
-					<dt>benched by</dt><dd>{#if cellShard.benched_by?.length}{#each cellShard.benched_by as p, i (p)}{#if i}{', '}{/if}<Code text={p} loc={cellEvLocs.bench[p]} />{/each}{:else}–{/if}</dd>
+					<dt>proven by</dt><dd><CodeList ids={cellShard.proven_by} locs={cellLocs} /></dd>
+					<dt>fuzzed by</dt><dd><CodeList ids={cellShard.fuzzed_by} locs={cellEvLocs.fuzz} /></dd>
+					<dt>benched by</dt><dd><CodeList ids={cellShard.benched_by} locs={cellEvLocs.bench} /></dd>
 					<dt>note</dt><dd>{cellShard.note ?? '–'}</dd>
-					<dt>tracking</dt><dd>{#if cellShard.tracking}{#if isUrl(cellShard.tracking)}<a href={cellShard.tracking}>{cellShard.tracking}</a>{:else}{cellShard.tracking}{/if}{:else}–{/if}</dd>
-					<dt>failing</dt><dd>{#if cellShard.failing?.length}{#each cellShard.failing as p, i (p)}{#if i}{', '}{/if}<Code text={p} loc={cellLocs[p]} />{/each}{:else}–{/if}</dd>
+					<dt>tracking</dt><dd>{#if cellShard.tracking}<Tracking text={cellShard.tracking} />{:else}–{/if}</dd>
+					<dt>failing</dt><dd><CodeList ids={cellShard.failing} locs={cellLocs} /></dd>
 				</dl>
 			{/if}
 			{#if acks.length}
@@ -522,7 +520,7 @@
 					{#each acks as a, j (j)}
 						<li>
 							{#if a.version !== null}<button class="link" onclick={() => url.set({ at: `${s.index.id}:${s.index.versions[a.version!].label}` })}>{s.index.versions[a.version].label}</button>{:else}<span class="muted">not measured yet</span>{/if}
-							<span>{a.reason ?? 'no reason given'} (<a href={a.pr !== null ? `${s.index.repo_url}/pull/${a.pr}` : `${s.index.repo_url}/commit/${a.commit}`}>{a.pr !== null ? `#${a.pr}` : shortCommit(a.commit!)}</a>)</span>
+							<span>{a.reason ?? 'no reason given'} (<AckLink ack={a} src={s} />)</span>
 						</li>
 					{/each}
 				</ul>
@@ -600,13 +598,6 @@
 		gap: 4px 14px;
 		font-size: 12px;
 	}
-	.scroll {
-		overflow: auto;
-		max-width: 100%;
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		background: var(--surface-1);
-	}
 	.matrix {
 		border-collapse: collapse;
 		width: 100%;
@@ -646,14 +637,6 @@
 	.lowered {
 		color: var(--serious);
 		font-size: 12px;
-	}
-	.flink {
-		color: inherit;
-		text-decoration: none;
-	}
-	.flink:hover {
-		color: var(--link);
-		text-decoration: underline;
 	}
 	.grp .flink {
 		font-weight: 600;
@@ -799,12 +782,5 @@
 		gap: 10px;
 		align-items: center;
 		flex-wrap: wrap;
-	}
-	.link {
-		border: 0;
-		background: none;
-		color: var(--link);
-		text-decoration: underline;
-		padding: 0;
 	}
 </style>

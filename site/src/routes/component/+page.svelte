@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import ComponentCards from '#lib/ComponentCards.svelte';
-	import { loadManifest, type ComponentInfo, type ManifestSource } from '#lib/data.svelte.ts';
+	import { errText, loadManifest, type ComponentInfo, type ManifestSource } from '#lib/data.svelte.ts';
 
 	let components = $state<ComponentInfo[] | null>(null);
 	let sources = $state<ManifestSource[]>([]);
@@ -11,7 +11,7 @@
 	onMount(() => {
 		loadManifest().then(
 			(m) => ((sources = m.sources), (components = m.components)),
-			(e) => (err = String(e))
+			(e) => (err = errText(e))
 		);
 	});
 </script>

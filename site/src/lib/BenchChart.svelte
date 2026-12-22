@@ -1,10 +1,12 @@
 <script lang="ts">
+	import RangeSelect from './RangeSelect.svelte';
+	import { Locations } from './locations.svelte';
 	import Chart, { type Dot, type SeriesSpec } from './Chart.svelte';
 	import VirtualTable from './VirtualTable.svelte';
 	import FileLink from './FileLink.svelte';
 	import VersionPicker from './VersionPicker.svelte';
-	import { fetchData, fmtAxis, fmtPct, fmtUnit, unitLabel, type LedgerEntry, type Location, type Source, type Step as IndexStep } from './data.svelte';
-	import { MAX_SERIES, SERIES, pickItems } from './pick';
+	import { fetchData, fmtAxis, fmtPct, fmtUnit, inGroup, unitLabel, type LedgerEntry, type Source, type Step as IndexStep } from './data.svelte';
+	import { MAX_SERIES, SERIES, freeSlot, pickItems } from './pick';
 	import type { Ctx } from './SourcePage.svelte';
 	import { UrlState } from './url.svelte';
 
@@ -45,13 +47,11 @@
 	let selected = $derived.by(() => {
 		const keep: Record<number, number> = {};
 		for (const i of wanted) if (i in slots) keep[i] = slots[i];
-		const used = new Set(Object.values(keep));
 		for (const i of wanted)
 			if (!(i in keep)) {
-				const free = SERIES.findIndex((_, k) => !used.has(k));
+				const free = freeSlot(Object.values(keep));
 				if (free < 0) break;
 				keep[i] = free;
-				used.add(free);
 			}
 		slots = keep;
 		return wanted.filter((i) => i in keep).map((i) => [i, keep[i]] as const);
@@ -68,7 +68,7 @@
 		const g = ctx.group;
 		const out: number[] = [];
 		metrics.forEach((m, i) => {
-			if (g && m.group !== g && !(m.group ?? '').startsWith(g + '/')) return;
+			if (!inGroup(m.group, g)) return;
 			if (t && !S.nameOf(m).toLowerCase().includes(t)) return;
 			out.push(i);
 		});
@@ -76,14 +76,10 @@
 	});
 
 	// The visible range starts on the newest cycle (loaded with the page).
-	function cycleRange(ci: number): [number, number] {
-		const [lo, hi] = src.cycleRange(ci);
-		return hi > lo ? [lo, hi] : [Math.max(0, lo - 1), Math.max(hi, 1)];
-	}
 	const newest = S.index.cycles.length - 1;
 	// With chosen versions, the default range widens to take them all in.
 	function defaultRange(): [number, number] {
-		const [lo, hi] = cycleRange(newest);
+		const [lo, hi] = src.chartRange(newest);
 		const m = ctx.marked;
 		return m.length ? clampR(Math.min(lo, ...m), Math.max(hi, ...m)) : [lo, hi];
 	}
@@ -99,7 +95,7 @@
 		const [lo, hi] = range;
 		if (lo === 0 && hi === Math.max(1, versions.length - 1) && url.get('x') !== null) return 'all';
 		for (let ci = 0; ci < S.index.cycles.length; ci++) {
-			const [a, b] = cycleRange(ci);
+			const [a, b] = src.chartRange(ci);
 			if (a === lo && b === hi) return String(ci);
 		}
 		return 'zoom';
@@ -113,7 +109,7 @@
 	}
 	function setRange(v: string) {
 		if (v === 'all') setX(0, Math.max(1, versions.length - 1));
-		else if (v !== 'zoom') setX(...cycleRange(Number(v)));
+		else if (v !== 'zoom') setX(...src.chartRange(Number(v)));
 	}
 	function onrange(lo: number, hi: number) {
 		const r = clampR(lo, hi);
@@ -129,16 +125,10 @@
 	let pins = $derived(ctx.marked.map((i) => ({ x: i, label: versions[i].label })));
 	let at = $derived(ctx.at ?? versions.length - 1);
 	// Each key's file at `at` (DATA.md "Locations").
-	let locs = $state<{ at: number; of: Record<string, Location> }>({ at: -1, of: {} });
-	$effect(() => {
-		const v = at;
-		S.shard<{ locations?: Record<string, Location> }>(v).then(
-			(sh) => {
-				if (v === at) locs = { at: v, of: sh.locations ?? {} };
-			},
-			() => {}
-		);
-	});
+	const locs = new Locations(
+		() => src,
+		() => at
+	);
 	// The axis unit: the first selected series' (a source's numbers share one unit per kind).
 	let unit = $derived(selected.length ? metrics[selected[0][0]].unit : (metrics[0]?.unit ?? null));
 	let fmtY = $derived((v: number) => fmtAxis(v, unit));
@@ -217,7 +207,7 @@
 		[...families.keys()]
 			.filter((k) => k.startsWith(pMetric + '\u0000'))
 			.map((k) => k.slice(pMetric.length + 1))
-			.filter((g) => !ctx.group || g === ctx.group || g.startsWith(ctx.group + '/'))
+			.filter((g) => inGroup(g, ctx.group))
 	);
 	let family = $state('');
 	let fam = $derived(familyNames.includes(family) ? family : (familyNames[0] ?? ''));
@@ -237,15 +227,7 @@
 </script>
 
 <div class="row">
-	<label>range
-		<select value={rangeSel} onchange={(e) => setRange(e.currentTarget.value)}>
-			{#each src.index.cycles as c, ci (c.id)}
-				<option value={String(ci)}>{c.id === 'unreleased' ? 'unreleased (since the last release)' : `cycle → ${c.id}`}</option>
-			{/each}
-			<option value="all">all history</option>
-			{#if rangeSel === 'zoom'}<option value="zoom">zoomed</option>{/if}
-		</select>
-	</label>
+	<RangeSelect cycles={src.index.cycles} value={rangeSel} onpick={setRange} />
 	<span class="muted">{#if pins.length}Solid lines: the chosen versions, their points ringed.{' '}{/if}{#if src.spreads.some((x) => x)}Shaded bands: the run-to-run spread.{' '}{/if}Drag on the chart to zoom, double-click to reset; click a point to open that version.</span>
 </div>
 
@@ -421,13 +403,5 @@
 	.at-pins th {
 		color: var(--text-secondary);
 		font-weight: 600;
-	}
-	button.link {
-		border: 0;
-		padding: 0;
-		background: none;
-		color: var(--link);
-		cursor: pointer;
-		font: inherit;
 	}
 </style>

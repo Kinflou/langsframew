@@ -15,7 +15,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { UrlState } from './url.svelte';
-	import { directionOf, loadSource, shortCommit, shortDate, type Source } from './data.svelte';
+	import { directionOf, errText, openSource, shortCommit, shortDate, type Source } from './data.svelte';
 	import VersionPicker from './VersionPicker.svelte';
 	import DeltaTable from './DeltaTable.svelte';
 	import MultiGrid from './MultiGrid.svelte';
@@ -41,12 +41,9 @@
 	let threshold = $state(0);
 
 	onMount(() => {
-		loadSource(id).then(
-			async (s) => {
-				await s.loadInitial();
-				src = s;
-			},
-			(e) => (err = String(e.message ?? e))
+		openSource(id).then(
+			(s) => (src = s),
+			(e) => (err = errText(e))
 		);
 	});
 

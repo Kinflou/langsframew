@@ -1,35 +1,30 @@
 <script lang="ts">
 	// One card per source: status, latest version, a sparkline over the newest cycle.
 	// Everything comes from the one summary file, never from a source's own data.
+	import Card from './Card.svelte';
 	import Sparkline from './Sparkline.svelte';
 	import { onMount } from 'svelte';
-	import { loadSummary, under, shortDate, type CardSummary, type ManifestSource } from './data.svelte';
+	import { errText, loadSummary, shortDate, type CardSummary, type ManifestSource } from './data.svelte';
 
 	let { sources }: { sources: ManifestSource[] } = $props();
 
-	function href(m: ManifestSource) {
-		if (m.kind === 'conformance') return under(`/conformance/${m.matrix}/`);
-		return under(`/${m.kind}/${m.id}/`);
-	}
+	const href = (m: ManifestSource) => (m.kind === 'conformance' ? `/conformance/${m.matrix}/` : `/${m.kind}/${m.id}/`);
 
 	let summary = $state<Record<string, CardSummary>>({});
 	let err = $state('');
 	onMount(() => {
 		loadSummary().then(
 			(x) => (summary = x.sources),
-			(e) => (err = String(e))
+			(e) => (err = errText(e))
 		);
 	});
 </script>
-
 
 {#if err}<p class="error">{err}</p>{/if}
 <div class="cards">
 	{#each sources as m (m.id)}
 		{@const c = summary[m.id]}
-		<a class="card" href={href(m)} data-source={m.id}>
-			<div class="kind muted">{m.kind}{m.matrix ? ` · ${m.matrix}` : ''}</div>
-			<div class="title">{m.title}</div>
+		<Card href={href(m)} kind="{m.kind}{m.matrix ? ` · ${m.matrix}` : ''}" title={m.title} tall data-source={m.id}>
 			{#if m.status !== 'ok'}
 				<div class="muted">Not published yet: {m.reason}</div>
 			{:else if c}
@@ -43,42 +38,6 @@
 			{:else if !err}
 				<div class="muted">loading…</div>
 			{/if}
-		</a>
+		</Card>
 	{/each}
 </div>
-
-<style>
-	.cards {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-		gap: 12px;
-		margin-top: 8px;
-	}
-	.card {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		padding: 12px 14px;
-		background: var(--surface-1);
-		border: 1px solid var(--border);
-		border-radius: 8px;
-		color: inherit;
-		text-decoration: none;
-		min-height: 174px;
-	}
-	.card:hover {
-		border-color: var(--text-muted);
-	}
-	.kind {
-		font-size: 12px;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-	}
-	.title {
-		font-weight: 600;
-		font-size: 16px;
-	}
-	.small {
-		font-size: 12px;
-	}
-</style>

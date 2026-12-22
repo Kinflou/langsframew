@@ -1,5 +1,5 @@
 // What the conformance pages share: a matrix's sources, their columns, and the verdicts in them.
-import { FLAG_NAMES, loadManifest, loadSource, parseSubject, under, type Feature, type Manifest, type ManifestSource, type Source, type Value } from './data.svelte';
+import { errText, FLAG_NAMES, loadManifest, loadSource, parseSubject, under, type Feature, type Manifest, type ManifestSource, type Source, type Value } from './data.svelte';
 
 /** One subject of one source on a matrix. */
 export interface Column {
@@ -26,7 +26,7 @@ export async function loadMatrix(matrix: string, init: (s: Source) => unknown) {
 			.map((s) =>
 				loadSource(s.id).then(
 					async (x) => (await init(x), x),
-					(e) => (unpublished.push({ ...s, reason: String(e.message ?? e) }), null)
+					(e) => (unpublished.push({ ...s, reason: errText(e) }), null)
 				)
 			)
 	);

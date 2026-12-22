@@ -46,7 +46,7 @@
 	<h2>Support</h2>
 	{#if columns.length}
 		<div class="scroll">
-			<table data-testid="group-support">
+			<table class="claims" data-testid="group-support">
 				<thead>
 					<tr><th>feature</th>{#each columns as c (columnId(c))}<th>{c.title}<div class="muted small">{c.s.index.versions[c.s.latest()].label}</div></th>{/each}</tr>
 				</thead>
@@ -87,7 +87,7 @@
 			<p class="muted">loading…</p>
 		{:else if changes.length}
 			<p class="muted">Every time a verdict changed, newest first; a version opens the claim on the matrix.</p>
-			<ol class="timeline" data-testid="group-changes">
+			<ol class="lines timeline" data-testid="group-changes">
 				{#each all ? changes : changes.slice(0, FIRST) as t (`${columnId(t.c)}.${t.feat}.${t.vi}`)}
 					<li>
 						<span class="muted">{shortDate(t.date)}</span>
@@ -107,32 +107,6 @@
 {/if}
 
 <style>
-	.small {
-		font-size: 12px;
-	}
-	.scroll {
-		overflow-x: auto;
-		border: 1px solid var(--border);
-		border-radius: 6px;
-		background: var(--surface-1);
-	}
-	table {
-		width: 100%;
-		border-collapse: collapse;
-	}
-	th,
-	td {
-		text-align: left;
-		vertical-align: top;
-		padding: 4px 8px;
-		border-bottom: 1px solid var(--grid);
-		font-weight: normal;
-	}
-	thead th {
-		background: var(--surface-2);
-		font-weight: 600;
-		white-space: nowrap;
-	}
 	thead .small {
 		font-weight: normal;
 	}
@@ -145,25 +119,8 @@
 	th.part {
 		padding-left: 24px;
 	}
-	td .state {
-		color: inherit;
-		text-decoration: none;
-	}
-	td .state:hover {
-		text-decoration: underline;
-	}
 	.timeline {
 		max-height: 480px;
 		overflow: auto;
-		padding: 0;
-		list-style: none;
-	}
-	.timeline li {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 4px 10px;
-		align-items: baseline;
-		padding: 3px 0;
-		border-bottom: 1px solid var(--grid);
 	}
 </style>
