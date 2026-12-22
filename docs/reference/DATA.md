@@ -432,7 +432,9 @@ Input (format 1, today's `rust.bench.json`):
   `runner` is absent or null, and `"<metric>@<runner>"` when it is present, so
   values from different runners are never in one series. `spread` (the value's
   run-to-run spread, relative: the whole width over the value, e.g. `0.0044`)
-  goes into the chunks' `spread` (below).
+  goes into the chunks' `spread` (below). `langsframew report rust-bench`
+  writes format 2 from Gungraun and Criterion (the Benchmarks guide's
+  "Rust").
 
 - Shard: `{ "benches": { "<id>": { "<metric>": value } } }`.
 

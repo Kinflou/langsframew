@@ -1,0 +1,56 @@
+name: Report Rust benchmarks
+description: >
+  Bench the checkout with Gungraun, and with Criterion when `wall-time` is
+  set, and write a `bench` report (DATA.md, kind `bench`): each benchmark's
+  instruction count, and its wall time. Publish the file with
+  `publish-report`. The calling job checks out the code and sets up the Rust
+  toolchain, valgrind and `gungraun-runner` (the version of the `gungraun`
+  crate).
+
+inputs:
+  output:
+    description: The report file to write, e.g. `reports/rust.bench.json`.
+    required: true
+  targets:
+    description: The Gungraun bench targets, one `<package> <bench>` per line.
+    required: true
+  wall-time:
+    description: >
+      A command that benches wall time with Criterion, e.g. `cargo bench -p
+      core --bench parse_time`. Empty for none.
+    default: ''
+  runner:
+    description: >
+      A label for the machine class, recorded with each wall time (wall times
+      are only comparable per runner). Use `github-hosted` for GitHub's
+      runners and a stable name for your own.
+    default: github-hosted
+  rewrite-ids:
+    description: >
+      A command that rewrites the report's benchmark ids, given the report's
+      path as its last argument, for ids Rust's names can't spell. Empty for
+      none.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/../install.sh"
+    - shell: bash
+      env:
+        OUTPUT: ${{ inputs.output }}
+        TARGETS: ${{ inputs.targets }}
+        WALL_TIME: ${{ inputs.wall-time }}
+        RUNNER_LABEL: ${{ inputs.runner }}
+        REWRITE_IDS: ${{ inputs.rewrite-ids }}
+      run: |
+        tmp="$RUNNER_TEMP/langsframew-bench"
+        rm -rf "$tmp"
+        export GUNGRAUN_HOME="$tmp/gungraun" CRITERION_HOME="$tmp/criterion"
+        bash "$GITHUB_ACTION_PATH/../bench.sh" "$OUTPUT"
+        if [ -n "$REWRITE_IDS" ]; then
+          bash -c "$REWRITE_IDS \"\$1\"" rewrite-ids "$OUTPUT"
+        fi

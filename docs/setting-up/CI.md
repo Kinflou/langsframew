@@ -103,12 +103,13 @@ with its inputs in its `action.yml`:
 
 [Conformance tests](conformance.md) (claims reports, written by your own
 runner), [Fuzzing](fuzzing.md) (`report-fuzz`, a job per target and one that
-combines them) and [Benchmarks](benchmarks.md) (written by your own harness,
-and gated by `langsframew gate bench` if you want) each have a page of their
+combines them) and [Benchmarks](benchmarks.md) (`report-rust-bench` for
+Gungraun and Criterion, or your own harness; gated, if you want, by
+`gate-rust-bench` or `langsframew gate bench`) each have a page of their
 own.
 
-The coverage and compile actions expect the Rust toolchain to be set up
-already. Every action runs the `langsframew` binary: the one attached to the
+The coverage, compile and bench actions expect the Rust toolchain to be set
+up already, and the bench actions valgrind and `gungraun-runner` too. Every action runs the `langsframew` binary: the one attached to the
 release its tag names, checked against its `.sha256`, on Linux (x86_64, arm64)
 and macOS (arm64); elsewhere, or at an unreleased commit, it builds the binary
 from source, which needs cargo. `ci` sources need no producer: the collector reads the GitHub API.
