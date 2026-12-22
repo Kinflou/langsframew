@@ -269,7 +269,9 @@ fn fixture() -> &'static Fixture {
 }
 
 impl Fixture {
-    /// The sources file, `extra` appended to its `source` list.
+    /// The sources file, `extra` appended to its `source` list. Each test
+    /// names its own: the tests run in parallel, and a file another test is
+    /// rewriting can be read empty, which collects nothing.
     fn sources(&self, extra: &str, name: &str) -> PathBuf {
         let p = self.root.join(name);
         let url = self.root.join("work");
@@ -549,7 +551,7 @@ fn steps() {
 #[test]
 fn ledger_limits_warn() {
     let f = fixture();
-    let p = f.sources("", "w.yaml");
+    let p = f.sources("", "l.yaml");
     let o = f.cli(&[
         "--sources",
         p.to_str().unwrap(),
@@ -668,7 +670,7 @@ fn locations_warn_for_what_the_report_named() {
 #[test]
 fn missing_commit_warns() {
     let f = fixture();
-    let p = f.sources("", "w.yaml");
+    let p = f.sources("", "w2.yaml");
     let o =
         f.cli(&["--sources", p.to_str().unwrap(), "--out", f.root.join("o2").to_str().unwrap(), "--local", &f.local()]);
     let err = String::from_utf8_lossy(&o.stderr);
@@ -1134,7 +1136,7 @@ fn no_network() {
 fn clone_into_cache_and_reuse() {
     let f = fixture();
     let cache = f.root.join("cache");
-    let p = f.sources("", "c.yaml");
+    let p = f.sources("", "co.yaml");
     let co = f.root.join("co");
     let args = ["--sources", p.to_str().unwrap(), "--out", co.to_str().unwrap(), "--cache", cache.to_str().unwrap()];
     assert_eq!(f.cli(&args).status.code(), Some(0));
