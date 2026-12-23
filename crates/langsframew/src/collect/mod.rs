@@ -26,7 +26,7 @@ use publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
-pub const FORMAT: i64 = 8;
+pub const FORMAT: i64 = 9;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];
 pub const UNRELEASED: &str = "unreleased";
 
@@ -93,7 +93,8 @@ pub struct Row {
 /// to the value's run-to-run spread, where reported; `sources` is the report's
 /// `sources`, and `locations` what they and `locate` resolve to (DATA.md
 /// "Locations"). `outside` is the keys of the `n/a` features outside their
-/// subject's role (DATA.md "Roles").
+/// subject's role (DATA.md "Roles"). `measured` is the columns measured at
+/// another commit than the report's, and which (DATA.md "conformance").
 #[derive(Clone, Debug, Default)]
 pub struct Norm {
     pub rows: IndexMap<Key, Row>,
@@ -105,6 +106,7 @@ pub struct Norm {
     pub sources: Map<String, Value>,
     pub locations: Map<String, Value>,
     pub outside: HashSet<String>,
+    pub measured: Map<String, Value>,
 }
 
 pub struct Version {
@@ -454,6 +456,14 @@ impl<'a> Collector<'a> {
         }
 
         parsed.sort_by(|a, b| a.1.cmp(&b.1)); // by date, stable
+
+        // Claims published a column at a time are one version, the last of them.
+        if src.kind == "conformance" {
+            parsed.reverse();
+            parsed.dedup_by(|a, b| a.2.commit.is_some() && a.2.commit == b.2.commit);
+            parsed.reverse();
+        }
+
         let measured: Vec<&str> = parsed.iter().map(|(h, _, n)| n.commit.as_deref().unwrap_or(h)).collect();
         let resolved = repo.resolve(&measured)?;
 

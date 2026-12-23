@@ -73,6 +73,8 @@ export function valueAt(c: Column, feat: string, vi: number | null, metric?: str
 /** Whether column `c` has any claim at version `vi`, or may have (it isn't loaded yet). A subject that was renamed,
  * or that gained an axis, leaves its old column behind with none. */
 export const listedAt = (c: Column, vi: number) => [...c.rows.keys()].some((f) => valueAt(c, f, vi) !== null);
+/** The commit column `c` was measured at, when it isn't version `vi`'s: it was kept from an earlier one. */
+export const measuredAt = (c: Column, vi: number | null) => (vi === null ? null : (c.s.index.versions[vi].measured?.[c.subject] ?? null));
 /** The flags a claim carries at version `vi`, from its flag rows. */
 export const flagsAt = (c: Column, feat: string, vi: number | null) => FLAG_NAMES.filter((f) => valueAt(c, feat, vi, f) === true);
 

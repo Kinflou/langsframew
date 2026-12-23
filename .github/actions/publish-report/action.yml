@@ -20,6 +20,12 @@ inputs:
   readme:
     description: A file to publish as the branch's README.md.
     default: ''
+  merge:
+    description: >
+      `true` when the reports are claims reports with some of their columns only
+      (one target's, say): those replace the published ones, and the others stay,
+      each with the commit it measured.
+    default: 'false'
   dry-run:
     description: Build the commit and print it, but push nothing.
     default: 'false'
@@ -36,10 +42,12 @@ runs:
         REPORTS: ${{ inputs.reports }}
         BRANCH: ${{ inputs.branch }}
         README: ${{ inputs.readme }}
+        MERGE: ${{ inputs.merge }}
         DRY_RUN: ${{ inputs.dry-run }}
       run: |
         args=(--branch "$BRANCH")
         [ -n "$README" ] && args+=(--readme "$README")
+        [ "$MERGE" = true ] && args+=(--merge)
         [ "$DRY_RUN" = true ] && args+=(--dry-run)
         # shellcheck disable=SC2086 # reports are space-separated on purpose
         langsframew publish "${args[@]}" $REPORTS

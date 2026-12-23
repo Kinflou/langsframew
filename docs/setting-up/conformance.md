@@ -148,6 +148,12 @@ column, `clox[target=x86_64-unknown-linux-gnu]`:
 
 Neither a name nor an axis value may contain `/`.
 
+**When some targets take longer**, let each job publish its own column as it
+finishes: a report with that one subject, and `merge: true` on
+`publish-report`. The other columns stay as they were, and the site marks one
+that is still from an earlier commit. See the data contract's
+[Columns published apart](../reference/DATA.md#columns-published-apart).
+
 **A subject that answers for part of the language only** names its role,
 `"role": "core"` (`Subject`'s `role`, with the crate), when the catalog
 defines one: features outside it are `n/a` rather than missing. See

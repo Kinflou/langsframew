@@ -24,6 +24,9 @@ package reports
 	// The catalog's role it fills: features outside it don't apply (DATA.md
 	// "Roles"). Without one, it answers for every feature.
 	role?: string & !=""
+	// The commit it measured, when it isn't the report's: `publish --merge`
+	// keeps a column until a newer one replaces it.
+	commit?: string & !=""
 	// Feature id → what the implementation claims for it.
 	claims?: [string]: #Claim
 }

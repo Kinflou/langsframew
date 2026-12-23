@@ -342,6 +342,10 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                     if role {
                         subject["role"] = json!("core");
                     }
+                    // The newest version's second generator is still the version before's.
+                    if sid == "syn-codegen" && !subs.is_empty() && i > 0 && i + 1 == tl.0.len() {
+                        subject["commit"] = json!(tl.0[i - 1].1);
+                    }
                     subs.push(subject);
                 }
                 let mut rep = json!({"format": 1, "commit": commit, "subjects": subs});

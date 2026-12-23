@@ -6,7 +6,7 @@
 	import { FLAGS, FLAG_NAMES, VERDICTS, featureHref, testMatches, under, implementationHref, errText, loadSource, markCompared, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
 	import type { AckEntry, Claim, ConfShard, Location, Parts } from './data.svelte';
-	import { catalogOf, changesOf, columnId, columnsOf, countable, flagsAt, groupOf, listedAt, loadMatrix, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column } from './conformance';
+	import { catalogOf, changesOf, columnId, columnsOf, countable, flagsAt, groupOf, listedAt, loadMatrix, measuredAt, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column } from './conformance';
 	import VirtualTable from './VirtualTable.svelte';
 	import AckLink from './AckLink.svelte';
 	import CodeList from './CodeList.svelte';
@@ -364,6 +364,11 @@
 	</span>
 {/snippet}
 
+{#snippet kept(c: Column)}
+	{@const commit = measuredAt(c, atVs[c.k])}
+	{#if commit}<a class="kept mono" data-testid="kept" href="{c.s.index.repo_url}/commit/{commit}" title="Measured at an earlier commit: this version has no newer result for this column">at {shortCommit(commit)}</a>{/if}
+{/snippet}
+
 {#if !loaded}
 	{#if !err}<p class="muted">loading…</p>{/if}
 {:else if srcs.length === 0}
@@ -425,6 +430,7 @@
 							<th>
 								<span class="colhead">
 									{#each c.axes as [k, v] (k)}<span class="axis" title="{k}: {v}">{v}</span>{/each}
+									{@render kept(c)}
 									{@render rollup(tally(c, countable(atFeatures), atVs[c.k]))}
 								</span>
 							</th>
@@ -433,7 +439,7 @@
 				{:else}
 					<tr>
 						<th class="feat">feature</th>
-						{#each columns as c (columnId(c))}<th><span class="colhead">{@render impl(c.name, c.s.index.id)}{@render rollup(tally(c, countable(atFeatures), atVs[c.k]))}</span></th>{/each}
+						{#each columns as c (columnId(c))}<th><span class="colhead">{@render impl(c.name, c.s.index.id)}{@render kept(c)}{@render rollup(tally(c, countable(atFeatures), atVs[c.k]))}</span></th>{/each}
 					</tr>
 				{/if}
 			</thead>
@@ -512,6 +518,7 @@
 				{@const req = feat?.requires}
 				<dl>
 					<dt>verdict</dt><dd class="state"><Verdict v={vd} none="–" /></dd>
+					{#if measuredAt(cell.col, vi)}<dt>measured at</dt><dd>{@render kept(cell.col)} <span class="muted">(kept: this version has no newer result for this column)</span></dd>{/if}
 					{#if cellAgainst}<dt>checked against</dt><dd>{cellAgainst}</dd>{/if}
 					{#if cellRole}<dt>role</dt><dd title={s.index.roles?.[cellRole]?.description}>{s.index.roles?.[cellRole]?.title ?? cellRole}</dd>{/if}
 					{#each Object.entries(cellShard.flags ?? {}) as [fl, ids] (fl)}
@@ -667,6 +674,10 @@
 	}
 	.matrix tbody td {
 		text-align: center;
+	}
+	.kept {
+		font-size: 11px;
+		font-weight: normal;
 	}
 	.lowered {
 		color: var(--serious);

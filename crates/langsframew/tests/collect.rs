@@ -275,6 +275,30 @@ fn fixture() -> &'static Fixture {
                           "claims": {"closures": {"state": "supported"}, "maps": {"state": "supported"}}});
         let rl = json!({"commit": c4, "subjects": [half, {"name": "whole", "claims": {}}]});
         commit(&w, &[("roles.json", rl.to_string())], "rl", "2026-01-05T09:50:00+00:00");
+        // One commit's columns, each published when it was done; `mac` has only run at c1.
+        let on = |targets: &[(&str, Option<&str>)]| -> Vec<Value> {
+            let of = |(t, c): &(&str, Option<&str>)| {
+                let mut s =
+                    json!({"name": "clox", "axes": {"target": t}, "claims": {"closures": {"state": "supported"}}});
+                if let Some(c) = c {
+                    s["commit"] = json!(c);
+                }
+                s
+            };
+            targets.iter().map(of).collect()
+        };
+        for (n, (at, columns)) in [
+            (&c1, on(&[("mac", None)])),
+            (&c1, on(&[("mac", None), ("x86", None)])),
+            (&c3, on(&[("arm", None), ("mac", Some(&c1)), ("x86", Some(&c1))])),
+            (&c3, on(&[("arm", None), ("mac", Some(&c1)), ("x86", None)])),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let report = json!({"commit": at, "subjects": columns}).to_string();
+            commit(&w, &[("columns.json", report)], "co", &format!("2026-01-05T10:0{n}:00+00:00"));
+        }
         git(&w, &["checkout", "-q", "main"], None);
         let clone = root.join("clone");
         let o = Command::new("git").args(["clone", "-q"]).arg(&w).arg(&clone).output().unwrap();
@@ -704,7 +728,7 @@ fn unpublished_path_missing() {
 #[test]
 fn manifest() {
     let m = read(&out().join("manifest.json"));
-    assert_eq!(m["format"], 8);
+    assert_eq!(m["format"], 9);
     assert_eq!(
         strs(&m["sources"], "id"),
         json!(["bench", "wire", "claims", "fuzz", "gone"]).as_array().unwrap().clone()
@@ -936,6 +960,24 @@ fn conformance_runtime_shape() {
                "flags": null, "absent": null})
     );
     assert_eq!(idx["evidence"], json!({"fuzz": null, "bench": null}));
+}
+
+/// Claims published a column at a time: one version per commit, its last, which says what
+/// each column kept from an earlier one measured.
+#[test]
+fn claims_columns_published_apart() {
+    let f = fixture();
+    let extra = "  - {id: columns, kind: conformance, matrix: lang, title: Columns, repo: r, branch: reports, path: columns.json}";
+    let opts = f.opts("out-columns", extra, "columns.yaml");
+    assert_eq!(collect::run(&opts, None), 0);
+    let out = &opts.out;
+    let idx = load(out, "columns").1.unwrap();
+    assert_eq!(strs(&idx["versions"], "commit"), [json!(f.c[0]), json!(f.c[2])]);
+    assert_eq!(strs(&idx["versions"], "label"), ["0.1.0-dev.1", "unreleased-dev.1"]);
+    assert_eq!(strs(&idx["versions"], "measured"), [json!({}), json!({"clox[target=mac]": f.c[0]})]);
+    let shard = chunk(out, &idx["versions"][1]["shard"]);
+    let columns: Vec<&String> = shard["subjects"].as_object().unwrap().keys().collect();
+    assert_eq!(columns, ["clox[target=arm]", "clox[target=mac]", "clox[target=x86]"]);
 }
 
 #[test]

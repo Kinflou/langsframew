@@ -177,7 +177,7 @@ pub fn conformance(rep: &Value) -> Result<Norm> {
     let against = named(rep.get("against"), "`against` is a version")?;
 
     // Each subject's `against` (its axis, else the report's) and `role`.
-    let (mut checked, mut roles) = (Map::new(), Map::new());
+    let (mut checked, mut roles, mut measured) = (Map::new(), Map::new(), Map::new());
     let mut subjects: Vec<(String, Option<&Value>)> = Vec::new();
 
     for x in list {
@@ -190,11 +190,16 @@ pub fn conformance(rep: &Value) -> Result<Norm> {
         if let Some(r) = named(x.get("role"), "a subject's `role` is a role's id")? {
             roles.insert(col.clone(), json!(r));
         }
+        if let Some(c) = named(x.get("commit"), "a subject's `commit` is a commit")? {
+            measured.insert(col.clone(), json!(c));
+        }
 
         subjects.push((col, x.get("claims")));
     }
 
     let mut norm = Norm::default().envelope(rep);
+    measured.retain(|_, c| c.as_str() != norm.commit.as_deref());
+    norm.measured = measured;
     let mut shard = Map::new();
 
     for (subject, claims) in subjects {
