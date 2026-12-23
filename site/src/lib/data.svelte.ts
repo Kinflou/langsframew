@@ -327,6 +327,8 @@ const files = new Map<string, Promise<unknown>>();
 /** `path` under the site's root, for links and data: `/bench/x/` → `<base>/bench/x/`. */
 export const under = (path: string) => `${resolve('/')}${path.replace(/^\//, '')}`;
 
+/** A conformance source's own page: one implementation, a column per target. */
+export const implementationHref = (source: string) => under(`/implementation/${source}/`);
 /** A feature's page: its id's segments are path segments (`/conformance/wire/closures/upvalue-capture/`). */
 export const featureHref = (matrix: string, feature: string) => under(`/conformance/${matrix}/${feature.split('/').map(encodeURIComponent).join('/')}/`);
 

@@ -11,7 +11,7 @@
 	import Verdict from './Verdict.svelte';
 	import FileLink from './FileLink.svelte';
 	import { KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, openSource, errText, shortDate, under, type Claim, type ComponentInfo, type Kind, type Location, type Metric, type Source, type Value } from './data.svelte';
-	import { catalogOf, columnId, columnsOf, countable, groupOf, matrixHref, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column } from './conformance';
+	import { catalogOf, columnId, columnsOf, countable, groupOf, listedAt, matrixHref, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column } from './conformance';
 
 	type ConfShard = { subjects: Record<string, Record<string, Pick<Claim, 'proven_by' | 'failing' | 'absent' | 'flags'>>>; locations?: Record<string, Location> };
 	interface Feature {
@@ -91,7 +91,7 @@
 	/** Conformance: one section per matrix, its columns the component's subjects in each source on it. */
 	function conformance(matrix: string, sl: Source[]): Section {
 		const mine = new Map(sl.map((s) => [s, new Set(members[s.index.id])]));
-		const cols = columnsOf(sl, (s, key) => mine.get(s)!.has(key));
+		const cols = columnsOf(sl, (s, key) => mine.get(s)!.has(key)).filter((c) => listedAt(c, c.s.latest()));
 		// The catalogs' features, in their order, that a column has a claim for; then the retired ones it has.
 		const catalog = catalogOf(sl);
 		const have = new Set(cols.flatMap((c) => [...c.rows.keys()]));
