@@ -236,6 +236,13 @@ implementation, in its own repository, joins it with one more source.
   only if the [fuzz targets](fuzzing.md) in its `fuzzed_by` ran clean in the
   source its `evidence.fuzz` names; otherwise its level is lowered, and the
   cell says why.
+- Each source has its own page (`/implementation/<source>/`): its columns
+  alone, one per target when its subjects have a `target` axis, and the
+  features whose verdict isn't the same in all of them. The matrix's column
+  headings and the source's card lead to it.
+- A column is shown at the versions whose report lists it, so a subject that
+  gains an axis (`clox`, then `clox[target=…]`) leaves its old column in the
+  history only.
 - Each feature has its own page (`/conformance/<matrix>/<feature>/`): every
   column's claim, the fuzz targets and benchmarks they name with their values,
   and the history.

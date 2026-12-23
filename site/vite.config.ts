@@ -16,7 +16,7 @@ function entries() {
 	for (const c of manifest.components ?? []) out.push(`/component/${c.id}/`);
 	for (const s of manifest.sources ?? []) {
 		if (s.kind !== 'conformance') out.push(`/${s.kind}/${s.id}/`);
-		if (s.kind === 'conformance' && s.matrix) out.push(`/conformance/${s.matrix}/`);
+		if (s.kind === 'conformance' && s.matrix) out.push(`/conformance/${s.matrix}/`, `/implementation/${s.id}/`);
 		// One page per feature of its catalog, and per group of them.
 		const index = s.index && new URL(`./static/data/${s.index}`, import.meta.url);
 		if (s.kind === 'conformance' && s.matrix && index && existsSync(index))

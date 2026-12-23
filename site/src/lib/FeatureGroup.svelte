@@ -3,13 +3,15 @@
 	// each column's newest verdict on each, their counts, and how they moved.
 	import Flags from './Flags.svelte';
 	import Verdict from './Verdict.svelte';
-	import { changesOf, columnId, columnsOf, countable, flagsAt, matrixHref, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Catalog, type Column } from './conformance';
+	import { changesOf, columnId, columnsOf, countable, flagsAt, listedAt, matrixHref, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Catalog, type Column } from './conformance';
 	import { VERDICTS, featureHref, shortDate, type Source } from './data.svelte';
 
 	let { matrix, catalog, members, srcs }: { matrix: string; catalog: Catalog; members: string[]; srcs: Source[] } = $props();
 
 	// Named as on the matrix, then those with a claim about any of them.
 	let columns = $derived(columnsOf(srcs).filter((c) => members.some((id) => c.rows.has(id))));
+	/** Those their source's newest version still has; the others are only history. */
+	let live = $derived(columns.filter((c) => listedAt(c, c.s.latest())));
 	const now = (c: Column, feat: string) => valueAt(c, feat, c.s.latest());
 	const titleOf = (id: string) => titleIn(catalog, id);
 
@@ -44,16 +46,16 @@
 
 <section>
 	<h2>Support</h2>
-	{#if columns.length}
+	{#if live.length}
 		<div class="scroll">
 			<table class="claims" data-testid="group-support">
 				<thead>
-					<tr><th>feature</th>{#each columns as c (columnId(c))}<th>{c.title}<div class="muted small">{c.s.index.versions[c.s.latest()].label}</div></th>{/each}</tr>
+					<tr><th>feature</th>{#each live as c (columnId(c))}<th>{c.title}<div class="muted small">{c.s.index.versions[c.s.latest()].label}</div></th>{/each}</tr>
 				</thead>
 				<tbody>
 					<tr class="total">
 						<th>{counted.length} {counted.length === 1 ? 'feature' : 'features'}</th>
-						{#each columns as c (columnId(c))}
+						{#each live as c (columnId(c))}
 							{@const t = tally(c, counted, c.s.latest())}
 							<td>{provenOf(t)} of {totalOf(t)} proven<div class="muted small">{restOf(t)}</div></td>
 						{/each}
@@ -64,7 +66,7 @@
 							<th class:part={f.parent}>
 								<a href={featureHref(matrix, id)}>{titleOf(id)}</a>{#if f.optional || f.retired}{' '}<span class="muted small">{f.retired ? 'retired' : 'optional'}</span>{/if}
 							</th>
-							{#each columns as c (columnId(c))}
+							{#each live as c (columnId(c))}
 								<td><a class="state" href={matrixHref(matrix, c, id)}><Verdict v={now(c, id)} /><Flags flags={flagsAt(c, id, c.s.latest())} /></a></td>
 							{/each}
 						</tr>

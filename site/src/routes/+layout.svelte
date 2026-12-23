@@ -23,13 +23,16 @@
 		{ label: 'CI', kinds: ['ci'] }
 	];
 
-	// A kind's menu section: its index, then each source (conformance: each matrix).
+	// A kind's menu section: its index, then each source (conformance: each matrix first).
 	function section(m: Manifest, kind: Kind): Section {
 		const sources = m.sources.filter((s) => s.kind === kind);
 		let items: Item[];
 		if (kind === 'conformance') {
 			const matrices = [...new Set(sources.map((s) => s.matrix).filter((x) => x !== null))];
-			items = matrices.map((x) => ({ href: `/conformance/${x}/`, label: x }));
+			items = [
+				...matrices.map((x) => ({ href: `/conformance/${x}/`, label: x })),
+				...sources.map((s) => ({ href: `/implementation/${s.id}/`, label: s.title, note: s.status === 'ok' ? undefined : s.status }))
+			];
 		} else {
 			items = sources.map((s) => ({ href: `/${kind}/${s.id}/`, label: s.title, note: s.status === 'ok' ? undefined : s.status }));
 		}
@@ -65,7 +68,7 @@
 			});
 		for (const g of GROUPS) {
 			const kinds = g.kinds.filter((k) => m.sources.some((s) => s.kind === k));
-			const prefixes = kinds.flatMap((k) => (k === 'bench' ? ['/bench/', '/ratio/'] : [`/${k}/`]));
+			const prefixes = kinds.flatMap((k) => (k === 'bench' ? ['/bench/', '/ratio/'] : k === 'conformance' ? ['/conformance/', '/implementation/'] : [`/${k}/`]));
 			const all = kinds.flatMap((k) => sections(m, k));
 			if (all.length === 1) {
 				const { label, href, items } = all[0];

@@ -15,10 +15,10 @@ export interface Column {
 	rows: Map<string, Record<string, number>>;
 }
 
-/** The sources on `matrix`, each after `init`; one that isn't published or didn't load is in `unpublished`, with why. */
-export async function loadMatrix(matrix: string, init: (s: Source) => unknown) {
+/** The sources on `matrix`, or `only` one of them, each after `init`; one that isn't published or didn't load is in `unpublished`, with why. */
+export async function loadMatrix(matrix: string, init: (s: Source) => unknown, only?: string) {
 	const manifest: Manifest = await loadManifest();
-	const mine = manifest.sources.filter((s) => s.kind === 'conformance' && s.matrix === matrix);
+	const mine = manifest.sources.filter((s) => s.kind === 'conformance' && s.matrix === matrix && (only === undefined || s.id === only));
 	const unpublished: ManifestSource[] = mine.filter((s) => s.status !== 'ok');
 	const loaded = await Promise.all(
 		mine
@@ -70,6 +70,9 @@ export function valueAt(c: Column, feat: string, vi: number | null, metric?: str
 	void c.s.rev;
 	return c.s.columns[i][vi];
 }
+/** Whether column `c` has any claim at version `vi`, or may have (it isn't loaded yet). A subject that was renamed,
+ * or that gained an axis, leaves its old column behind with none. */
+export const listedAt = (c: Column, vi: number) => [...c.rows.keys()].some((f) => valueAt(c, f, vi) !== null);
 /** The flags a claim carries at version `vi`, from its flag rows. */
 export const flagsAt = (c: Column, feat: string, vi: number | null) => FLAG_NAMES.filter((f) => valueAt(c, feat, vi, f) === true);
 

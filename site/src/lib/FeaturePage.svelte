@@ -17,7 +17,7 @@
 	import Verdict from './Verdict.svelte';
 	import VerdictStrip from './VerdictStrip.svelte';
 	import { featureHref, errText, fmtNum, loadMembers, openSource, shortDate, under, whyText, type AckEntry, type Claim, type ComponentInfo, type ConfShard, type Feature, type Location, type ManifestSource, type Source, type Value } from './data.svelte';
-	import { catalogOf, changesOf, columnId, columnsOf, loadMatrix, matrixHref, membersOf, titleIn, valueAt, type Column } from './conformance';
+	import { catalogOf, changesOf, columnId, columnsOf, listedAt, loadMatrix, matrixHref, membersOf, titleIn, valueAt, type Column } from './conformance';
 
 	let { matrix, feature }: { matrix: string; feature: string } = $props();
 	let srcs = $state<Source[]>([]);
@@ -65,6 +65,8 @@
 
 	// Columns: every subject, of every source on the matrix, with a claim about this feature.
 	let columns = $derived(columnsOf(srcs).filter((c) => c.rows.has(feature)));
+	/** Those their source's newest version still has; the others are only history. */
+	let live = $derived(columns.filter((c) => listedAt(c, c.s.latest())));
 	/** Every feature of the matrix's catalogs, by id. */
 	let catalog = $derived(catalogOf(srcs));
 	let info = $derived<Feature | undefined>(catalog[feature]);
@@ -257,14 +259,14 @@
 
 	<section>
 		<h2>Support</h2>
-		{#if columns.length}
+		{#if live.length}
 			<div class="scroll">
 				<table class="claims">
 					<thead>
 						<tr><th>column</th><th>verdict</th><th>since</th><th>level</th><th>tests</th><th>note</th></tr>
 					</thead>
 					<tbody>
-						{#each columns as c (columnId(c))}
+						{#each live as c (columnId(c))}
 							{@const cur = current(c)}
 							{@const lv = valueAt(c, feature, c.s.latest(), 'level')}
 							{@const claim = claimOf(c)}

@@ -8,7 +8,7 @@
 
 	let { sources }: { sources: ManifestSource[] } = $props();
 
-	const href = (m: ManifestSource) => (m.kind === 'conformance' ? `/conformance/${m.matrix}/` : `/${m.kind}/${m.id}/`);
+	const href = (m: ManifestSource) => (m.kind === 'conformance' ? `/implementation/${m.id}/` : `/${m.kind}/${m.id}/`);
 
 	let summary = $state<Record<string, CardSummary>>({});
 	let err = $state('');

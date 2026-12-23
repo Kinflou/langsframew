@@ -3,10 +3,10 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { UrlState } from './url.svelte';
-	import { FLAGS, FLAG_NAMES, VERDICTS, featureHref, testMatches, errText, loadSource, markCompared, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value } from './data.svelte';
+	import { FLAGS, FLAG_NAMES, VERDICTS, featureHref, testMatches, under, implementationHref, errText, loadSource, markCompared, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value } from './data.svelte';
 	import VersionPicker, { type PickItem } from './VersionPicker.svelte';
 	import type { AckEntry, Claim, ConfShard, Location, Parts } from './data.svelte';
-	import { catalogOf, changesOf, columnId, columnsOf, countable, flagsAt, groupOf, loadMatrix, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column } from './conformance';
+	import { catalogOf, changesOf, columnId, columnsOf, countable, flagsAt, groupOf, listedAt, loadMatrix, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column } from './conformance';
 	import VirtualTable from './VirtualTable.svelte';
 	import AckLink from './AckLink.svelte';
 	import CodeList from './CodeList.svelte';
@@ -16,7 +16,9 @@
 	import Verdict from './Verdict.svelte';
 	import VerdictHistory, { VERDICT_FILL } from './VerdictHistory.svelte';
 
-	let { matrix }: { matrix: string } = $props();
+	// A matrix (/conformance/<matrix>/), or with `source` one implementation on it
+	// (/implementation/<source>/): that source's columns only, one per target.
+	let { matrix, source }: { matrix: string; source?: string } = $props();
 	const url = new UrlState(['at', 'a', 'b', 'v', 'cell']);
 	const project = $derived(page.data.projects.find((p) => p.id === page.data.matrices.find((m) => m.id === matrix)?.project));
 	let srcs = $state<Source[]>([]);
@@ -27,7 +29,8 @@
 	onMount(() => {
 		loadMatrix(
 			untrack(() => matrix),
-			(s) => s.loadInitial()
+			(s) => s.loadInitial(),
+			untrack(() => source)
 		).then(
 			(x) => {
 				({ srcs, unpublished } = x);
@@ -37,16 +40,25 @@
 		);
 	});
 
-	// Columns: every subject of every source on this matrix.
-	let columns = $derived(columnsOf(srcs));
+	// Columns: every subject of every source on this matrix. The matrix itself leaves out those
+	// their source doesn't list at the version shown: a renamed subject's old column, say.
+	let allColumns = $derived(columnsOf(srcs));
+	let columns = $derived.by(() =>
+		mode !== 'matrix'
+			? allColumns
+			: allColumns.filter((c) => {
+					const vi = atVs[c.k];
+					return vi === null || listedAt(c, vi);
+				})
+	);
 	let catalog = $derived(catalogOf(srcs));
 	// Header spans: neighbouring columns of one name share it, each showing only its axes.
 	let spans = $derived.by(() => {
-		const out: { name: string; n: number }[] = [];
+		const out: { name: string; id: string; n: number }[] = [];
 		for (const c of columns) {
 			const last = out.at(-1);
-			if (last?.name === c.name) last.n++;
-			else out.push({ name: c.name, n: 1 });
+			if (last?.name === c.name && last.id === c.s.index.id) last.n++;
+			else out.push({ name: c.name, id: c.s.index.id, n: 1 });
 		}
 		return out;
 	});
@@ -161,6 +173,9 @@
 		const grouped = by.size > 1;
 		return [...by].map(([name, feats]) => ({ name, feats, heading: grouped && !feats.some((f) => f.id === name) }));
 	});
+	/** One implementation: the features whose verdict isn't the same in each of its columns. */
+	let differing = $derived(source && columns.length > 1 ? atFeatures.filter((f) => new Set(columns.map((c) => valueAt(c, f.id, atVs[c.k]) ?? null)).size > 1) : []);
+	let heading = $derived(source ? (srcs[0]?.index.title ?? unpublished[0]?.title ?? source) : `Conformance: ${matrix}`);
 	/** Folded groups, by name, and parents, by `f:<id>`. */
 	const folded = new SvelteSet<string>();
 	let parentOf = $derived(new Map(features.map((f) => [f.id, f.parent])));
@@ -186,7 +201,7 @@
 		const c = url.get('cell');
 		if (!c) return null;
 		const cut = c.indexOf('/');
-		const col = columns.find((x) => columnId(x) === c.slice(0, cut));
+		const col = allColumns.find((x) => columnId(x) === c.slice(0, cut));
 		return col ? { col, feat: c.slice(cut + 1) } : null;
 	});
 	function openCell(c: Column, feat: string) {
@@ -296,12 +311,18 @@
 	}
 </script>
 
-<svelte:head><title>{matrix} conformance · {page.data.site.title}</title></svelte:head>
+<svelte:head><title>{source ? heading : matrix} conformance · {page.data.site.title}</title></svelte:head>
 
-{#if project}<p class="muted crumbs">{project.title}</p>{/if}
-<h1>Conformance: {matrix}</h1>
+{#if source}
+	<p class="muted crumbs"><a href={under('/conformance/')}>Conformance</a> / <a href={under(`/conformance/${matrix}/`)}>{matrix}</a></p>
+{:else if project}<p class="muted crumbs">{project.title}</p>{/if}
+<h1>{heading}</h1>
 <p class="secondary">
-	{page.data.matrices.find((m) => m.id === matrix)?.description ?? ''}
+	{#if source}
+		This implementation alone, a column per target it was measured on. <a href={under(`/conformance/${matrix}/`)}>Compare it with the others</a>.
+	{:else}
+		{page.data.matrices.find((m) => m.id === matrix)?.description ?? ''}
+	{/if}
 	Each cell is a verdict: what the implementation claims, checked against the evidence its own run reached.
 </p>
 {#if err}<p class="error">{err}</p>{/if}
@@ -330,6 +351,10 @@
 			<div class="small">not proven: {#each p.missing as id, i (id)}{#if i}{', '}{/if}<button class="link" onclick={() => openCell(c, id)}>{features.find((f) => f.id === id)?.title ?? id}</button>{/each}</div>
 		{/if}
 	</dd>
+{/snippet}
+
+{#snippet impl(name: string, id: string)}
+	{#if source}{name}{:else}<a class="flink" href={implementationHref(id)}>{name}</a>{/if}
 {/snippet}
 
 {#snippet rollup(t: Map<string, number>)}
@@ -372,6 +397,15 @@
 			}}
 		/>
 	</div>
+	{#if source && columns.length > 1}
+		<p class="secondary" data-testid="differing">
+			{#if differing.length}
+				Not the same in every column: {#each differing as f, i (f.id)}{#if i}{', '}{/if}<a href={featureHref(matrix, f.id)}>{f.title}</a>{/each}.
+			{:else}
+				Every feature has the same verdict in all {columns.length} columns.
+			{/if}
+		</p>
+	{/if}
 	<div class="histories">
 		{#each columns as c, j (columnId(c))}
 			{@const s = c.s}
@@ -384,7 +418,7 @@
 				{#if hasAxes}
 					<tr>
 						<th class="feat" rowspan="2">feature</th>
-						{#each spans as sp, j (j)}<th class="span" colspan={sp.n}>{sp.name}</th>{/each}
+						{#each spans as sp, j (j)}<th class="span" colspan={sp.n}>{@render impl(sp.name, sp.id)}</th>{/each}
 					</tr>
 					<tr>
 						{#each columns as c (columnId(c))}
@@ -399,7 +433,7 @@
 				{:else}
 					<tr>
 						<th class="feat">feature</th>
-						{#each columns as c (columnId(c))}<th><span class="colhead">{c.name}{@render rollup(tally(c, countable(atFeatures), atVs[c.k]))}</span></th>{/each}
+						{#each columns as c (columnId(c))}<th><span class="colhead">{@render impl(c.name, c.s.index.id)}{@render rollup(tally(c, countable(atFeatures), atVs[c.k]))}</span></th>{/each}
 					</tr>
 				{/if}
 			</thead>
