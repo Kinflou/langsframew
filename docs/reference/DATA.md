@@ -255,7 +255,7 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 8,
+  "format": 9,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
   "site": { "title": "Example Observatory" },
@@ -580,7 +580,7 @@ Input: a claims report (`<name>.claims.json`):
 {
   "format": 1, "commit": "…", "run": "…", "toolchain": "…", "against"?: "1.0",
   "subjects": [
-    { "name": "clox", "axes": { "target": "x86_64-unknown-linux-gnu" }, "role"?: "core",
+    { "name": "clox", "axes": { "target": "x86_64-unknown-linux-gnu" }, "role"?: "core", "commit"?: "…",
       "claims": { "<feature>": { "state", "level"?, "proven_by"?, "failing"?,
                                  "fuzzed_by"?, "benched_by"?, "note"?, "tracking"? } } }
   ]
@@ -590,7 +590,8 @@ Input: a claims report (`<name>.claims.json`):
 A subject's column is its `name`, then its `axes` in key order:
 `clox[target=x86_64-unknown-linux-gnu]` (just `clox` without axes). Neither
 may contain `/`. `commit`, `run` and `toolchain` are the version's, as for
-the other kinds. A claim may also name the rest of its evidence: `fuzzed_by`,
+the other kinds. A subject's own `commit` says it was measured at another
+one: see "Columns published apart". A claim may also name the rest of its evidence: `fuzzed_by`,
 keys of the source's `evidence.fuzz` source (a target, or
 `proptest/<property>`), and `benched_by`, keys of its `evidence.bench`
 source. Both are lists of strings; see "Evidence". `against` is the
@@ -720,6 +721,26 @@ they decide parents' verdicts (see "Composition").
 
 A catalog that doesn't parse, breaks a rule above, or names no `project` or
 another project than its source's matrix's, unpublishes the source.
+
+#### Columns published apart
+
+A project tested on many targets needn't wait for the slowest: each may
+publish its own column when it is done (`langsframew publish --merge`, or
+`publish-report` with `merge: true`). The published report keeps the other
+columns, and:
+
+- **The report's `commit`** is the newest any publish measured.
+- **A column measured at another commit** names it, as its subject's `commit`.
+  A newer result for it replaces it, and an older one is skipped.
+- **Consecutive reports of one `commit` are one version**, the last of them,
+  however many publishes it took. This holds for every conformance source.
+- **`index.versions[].measured`** is `{ "<column>": "<commit>" }`, the columns
+  whose commit isn't the version's (`{}` when none; only on a conformance
+  source). The site marks them.
+- **Locations** resolve at the version's `commit` for every column, unless the
+  report's `sources` names another.
+- **A column is kept until it's replaced.** To retire one, publish the whole
+  report without it, without `merge`.
 
 #### Evidence
 

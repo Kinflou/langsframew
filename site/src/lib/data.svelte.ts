@@ -1,4 +1,4 @@
-// Reads the dataset described in DATA.md (format 8) and nothing else.
+// Reads the dataset described in DATA.md (format 9) and nothing else.
 // Every file is fetched at most once and kept in memory.
 import { resolve } from '$app/paths';
 
@@ -121,6 +121,8 @@ export interface Version {
 	release: string | null;
 	run: string | null;
 	toolchain: string | null;
+	/** Conformance: the columns measured at another commit than `commit`, and which (DATA.md "conformance"). */
+	measured?: Record<string, string>;
 	shard: string;
 }
 export interface Cycle {
@@ -320,7 +322,7 @@ interface Chunk {
 	spread?: ((number | null)[] | null)[];
 }
 
-export const FORMAT = 8;
+export const FORMAT = 9;
 
 const files = new Map<string, Promise<unknown>>();
 

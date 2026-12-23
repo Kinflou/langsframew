@@ -75,6 +75,11 @@ enum Cmd {
         #[arg(long)]
         readme: Option<PathBuf>,
 
+        /// The reports are claims reports with some of their columns: replace
+        /// those in the published ones, and keep the others.
+        #[arg(long)]
+        merge: bool,
+
         /// Build the commit and print it, but push nothing.
         #[arg(long)]
         dry_run: bool,
@@ -171,8 +176,8 @@ fn main() -> ExitCode {
             Report::Fuzz(Fuzz::Combine(a)) => report::fuzz::combine(&a),
         }),
         Cmd::Gate(Gate::Bench(a)) => done(gate::bench::main(&a)),
-        Cmd::Publish { reports, branch, readme, dry_run } => {
-            done(publish::main(&reports, &branch, readme.as_deref(), dry_run))
+        Cmd::Publish { reports, branch, readme, merge, dry_run } => {
+            done(publish::main(&reports, &branch, readme.as_deref(), merge, dry_run))
         }
     }
 }

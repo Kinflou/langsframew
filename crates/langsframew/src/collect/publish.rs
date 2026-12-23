@@ -136,11 +136,15 @@ pub fn publish_source(
     let mut index_versions = Vec::new();
 
     for v in versions.iter() {
-        index_versions.push(json!({
+        let mut version = json!({
             "id": v.id, "commit": v.commit, "date": v.date, "cycle": v.cycle, "label": v.label,
             "release": v.release, "run": v.norm.run, "toolchain": v.norm.toolchain,
             "shard": put(out, &format!("{base}/v"), &v.id, &v.norm.shard)?,
-        }));
+        });
+        if src.kind == "conformance" {
+            version["measured"] = json!(v.norm.measured);
+        }
+        index_versions.push(version);
     }
 
     let idxs_of = |c: &str| -> Vec<usize> { (0..versions.len()).filter(|&i| versions[i].cycle == c).collect() };

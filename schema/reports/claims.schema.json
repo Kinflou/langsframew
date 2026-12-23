@@ -143,6 +143,13 @@
                         "$ref": "#/$defs/Claim"
                     }
                 },
+                "commit": {
+                    "type": "string",
+                    "description": "The commit it measured, when it isn't the report's: `publish --merge`\nkeeps a column until a newer one replaces it.",
+                    "not": {
+                        "const": ""
+                    }
+                },
                 "name": {
                     "allOf": [
                         {

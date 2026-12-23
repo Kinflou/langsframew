@@ -2,6 +2,7 @@
 //! `master` in some repositories: never a fixed `main`.
 
 use langsframew::publish::Git;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -35,7 +36,7 @@ fn repo() -> (tempfile::TempDir, PathBuf, String) {
 fn subject(dir: &Path, report: &Path, vars: &[(&str, &str)]) -> String {
     let vars: HashMap<String, String> = vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     let git = Git { dir: Some(dir.to_path_buf()), vars };
-    let (commit, published) = git.build(None, &[report.to_path_buf()], None).unwrap();
+    let (commit, published) = git.build(None, &[report.to_path_buf()], None, false).unwrap();
     assert_eq!(published, ["core.fuzz.json"]);
     sh(dir, &["log", "-1", "--format=%s", &commit.unwrap()])
 }
@@ -79,4 +80,74 @@ fn dry_run_pushes_nothing() {
     assert!(out.contains("reports: not created yet"), "{out}");
     assert!(out.contains("Dry run: not pushing"), "{out}");
     assert_eq!(sh(remote.path(), &["branch", "--list"]), "");
+}
+
+/// Publishes on `parent` a claims report at `commit` with these columns, each `(target, state)`:
+/// the commit on the branch after it, and the report there.
+fn merge(dir: &Path, parent: Option<&str>, commit: &str, columns: &[(&str, &str)]) -> (Option<String>, Value) {
+    let subjects: Vec<Value> = columns
+        .iter()
+        .map(|(t, state)| json!({"name": "clox", "axes": {"target": t}, "claims": {"a": {"state": state}}}))
+        .collect();
+    let report = dir.join("clox.claims.json");
+    std::fs::write(&report, json!({"format": 1, "commit": commit, "subjects": subjects}).to_string()).unwrap();
+    let git = Git { dir: Some(dir.to_path_buf()), vars: HashMap::new() };
+    let (published, _) = git.build(parent, &[report], None, true).unwrap();
+    let tip = published.as_deref().or(parent).unwrap();
+    let text = sh(dir, &["show", &format!("{tip}:clox.claims.json")]);
+    (published, serde_json::from_str(&text).unwrap())
+}
+
+/// A column's target, state and own commit.
+type Column<'a> = (&'a str, &'a str, Option<&'a str>);
+
+/// The report's commit, and its columns.
+fn columns(report: &Value) -> (&str, Vec<Column<'_>>) {
+    let columns = report["subjects"].as_array().unwrap().iter().map(|s| {
+        let commit = s.get("commit").map(|c| c.as_str().unwrap());
+        (s["axes"]["target"].as_str().unwrap(), s["claims"]["a"]["state"].as_str().unwrap(), commit)
+    });
+    (report["commit"].as_str().unwrap(), columns.collect())
+}
+
+/// A column published alone replaces its own, and the others keep the commit they measured; a
+/// late one goes in without taking the report back, and never over a newer one.
+#[test]
+fn merged_columns_keep_their_commits() {
+    let (d, _, old) = repo();
+    let dir = d.path();
+    sh(dir, &["commit", "-q", "--allow-empty", "-m", "newer"]);
+    let new = sh(dir, &["rev-parse", "HEAD"]);
+    let (old, new) = (old.as_str(), new.as_str());
+
+    let (first, report) = merge(dir, None, old, &[("mac", "partial")]);
+    assert_eq!(columns(&report), (old, vec![("mac", "partial", None)]));
+
+    let (second, report) = merge(dir, first.as_deref(), new, &[("x86", "supported")]);
+    assert_eq!(columns(&report), (new, vec![("mac", "partial", Some(old)), ("x86", "supported", None)]));
+
+    // Late, from the older commit: `arm` is new, and `x86` is older than the published one.
+    let (third, report) = merge(dir, second.as_deref(), old, &[("arm", "supported"), ("x86", "partial")]);
+    assert_eq!(
+        columns(&report),
+        (new, vec![("arm", "supported", Some(old)), ("mac", "partial", Some(old)), ("x86", "supported", None)])
+    );
+
+    // Nothing in it is new.
+    assert_eq!(merge(dir, third.as_deref(), old, &[("x86", "partial")]).0, None);
+
+    // The last to catch up loses its mark.
+    let (_, report) = merge(dir, third.as_deref(), new, &[("mac", "supported")]);
+    assert_eq!(
+        columns(&report),
+        (new, vec![("arm", "supported", Some(old)), ("mac", "supported", None), ("x86", "supported", None)])
+    );
+}
+
+/// Only claims have columns to merge.
+#[test]
+fn only_claims_merge() {
+    let (d, report, _) = repo();
+    let git = Git { dir: Some(d.path().to_path_buf()), vars: HashMap::new() };
+    assert!(git.build(None, &[report], None, true).unwrap_err().contains("only claims merge"));
 }

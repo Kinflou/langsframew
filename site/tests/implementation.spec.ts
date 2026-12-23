@@ -26,3 +26,18 @@ for (const s of sources) {
 		else expect(await own.count()).toBe(mine);
 	});
 }
+
+// A column kept from an earlier version says which commit it was measured at; the others say nothing.
+test('a kept column names its commit', async ({ page }) => {
+	const index = (id: string) => {
+		const read = (p: string) => JSON.parse(readFileSync(new URL(`../build/data/${p}`, import.meta.url), 'utf8'));
+		return read((read('manifest.json').sources as { id: string; index: string }[]).find((s) => s.id === id)!.index) as { versions: { measured?: Record<string, string> }[] };
+	};
+	const source = sources.find((s) => Object.keys(index(s.id).versions.at(-1)!.measured ?? {}).length);
+	test.skip(!source, 'no source has a kept column');
+	const kept = Object.values(index(source!.id).versions.at(-1)!.measured!);
+	await page.goto(`implementation/${source!.id}/`);
+	const marks = page.locator('thead').getByTestId('kept');
+	await expect(marks).toHaveCount(kept.length);
+	await expect(marks.first()).toHaveAttribute('href', new RegExp(`/commit/${kept[0]}$`));
+});

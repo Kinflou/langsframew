@@ -16,8 +16,14 @@
 //! never a fixed name. One older than the report already published (an
 //! ancestor of its commit) is skipped, so a slow run can't replace a newer
 //! one; that needs the history, so check out with `fetch-depth: 0`. A push
-//! that loses a race with another publish is retried on top of it: each
-//! report is its own file, so they never conflict.
+//! that loses a race with another publish is retried on top of it, merging
+//! again: they never conflict.
+//!
+//! With `merge`, a claims report may hold some of its columns only, such as the
+//! one target a job measured: each replaces that column of the published report,
+//! and the others stay, marked with the commit they were measured at (DATA.md
+//! "conformance"). So a target publishes as soon as it is done. A column is
+//! skipped, as a report is, when the published one measured a newer commit.
 //!
 //! A dry run builds the commit and prints what it would push, and pushes
 //! nothing; it needs no write access.
@@ -29,14 +35,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 //
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
 const REMOTE: &str = "origin";
-const ATTEMPTS: u64 = 5;
+const ATTEMPTS: u64 = 8;
 const NAME: &str = "github-actions[bot]";
 const EMAIL: &str = "41898282+github-actions[bot]@users.noreply.github.com";
 
 use crate::Result;
+use crate::collect::normalise::claims_column;
 
 pub struct Git {
     /// Where to run, the current directory by default.
@@ -106,15 +113,68 @@ impl Git {
         Ok(Some(self.ok(&["rev-parse", &r], None)?.trim().to_string()))
     }
 
-    /// The `commit` of the report `name` already on the branch, if any.
-    fn published_commit(&self, parent: Option<&str>, name: &str) -> Result<Option<Value>> {
+    /// The report `name` already on the branch, if any that parses.
+    fn published(&self, parent: Option<&str>, name: &str) -> Result<Option<Value>> {
         let Some(parent) = parent else { return Ok(None) };
         let shown = self.run(&["show", &format!("{parent}:{name}")], None)?;
         if shown.code != 0 {
             return Ok(None);
         }
 
-        Ok(serde_json::from_str::<Value>(&shown.stdout).ok().and_then(|v| v.get("commit").cloned()))
+        Ok(serde_json::from_str(&shown.stdout).ok())
+    }
+
+    /// The claims report `theirs` with the columns of `ours` in place of its
+    /// own, or None when it has newer ones of them all. The report's `commit`
+    /// is the newer of the two, and a column measured at another names it.
+    fn merged(&self, ours: &Value, theirs: &Value) -> Result<Option<Value>> {
+        let (our_commit, mut merged) = columns(ours)?;
+        let (their_commit, published) = columns(theirs)?;
+        if ours.get("against") != theirs.get("against") {
+            return Err("`against` isn't the published report's: publish the whole report, without `merge`".into());
+        }
+
+        for (col, commit, subject) in published {
+            match merged.iter_mut().find(|(c, ..)| *c == col) {
+                None => merged.push((col, commit, subject)),
+                Some(mine) if self.is_older(&mine.1, &commit)? => {
+                    println!(
+                        "{col}: skipped, it measured {}, older than the published {}",
+                        crate::collect::prefix(&mine.1, 12),
+                        crate::collect::prefix(&commit, 12)
+                    );
+                    *mine = (col, commit, subject);
+                }
+                Some(_) => {}
+            }
+        }
+
+        let older = self.is_older(&our_commit, &their_commit)?;
+        let (newest, commit) = if older { (theirs, their_commit) } else { (ours, our_commit) };
+        merged.sort_by(|a, b| a.0.cmp(&b.0));
+
+        let subjects: Vec<Value> = merged
+            .into_iter()
+            .map(|(_, measured, mut subject)| {
+                subject.remove("commit");
+                if measured != commit {
+                    subject.insert("commit".into(), json!(measured));
+                }
+
+                Value::Object(subject)
+            })
+            .collect();
+        let mut report = newest.clone();
+        report["subjects"] = subjects.into();
+        // Where the tests are: the columns' together, the newest's first.
+        let of = |r: &Value| r.get("sources").and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut sources = of(if older { ours } else { theirs });
+        sources.extend(of(newest));
+        if !sources.is_empty() {
+            report["sources"] = sources.into();
+        }
+
+        Ok((report != *theirs).then_some(report))
     }
 
     /// Whether `ours` is a strict ancestor of `theirs`. An unknown commit
@@ -150,6 +210,7 @@ impl Git {
         parent: Option<&str>,
         reports: &[PathBuf],
         readme: Option<&Path>,
+        merge: bool,
     ) -> Result<(Option<String>, Vec<String>)> {
         let mut entries: BTreeMap<String, String> = BTreeMap::new();
         if let Some(p) = parent {
@@ -169,19 +230,38 @@ impl Git {
                 .and_then(|v| v.get("commit").and_then(Value::as_str).map(str::to_string))
                 .ok_or_else(|| format!("{}: no `commit` in the report", report.display()))?;
             let name = report.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            if let Some(Value::String(theirs)) = self.published_commit(parent, &name)?
+            let theirs = self.published(parent, &name)?;
+            let mut merged = None;
+            if merge {
+                let report: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", report.display()))?;
+                columns(&report).map_err(|e| format!("{name}: {e}"))?;
+                if let Some(theirs) = &theirs {
+                    merged = self.merged(&report, theirs).map_err(|e| format!("{name}: {e}"))?;
+                    if merged.is_none() {
+                        println!("{name}: nothing newer than what is published");
+                        continue;
+                    }
+                }
+            } else if let Some(Value::String(theirs)) = theirs.as_ref().and_then(|t| t.get("commit"))
                 && !theirs.is_empty()
-                && self.is_older(&ours, &theirs)?
+                && self.is_older(&ours, theirs)?
             {
                 println!(
                     "{name}: skipped, it measured {}, older than the published {}",
                     crate::collect::prefix(&ours, 12),
-                    crate::collect::prefix(&theirs, 12)
+                    crate::collect::prefix(theirs, 12)
                 );
                 continue;
             }
 
-            let blob = self.ok(&["hash-object", "-w", &report.to_string_lossy()], None)?.trim().to_string();
+            let blob = match merged {
+                Some(merged) => {
+                    let text = serde_json::to_string_pretty(&merged).map_err(|e| e.to_string())? + "\n";
+                    self.ok(&["hash-object", "-w", "--stdin"], Some(&text))?
+                }
+                None => self.ok(&["hash-object", "-w", &report.to_string_lossy()], None)?,
+            };
+            let blob = blob.trim();
             entries.insert(name.clone(), format!("100644 blob {blob}"));
             published.push(name);
             commits.push(ours);
@@ -231,19 +311,39 @@ impl Git {
     }
 }
 
+type Column = (String, String, Map<String, Value>);
+
+/// A claims report's `commit`, and each of its columns: its name, the commit
+/// it measured (its own `commit`, else the report's) and its subject.
+fn columns(report: &Value) -> Result<(String, Vec<Column>)> {
+    let commit = report.get("commit").and_then(Value::as_str).ok_or("no `commit` in the report")?;
+    let subjects = report.get("subjects").and_then(Value::as_array).ok_or("no `subjects`: only claims merge")?;
+    let columns = subjects
+        .iter()
+        .map(|s| {
+            let s = s.as_object().ok_or("a subject is an object")?;
+            let measured = s.get("commit").and_then(Value::as_str).unwrap_or(commit);
+
+            Ok((claims_column(s.get("name"), s.get("axes"))?, measured.to_string(), s.clone()))
+        })
+        .collect::<Result<_>>()?;
+
+    Ok((commit.to_string(), columns))
+}
+
 pub struct Out {
     pub code: i32,
     pub stdout: String,
     pub stderr: String,
 }
 
-pub fn main(reports: &[PathBuf], branch: &str, readme: Option<&Path>, dry_run: bool) -> Result<()> {
+pub fn main(reports: &[PathBuf], branch: &str, readme: Option<&Path>, merge: bool, dry_run: bool) -> Result<()> {
     let git = Git::from_env();
 
     for attempt in 1..=ATTEMPTS {
         let parent = git.fetch(branch)?;
         println!("{branch}: {}", parent.as_deref().unwrap_or("not created yet; this publish creates it"));
-        let (commit, published) = git.build(parent.as_deref(), reports, readme)?;
+        let (commit, published) = git.build(parent.as_deref(), reports, readme, merge)?;
         let Some(commit) = commit else { return Ok(()) };
         println!("Commit {commit} publishes {}:", published.join(", "));
         println!("{}", git.ok(&["show", "--stat", "--format=%B", &commit], None)?);
