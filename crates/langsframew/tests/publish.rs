@@ -98,8 +98,11 @@ fn merge(dir: &Path, parent: Option<&str>, commit: &str, columns: &[(&str, &str)
     (published, serde_json::from_str(&text).unwrap())
 }
 
-/// The report's commit, and each column's target, state and own commit.
-fn columns(report: &Value) -> (&str, Vec<(&str, &str, Option<&str>)>) {
+/// A column's target, state and own commit.
+type Column<'a> = (&'a str, &'a str, Option<&'a str>);
+
+/// The report's commit, and its columns.
+fn columns(report: &Value) -> (&str, Vec<Column<'_>>) {
     let columns = report["subjects"].as_array().unwrap().iter().map(|s| {
         let commit = s.get("commit").map(|c| c.as_str().unwrap());
         (s["axes"]["target"].as_str().unwrap(), s["claims"]["a"]["state"].as_str().unwrap(), commit)
