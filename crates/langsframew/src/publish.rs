@@ -128,15 +128,15 @@ impl Git {
     /// own, or None when it has newer ones of them all. The report's `commit`
     /// is the newer of the two, and a column measured at another names it.
     fn merged(&self, ours: &Value, theirs: &Value) -> Result<Option<Value>> {
-        let (our_commit, mut columns) = columns(ours)?;
+        let (our_commit, mut merged) = columns(ours)?;
         let (their_commit, published) = columns(theirs)?;
         if ours.get("against") != theirs.get("against") {
             return Err("`against` isn't the published report's: publish the whole report, without `merge`".into());
         }
 
         for (col, commit, subject) in published {
-            match columns.iter_mut().find(|(c, ..)| *c == col) {
-                None => columns.push((col, commit, subject)),
+            match merged.iter_mut().find(|(c, ..)| *c == col) {
+                None => merged.push((col, commit, subject)),
                 Some(mine) if self.is_older(&mine.1, &commit)? => {
                     println!(
                         "{col}: skipped, it measured {}, older than the published {}",
@@ -151,9 +151,9 @@ impl Git {
 
         let older = self.is_older(&our_commit, &their_commit)?;
         let (newest, commit) = if older { (theirs, their_commit) } else { (ours, our_commit) };
-        columns.sort_by(|a, b| a.0.cmp(&b.0));
+        merged.sort_by(|a, b| a.0.cmp(&b.0));
 
-        let subjects: Vec<Value> = columns
+        let subjects: Vec<Value> = merged
             .into_iter()
             .map(|(_, measured, mut subject)| {
                 subject.remove("commit");
