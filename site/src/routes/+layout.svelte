@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { byType, type ComponentInfo, type Kind, kindLabel, loadManifest, type Manifest, RATIOS, under } from '#lib/data.svelte.ts';
+	import { byType, type ComponentInfo, isRatioKind, type Kind, kindLabel, loadManifest, type Manifest, RATIOS, under } from '#lib/data.svelte.ts';
 
 	let { children } = $props();
 	let manifest = $state<Manifest | null>(null);
@@ -12,7 +12,8 @@
 	});
 
 	type Item = { href: string; label: string; note?: string };
-	type Section = { label?: string; href?: string; items: Item[] };
+	/** `below` is a section in the same column. */
+	type Section = { label?: string; href?: string; items: Item[]; below?: Section };
 	/** A header entry: a link, a menu, or both. `prefixes` are the routes it is active on. */
 	type Entry = { label: string; href?: string; prefixes: string[]; sections: Section[] };
 
@@ -39,10 +40,12 @@
 		return { label: kindLabel(kind), href: `/${kind}/`, items };
 	}
 
-	// A kind's sections: its own, and after the benchmarks' the declared comparisons.
-	function sections(m: Manifest, kind: Kind): Section[] {
-		const ratios = kind === 'bench' ? m.comparisons.map((c) => ({ href: `/ratio/${c.id}/`, label: c.title })) : [];
-		return ratios.length ? [section(m, kind), { label: RATIOS, href: '/ratio/', items: ratios }] : [section(m, kind)];
+	// A kind's column: its section, and below it the comparisons declared of it.
+	function column(m: Manifest, kind: Kind): Section {
+		if (!isRatioKind(kind)) return section(m, kind);
+		const { label, path } = RATIOS[kind];
+		const items = m.comparisons.filter((c) => c.kind === kind).map((c) => ({ href: `${path}${c.id}/`, label: c.title }));
+		return { ...section(m, kind), below: items.length ? { label, href: path, items } : undefined };
 	}
 
 	// The components' sections: libraries and binaries, or one plain list when all are of one type.
@@ -68,9 +71,9 @@
 			});
 		for (const g of GROUPS) {
 			const kinds = g.kinds.filter((k) => m.sources.some((s) => s.kind === k));
-			const prefixes = kinds.flatMap((k) => (k === 'bench' ? ['/bench/', '/ratio/'] : k === 'conformance' ? ['/conformance/', '/implementation/'] : [`/${k}/`]));
-			const all = kinds.flatMap((k) => sections(m, k));
-			if (all.length === 1) {
+			const prefixes = kinds.flatMap((k) => (isRatioKind(k) ? [`/${k}/`, RATIOS[k].path] : k === 'conformance' ? ['/conformance/', '/implementation/'] : [`/${k}/`]));
+			const all = kinds.map((k) => column(m, k));
+			if (all.length === 1 && !all[0].below) {
 				const { label, href, items } = all[0];
 				entries.push({ label: label!, href, prefixes, sections: [{ items }] });
 			} else if (all.length) {
@@ -123,6 +126,17 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && (open = null)} onclick={outside} />
 
+{#snippet list(s: Section)}
+	<div class="section">
+		{#if s.label}<a class="heading" href={under(s.href!)}>{s.label}</a>{/if}
+		{#each s.items as it (it.href)}
+			<a href={under(it.href)} class:current={page.url.pathname === under(it.href)}>
+				{it.label}{#if it.note}<span class="note">{it.note}</span>{/if}
+			</a>
+		{/each}
+	</div>
+{/snippet}
+
 <header>
 	<a class="brand" href={under('/')}>{page.data.site.title}</a>
 	<nav>
@@ -151,13 +165,9 @@
 					{#if open === e.label}
 						<div class="menu">
 							{#each e.sections as s, i (i)}
-								<div class="section">
-									{#if s.label}<a class="heading" href={under(s.href!)}>{s.label}</a>{/if}
-									{#each s.items as it (it.href)}
-										<a href={under(it.href)} class:current={page.url.pathname === under(it.href)}>
-											{it.label}{#if it.note}<span class="note">{it.note}</span>{/if}
-										</a>
-									{/each}
+								<div class="column">
+									{@render list(s)}
+									{#if s.below}{@render list(s.below)}{/if}
 								</div>
 							{/each}
 						</div>
@@ -251,6 +261,11 @@
 		border: 1px solid var(--border);
 		border-radius: 8px;
 		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+	}
+	.column {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
 	}
 	.section {
 		display: flex;

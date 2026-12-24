@@ -1,5 +1,5 @@
 <script lang="ts">
-	// /ratio/<id>/: one comparison (DATA.md "Comparisons"). Every side against one of them, the reference: a row each on
+	// /ratio/<id>/ and /size-ratio/<id>/: one comparison (DATA.md "Comparisons"). Every side against one of them, the reference: a row each on
 	// a logarithmic scale, then a table of the benchmarks with a column each. In the URL, `ref` is the reference's name,
 	// `part` the benchmarks shown, `v` the versions, `<source>:<label>` each, and `show=values` has the benchmarks' numbers
 	// in place of their ratios.
@@ -11,7 +11,7 @@
 	import VersionPicker from './VersionPicker.svelte';
 	import VirtualTable from './VirtualTable.svelte';
 	import { pickItems } from './pick';
-	import { betterOf, errText, fmtNum, loadManifest, openSource, RATIOS, type Comparison, type Source, under } from './data.svelte';
+	import { betterOf, errText, fmtNum, fmtUnit, loadManifest, openSource, RATIOS, type Comparison, type RatioKind, type Source, under } from './data.svelte';
 	import { fmtRatio, fmtTick, hue, numbersOf, overall, partOf, ratiosTo, sidesOf, ticks, type Numbers } from './ratio';
 
 	/** The most parts that get a column each; more are picked from a menu. */
@@ -20,7 +20,7 @@
 	const BOTH = 3;
 	const names = new Intl.Collator('en', { numeric: true });
 
-	let { id }: { id: string } = $props();
+	let { id, kind }: { id: string; kind: RatioKind } = $props();
 	const url = new UrlState(['ref', 'part', 'v', 'show']);
 
 	let comparison = $state<Comparison | null>(null);
@@ -31,8 +31,8 @@
 	onMount(async () => {
 		try {
 			const m = await loadManifest();
-			const c = m.comparisons.find((c) => c.id === id);
-			if (!c) throw new Error(`no comparison "${id}" in the manifest`);
+			const c = m.comparisons.find((c) => c.id === id && c.kind === kind);
+			if (!c) throw new Error(`no ${kind} comparison "${id}" in the manifest`);
 			comparison = c;
 			const ids = new Set(sidesOf(c).map((s) => s.source));
 			const ok = m.sources.filter((s) => ids.has(s.id) && s.status === 'ok');
@@ -100,8 +100,10 @@
 	/** Which way the reference's metric improves. */
 	let better = $derived.by(() => {
 		const m = srcs[sides[ref]?.source]?.index.metrics.find((m) => m.metric === sides[ref].metric);
-		return m ? betterOf(m, 'bench') : null;
+		return m ? betterOf(m, kind) : null;
 	});
+	let things = $derived(kind === 'size' ? 'artifact' : 'benchmark');
+	const written = (n: number) => (kind === 'size' ? fmtUnit(n, 'bytes') : fmtNum(n));
 	/** What the sides' numbers are of: their metric, without its runner. A variant's name is longer (`instructions-opt`). */
 	let unit = $derived(sides.map((s) => s.metric.split('@')[0]).sort((a, b) => a.length - b.length)[0]);
 	/** The farthest any benchmark is from 1×, which gets the deepest colour. */
@@ -166,8 +168,8 @@
 		const of = (side: number, value: number) => `${sides[side].name}: ${fmtNum(value)} ${unit}`;
 		return {
 			ratio,
-			value: own.value,
-			href: under(`/bench/${s.index.id}/?s=${encodeURIComponent(s.seriesKey(own.i))}`),
+			value: written(own.value),
+			href: under(`/${kind}/${s.index.id}/?s=${encodeURIComponent(s.seriesKey(own.i))}`),
 			tip: [fmtRatio(ratio), name, of(i, own.value), of(ref, over.value)].join('\n')
 		};
 	}
@@ -180,12 +182,12 @@
 	);
 	let showAlone = $state(false);
 
-	const count = (n: number) => `${fmtNum(n)} ${n === 1 ? 'benchmark' : 'benchmarks'}`;
+	const count = (n: number) => `${fmtNum(n)} ${things}${n === 1 ? '' : 's'}`;
 </script>
 
-<svelte:head><title>{comparison?.title ?? id} · {RATIOS} · {page.data.site.title}</title></svelte:head>
+<svelte:head><title>{comparison?.title ?? id} · {RATIOS[kind].label} · {page.data.site.title}</title></svelte:head>
 
-<p class="muted crumbs"><a href={under('/ratio/')}>{RATIOS}</a></p>
+<p class="muted crumbs"><a href={under(RATIOS[kind].path)}>{RATIOS[kind].label}</a></p>
 <h1>{comparison?.title ?? id}</h1>
 {#if err}
 	<p class="error">{err}</p>
@@ -233,7 +235,7 @@
 	{:else}
 		{#if leftOut.length}<p class="secondary small" data-testid="ratio-left-out">Left out: {leftOut.join(', ')}.</p>{/if}
 		{#if !rows.length}
-			<p class="secondary" data-testid="ratio-nothing">No benchmarks in common.</p>
+			<p class="secondary" data-testid="ratio-nothing">No {things}s in common.</p>
 		{:else}
 			<Tip>
 				<div class="scroll">
@@ -270,7 +272,7 @@
 										{#if r.i === ref}<span class="tag muted">compared with</span>{:else if r.n < most}<span class="tag muted">{fmtNum(r.n)} of {fmtNum(most)}</span>{/if}
 									</th>
 									<td class="plot">
-										<div class="track" role="img" aria-label={x ? `from ${fmtRatio(x.low[1])} to ${fmtRatio(x.high[1])}` : 'none of these benchmarks'}>
+										<div class="track" role="img" aria-label={x ? `from ${fmtRatio(x.low[1])} to ${fmtRatio(x.high[1])}` : `none of these ${things}s`}>
 											{#each scale.marks as t (t)}<span class="tick" class:one={t === 1} style:left="{scale.at(t)}%"></span>{/each}
 											{#if x}
 												<span class="line" style:left="{scale.at(x.low[1])}%" style:width="{scale.at(x.high[1]) - scale.at(x.low[1])}%"></span>
@@ -287,12 +289,12 @@
 					</table>
 				</div>
 				<p class="muted small">
-					Dot: the geometric mean. Line: from the lowest benchmark to the highest. Logarithmic scale, lowest first.
-					{#if columns.length > 1}Pick a column to see only its benchmarks.{/if}
+					Dot: the geometric mean. Line: from the lowest {things} to the highest. Logarithmic scale, lowest first.
+					{#if columns.length > 1}Pick a column to see only its {things}s.{/if}
 				</p>
 
 				<div class="row each">
-					<h2>Each benchmark</h2>
+					<h2>Each {things}</h2>
 					<label>filter <input type="text" bind:value={text} placeholder="name contains…" /></label>
 					<div class="view">
 						{#if !both}
@@ -305,10 +307,10 @@
 					</div>
 				</div>
 				<div class="benchmarks" class:many={!both} data-testid="ratio-table">
-					<VirtualTable rows={listed} height={560} empty="No benchmark's name contains that.">
+					<VirtualTable rows={listed} height={560} empty="No {things}'s name contains that.">
 						{#snippet header()}
 							<tr>
-								<th class="corner" scope="col" aria-sort={ariaSort('name')}><button type="button" class="link sort" onclick={() => sortBy('name')}>benchmark{arrow('name')}</button></th>
+								<th class="corner" scope="col" aria-sort={ariaSort('name')}><button type="button" class="link sort" onclick={() => sortBy('name')}>{things}{arrow('name')}</button></th>
 								<th class="num side" scope="col" aria-sort={ariaSort(ref)}>
 									<button type="button" class="link sort" onclick={() => sortBy(ref)}>{sides[ref].name}{arrow(ref)}</button><br /><small>{unit}</small>
 								</th>
@@ -321,17 +323,17 @@
 							{@const base = cell(ref, b)}
 							<tr>
 								<th class="name" scope="row" title={b}>{b}</th>
-								<td class="num">{#if base}<a class="whole muted" href={base.href}>{fmtNum(base.value)}</a>{/if}</td>
+								<td class="num">{#if base}<a class="whole muted" href={base.href}>{base.value}</a>{/if}</td>
 								{#each compared as r (r.i)}
 									{@const x = cell(r.i, b)}
 									{@const key = `${r.i} ${b}`}
 									{#if x}
 										<td class="num tinted" style:--hue={hue(x.ratio, better)} style:--tint={tint(x.ratio)} data-tip={x.tip}>
 											{#if both}
-												<a class="value secondary" href={x.href}>{fmtNum(x.value)}</a> {fmtRatio(x.ratio)}
+												<a class="value secondary" href={x.href}>{x.value}</a> {fmtRatio(x.ratio)}
 											{:else}
 												<button type="button" class="whole" class:secondary={switched.has(key)} onclick={() => switched.delete(key) || switched.add(key)}>
-													{switched.has(key) === values ? fmtRatio(x.ratio) : fmtNum(x.value)}
+													{switched.has(key) === values ? fmtRatio(x.ratio) : x.value}
 												</button>
 											{/if}
 										</td>
@@ -346,9 +348,9 @@
 				<p class="muted small">
 					{#if sorted.by === 'apart'}Largest differences first.{:else}<button type="button" class="link" onclick={() => (sort = APART)}>Largest differences first</button>.{/if}
 					{#if both}
-						The counts link to their history.
+						The numbers link to their history.
 					{:else}
-						Click a number to switch it between ratio and {unit}. The counts of {sides[ref].name} link to their history.
+						Click a number to switch it between ratio and {unit}. The numbers of {sides[ref].name} link to their history.
 					{/if}
 				</p>
 			</Tip>

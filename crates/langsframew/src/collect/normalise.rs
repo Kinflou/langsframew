@@ -59,6 +59,26 @@ fn at_runner(name: &str, runner: Option<&Value>) -> String {
     }
 }
 
+/// What is reported per target (DATA.md "Targets"): each target's entry of `entry`'s `targets`.
+fn targets<'a>(entry: &'a Map<String, Value>, what: &str) -> Result<Vec<(&'a String, &'a Map<String, Value>)>> {
+    let by_target = match entry.get("targets") {
+        None | Some(Value::Null) => return Ok(vec![]),
+        Some(Value::Object(m)) => m,
+        Some(_) => return Err(format!("{what}: `targets` is an object")),
+    };
+
+    by_target
+        .iter()
+        .map(|(target, v)| {
+            if target.is_empty() || target.contains(['/', '@']) {
+                return Err(format!("{what}: a target's name has no `/` or `@` and isn't empty: {target:?}"));
+            }
+
+            Ok((target, v.as_object().ok_or(format!("{what}: target {target} is not an object"))?))
+        })
+        .collect()
+}
+
 fn without(rep: &Map<String, Value>, drop: &[&str]) -> Value {
     Value::Object(
         rep.iter().filter(|(k, _)| !drop.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
@@ -76,8 +96,30 @@ pub fn bench(rep: &Value) -> Result<Norm> {
         let mut out = Map::new();
         for (name, v) in entry {
             let (metric, value, unit) = match v.as_object() {
-                // format 2: {value, runner, spread?}
+                // format 2: {value, runner, spread?}, or {targets: {<target>: {value, spread?}}}, or both
                 Some(v) => {
+                    let what = format!("bench {bid}: {name}");
+                    let by_target = targets(v, &what)?;
+                    if !by_target.is_empty() && !matches!(v.get("runner"), None | Some(Value::Null)) {
+                        return Err(format!("{what} has a `runner` or `targets`, not both"));
+                    }
+
+                    for (target, t) in &by_target {
+                        let metric = format!("{name}@{target}");
+                        if let Some(s) = t.get("spread").filter(|s| s.is_number()) {
+                            norm.spread.insert(key(bid, &metric), s.clone());
+                        }
+
+                        let value = num(t.get("value"));
+                        out.insert(metric.clone(), value.clone());
+                        norm.targets.insert(key(bid, &metric), target.to_string());
+                        norm.row(key(bid, metric), value, Some(name), "number");
+                    }
+
+                    if !by_target.is_empty() && !v.contains_key("value") {
+                        continue;
+                    }
+
                     let metric = at_runner(name, v.get("runner"));
                     if let Some(s) = v.get("spread").filter(|s| s.is_number()) {
                         norm.spread.insert(key(bid, &metric), s.clone());
@@ -244,12 +286,38 @@ pub fn size(rep: &Value) -> Result<Norm> {
 
     for (aid, a) in arts {
         let a = a.as_object().ok_or(format!("artifact {aid} is not an object"))?;
-        let (b, g) = (num(a.get("bytes")), num(a.get("gzip_bytes")));
-        shard.insert(aid.clone(), json!({"bytes": b, "gzip_bytes": g}));
-        norm.row(key(aid, "bytes"), b, Some("bytes"), "number");
-        if a.contains_key("gzip_bytes") {
-            norm.row(key(aid, "gzip_bytes"), g, Some("bytes"), "number");
+        let by_target = targets(a, &format!("artifact {aid}"))?;
+        let mut out = Map::new();
+
+        // The artifact's own numbers, when it has them, then each target's.
+        let own = (by_target.is_empty() || a.contains_key("bytes")).then_some((None, a));
+        for (target, a) in own.into_iter().chain(by_target.into_iter().map(|(t, a)| (Some(t), a))) {
+            let mut sizes = Map::new();
+
+            for name in ["bytes", "gzip_bytes"] {
+                let value = num(a.get(name));
+                sizes.insert(name.into(), value.clone());
+
+                if name == "bytes" || a.contains_key(name) {
+                    let metric = target.map_or(name.to_string(), |t| format!("{name}@{t}"));
+                    if let Some(t) = target {
+                        norm.targets.insert(key(aid, &metric), t.clone());
+                    }
+
+                    norm.row(key(aid, metric), value, Some("bytes"), "number");
+                }
+            }
+
+            match target {
+                None => out.append(&mut sizes),
+                Some(t) => {
+                    let all = out.entry("targets").or_insert_with(|| json!({}));
+                    all[t.as_str()] = sizes.into();
+                }
+            }
         }
+
+        shard.insert(aid.clone(), out.into());
     }
 
     norm.shard = json!({ "artifacts": shard });
@@ -390,6 +458,50 @@ mod tests {
         let n = bench(&json!({"commit": "ab", "benches": {"x": {"ir": 7}}})).unwrap();
         assert_eq!(vals(&n), map(&[(("x", "instructions"), json!(7))]));
         assert_eq!(n.commit.as_deref(), Some("ab"));
+    }
+
+    #[test]
+    fn numbers_per_target() {
+        let n = bench(&json!({"benches": {"a": {
+            "instructions": {"value": 5, "targets": {"arm": {"value": 7, "spread": 0.1}, "wasm32": {"value": 9}}},
+            "code_bytes": {"targets": {"arm": {"value": 3}}}}}}))
+        .unwrap();
+        assert_eq!(
+            vals(&n),
+            map(&[
+                (("a", "instructions"), json!(5)),
+                (("a", "instructions@arm"), json!(7)),
+                (("a", "instructions@wasm32"), json!(9)),
+                (("a", "code_bytes@arm"), json!(3)),
+            ])
+        );
+        assert_eq!(n.rows[&key("a", "instructions@arm")].unit.as_deref(), Some("instructions"));
+        assert_eq!(n.targets[&key("a", "instructions@arm")], "arm");
+        assert!(!n.targets.contains_key(&key("a", "instructions")));
+        assert_eq!(n.spread[&key("a", "instructions@arm")], json!(0.1));
+
+        let n = size(&json!({"artifacts": {
+            "cli": {"targets": {"arm": {"bytes": 10, "gzip_bytes": 4}, "wasm32": {"bytes": 8}}},
+            "lib": {"bytes": 1, "targets": {"arm": {"bytes": 2}}}}}))
+        .unwrap();
+        assert_eq!(
+            vals(&n),
+            map(&[
+                (("cli", "bytes@arm"), json!(10)),
+                (("cli", "gzip_bytes@arm"), json!(4)),
+                (("cli", "bytes@wasm32"), json!(8)),
+                (("lib", "bytes"), json!(1)),
+                (("lib", "bytes@arm"), json!(2)),
+            ])
+        );
+        assert_eq!(n.shard["artifacts"]["cli"]["targets"]["arm"], json!({"bytes": 10, "gzip_bytes": 4}));
+        assert!(n.shard["artifacts"]["cli"].get("bytes").is_none());
+
+        for bad in [json!({"a/b": {"bytes": 1}}), json!({"a@b": {"bytes": 1}}), json!({"": {"bytes": 1}}), json!([1])] {
+            assert!(size(&json!({"artifacts": {"x": {"targets": bad}}})).is_err());
+        }
+        let both = json!({"value": 1, "runner": "x", "targets": {"arm": {"value": 1}}});
+        assert!(bench(&json!({"benches": {"a": {"ns": both}}})).is_err());
     }
 
     #[test]

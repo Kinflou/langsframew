@@ -4,7 +4,7 @@
 	import ComponentCards from '#lib/ComponentCards.svelte';
 	import RatioCards from '#lib/RatioCards.svelte';
 	import SourceCards from '#lib/SourceCards.svelte';
-	import { errText, KINDS, loadManifest, RATIOS, type Comparison, type ComponentInfo, type ManifestSource, under } from '#lib/data.svelte.ts';
+	import { errText, isRatioKind, KINDS, loadManifest, RATIOS, type Comparison, type ComponentInfo, type ManifestSource, under } from '#lib/data.svelte.ts';
 
 	let sources = $state<ManifestSource[]>([]);
 	let components = $state<ComponentInfo[]>([]);
@@ -16,7 +16,15 @@
 			(e) => (err = errText(e))
 		);
 	});
-	let groups = $derived(KINDS.map((k) => ({ ...k, list: sources.filter((s) => s.kind === k.kind) })).filter((g) => g.list.length));
+	let groups = $derived(
+		KINDS.map((k) => ({
+			...k,
+			list: sources.filter((s) => s.kind === k.kind),
+			// Its comparisons, and their own area.
+			ratios: ratios.filter((c) => c.kind === k.kind),
+			area: isRatioKind(k.kind) ? RATIOS[k.kind] : null
+		})).filter((g) => g.list.length)
+	);
 </script>
 
 <svelte:head><title>{page.data.site.title}</title></svelte:head>
@@ -31,16 +39,16 @@
 {/if}
 
 {#each groups as g (g.kind)}
-	{@const beside = g.kind === 'bench' && ratios.length > 0}
+	{@const beside = g.area !== null && g.ratios.length > 0}
 	<div class:beside>
 		<section>
 			<h2 class="kind-h"><a href={under(`/${g.kind}/`)}>{g.label}</a></h2>
 			<SourceCards sources={g.list} />
 		</section>
-		{#if beside}
+		{#if g.area && beside}
 			<section>
-				<h2 class="kind-h"><a href={under('/ratio/')}>{RATIOS}</a></h2>
-				<RatioCards comparisons={ratios} />
+				<h2 class="kind-h"><a href={under(g.area.path)}>{g.area.label}</a></h2>
+				<RatioCards comparisons={g.ratios} />
 			</section>
 		{/if}
 	</div>
@@ -57,7 +65,7 @@
 	.kind-h a:hover {
 		text-decoration: underline;
 	}
-	/* The benchmarks and their ratios, side by side with a line between; stacked when narrow. */
+	/* A kind's sources and their ratios, side by side with a line between; stacked when narrow. */
 	@media (min-width: 860px) {
 		.beside {
 			display: grid;

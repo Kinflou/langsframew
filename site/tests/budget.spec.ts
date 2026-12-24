@@ -5,10 +5,10 @@ import { gzipSync } from 'node:zlib';
 const DATA = new URL('../build/data/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('manifest.json', DATA), 'utf8')) as {
 	sources: { id: string; kind: string; matrix: string | null; status: string; index?: string }[];
-	comparisons: { id: string }[];
+	comparisons: { id: string; kind: string }[];
 };
 const ok = manifest.sources.filter((s) => s.status === 'ok');
-const comparison = manifest.comparisons[0];
+const comparison = manifest.comparisons.find((c) => c.kind === 'bench');
 const bench = ok.find((s) => s.kind === 'bench');
 const fuzz = ok.find((s) => s.kind === 'fuzz');
 // One page per newer kind: the first source of each (skipped when absent).

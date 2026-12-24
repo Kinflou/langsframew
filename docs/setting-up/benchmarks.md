@@ -131,6 +131,21 @@ comparison:
       - { source: runtime-bench, name: C ABI, keys: ffi/abi/** }
 ```
 
+Sizes are compared the same way, and so are the targets one report has numbers
+for (the data contract's "Targets"):
+
+```yaml
+comparison:
+  - id: cli-targets
+    title: CLI size per target
+    against: { source: cli-size, name: x86_64 Linux, metric: bytes@x86_64-linux }
+    sources:
+      - { source: cli-size, name: ARM Linux, metric: bytes@aarch64-linux }
+```
+
+These have an area of their own, **Size ratios**. One comparison is of benchmarks
+or of sizes, never both.
+
 See the data contract's "Comparisons".
 
 

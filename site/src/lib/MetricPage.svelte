@@ -12,8 +12,9 @@
 
 	type Counts = { covered: number; total: number } | undefined;
 	type Cov = { lines?: Counts; functions?: Counts; branches?: Counts };
+	type Size = { bytes?: number | null; gzip_bytes?: number | null };
 	type Report = {
-		artifacts?: Record<string, { bytes?: number | null; gzip_bytes?: number | null }>;
+		artifacts?: Record<string, Size & { targets?: Record<string, Size> }>;
 		units?: Record<string, { seconds?: number } | Cov>;
 		totals?: Cov;
 		total_seconds?: number;
@@ -25,12 +26,19 @@
 	const cnt = (c: Counts) => (c ? `${c.covered.toLocaleString('en-US')} / ${c.total.toLocaleString('en-US')}` : '–');
 
 	function table(s: Report): { cols: string[]; rows: string[][]; note: string } {
-		if (kind === 'size')
+		if (kind === 'size') {
+			// An artifact's own sizes, when it has them, then each target's.
+			const all = Object.entries(s.artifacts ?? {}).flatMap(([k, a]) => [
+				...(a.bytes !== undefined || !a.targets ? [[k, '', a] as const] : []),
+				...Object.entries(a.targets ?? {}).map(([t, x]) => [k, t, x] as const)
+			]);
+			const perTarget = all.some(([, t]) => t);
 			return {
-				cols: ['artifact', 'bytes', 'gzip'],
-				rows: Object.entries(s.artifacts ?? {}).map(([k, a]) => [k, fmtUnit(a.bytes, 'bytes'), fmtUnit(a.gzip_bytes, 'bytes')]),
+				cols: ['artifact', ...(perTarget ? ['target'] : []), 'bytes', 'gzip'],
+				rows: all.map(([k, t, x]) => [k, ...(perTarget ? [t] : []), fmtUnit(x.bytes, 'bytes'), fmtUnit(x.gzip_bytes, 'bytes')]),
 				note: ''
 			};
+		}
 		if (kind === 'compile')
 			return {
 				cols: ['crate', 'seconds'],

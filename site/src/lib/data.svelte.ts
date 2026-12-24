@@ -66,7 +66,13 @@ export const byType = (components: ComponentInfo[]) =>
 	] as const)
 		.map((g) => ({ ...g, list: components.filter((c) => c.type === g.type) }))
 		.filter((g) => g.list.length);
-export const RATIOS = 'Benchmark ratios';
+/** The two kinds of comparison, each an area of its own: a list at `path`, and a page per comparison under it. */
+export const RATIOS = {
+	bench: { label: 'Benchmark ratios', path: '/ratio/' },
+	size: { label: 'Size ratios', path: '/size-ratio/' }
+};
+export type RatioKind = keyof typeof RATIOS;
+export const isRatioKind = (k: string): k is RatioKind => k in RATIOS;
 export interface Manifest {
 	format: number;
 	generated: string;
@@ -88,9 +94,11 @@ export interface Side {
 	/** Which of its keys, a pattern whose wildcards stand for the work; null for all of them. */
 	keys: string | null;
 }
-/** A declared `comparison`: benchmarks of the same work, each side's over the reference's (DATA.md "Comparisons"). */
+/** A declared `comparison`: benchmarks of the same work or sizes of the same artifacts, each side's over the reference's (DATA.md "Comparisons"). */
 export interface Comparison {
 	id: string;
+	/** Its sources' kind: what is compared. */
+	kind: RatioKind;
 	title: string;
 	/** What to know when reading its ratios. */
 	note: string | null;
@@ -130,6 +138,8 @@ export interface Metric {
 	metric: string;
 	unit: string | null;
 	type: 'number' | 'verdict' | 'state';
+	/** What it was built for, when it is reported per target: `metric` ends in `@<target>` then (DATA.md "Targets"). */
+	target: string | null;
 	group: string | null;
 	param: number | null;
 	/** Which way is better (DATA.md); derived from the kind when absent. */
@@ -316,7 +326,7 @@ interface Chunk {
 	spread?: ((number | null)[] | null)[];
 }
 
-export const FORMAT = 10;
+export const FORMAT = 11;
 
 const files = new Map<string, Promise<unknown>>();
 

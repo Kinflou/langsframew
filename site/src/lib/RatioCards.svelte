@@ -2,7 +2,7 @@
 	// One card per declared comparison: a bar per side, its ratio to the reference. Each links to its page.
 	import Card from './Card.svelte';
 	import { onMount } from 'svelte';
-	import { errText, loadSummary, type Comparison, type Summary } from './data.svelte';
+	import { errText, loadSummary, RATIOS, type Comparison, type Summary } from './data.svelte';
 	import { fmtRatio, hue } from './ratio';
 
 	const MAX = 12;
@@ -32,7 +32,7 @@
 <div class="ratios">
 	{#each comparisons as c (c.id)}
 		{@const { sides, at } = bars(c)}
-		<Card href="/ratio/{c.id}/" kind="ratio" title={c.title} sub="vs {c.against.name}" data-comparison={c.id}>
+		<Card href="{RATIOS[c.kind].path}{c.id}/" kind="ratio" title={c.title} sub="vs {c.against.name}" data-comparison={c.id}>
 			<div class="sides">
 				{#each sides.slice(0, MAX) as s (s.name)}
 					<div class="side" data-side={s.name}>
@@ -56,7 +56,7 @@
 		</Card>
 	{/each}
 </div>
-<p class="muted small">Geometric means over the benchmarks in common, on a logarithmic scale that starts at the side compared with. Each card has its own scale.</p>
+<p class="muted small">Geometric means over what they have in common, on a logarithmic scale that starts at the side compared with. Each card has its own scale.</p>
 
 <style>
 	/* Cards of very different heights: in columns, not rows. */

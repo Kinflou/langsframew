@@ -9,9 +9,10 @@ inputs:
     required: true
   artifacts:
     description: >
-      One `id=path` per line. `id` is path-like and names the artifact and how
-      it was built (`ffi/cdylib/x86_64-linux-release`). `path` may be a glob if
-      it matches exactly one file.
+      One `id=path` per line. `id` is path-like and names the artifact
+      (`ffi/cdylib`). For one built for several targets, a line each:
+      `id@target=path` (`cli@aarch64-linux`). `path` may be a glob if it
+      matches exactly one file.
     required: true
   toolchain:
     description: The toolchain string to record (e.g. the output of `rustc --version`); optional.

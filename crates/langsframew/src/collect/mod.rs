@@ -26,7 +26,7 @@ use publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
-pub const FORMAT: i64 = 10;
+pub const FORMAT: i64 = 11;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];
 pub const UNRELEASED: &str = "unreleased";
 
@@ -90,7 +90,8 @@ pub struct Row {
 
 /// A version's report, normalised: `rows` maps `(key, metric)` to its value;
 /// `shard` is the per-version file's content; `spread` maps `(key, metric)`
-/// to the value's run-to-run spread, where reported; `sources` is the report's
+/// to the value's run-to-run spread, where reported, and `targets` to the
+/// target it was built for (DATA.md "Targets"); `sources` is the report's
 /// `sources`, and `locations` what they and `locate` resolve to (DATA.md
 /// "Locations"). `outside` is the keys of the `n/a` features outside their
 /// subject's role (DATA.md "Roles"). `measured` is the columns measured at
@@ -103,6 +104,7 @@ pub struct Norm {
     pub toolchain: Option<String>,
     pub run: Option<String>,
     pub spread: HashMap<Key, Value>,
+    pub targets: HashMap<Key, String>,
     pub sources: Map<String, Value>,
     pub locations: Map<String, Value>,
     pub outside: HashSet<String>,

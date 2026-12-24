@@ -104,12 +104,14 @@ pub fn publish_source(
         }
     }
 
+    let targets: HashMap<&Key, &String> = versions.iter().flat_map(|v| &v.norm.targets).collect();
     let metrics: Vec<Value> = defs
         .iter()
-        .map(|((key, metric), (unit, typ))| {
+        .map(|(k, (unit, typ))| {
+            let (key, metric) = k;
             let (group, param) = split_key(key);
 
-            json!({"key": key, "metric": metric, "unit": unit, "type": typ,
+            json!({"key": key, "metric": metric, "unit": unit, "type": typ, "target": targets.get(k),
                    "group": group, "param": param, "better": better(&src.kind, metric, typ)})
         })
         .collect();

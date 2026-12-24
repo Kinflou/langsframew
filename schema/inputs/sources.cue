@@ -41,8 +41,12 @@ import "list"
 			"comparison \(c.id)": {
 				let sides = [c.against, for s in c.sources {s}]
 				for i, s in sides {
-					"side \(i)": true & list.Contains(_ids.benches, s.source)
+					"side \(i)": true & list.Contains(list.Concat([_ids.benches, _ids.sizes]), s.source)
 				}
+
+				// Of one kind: benchmarks or sizes.
+				let size = list.Contains(_ids.sizes, c.against.source)
+				one_kind: true & and([for s in sides {list.Contains(_ids.sizes, s.source) == size}])
 
 				// What each is called, and the benchmarks each is.
 				names: [for s in sides {
@@ -50,7 +54,7 @@ import "list"
 				}] & list.UniqueItems()
 				benchmarks: [for s in sides {[
 					s.source,
-					[if s.metric != _|_ {s.metric}, "instructions"][0],
+					[if s.metric != _|_ {s.metric}, if size {"bytes"}, "instructions"][0],
 					[if s.keys != _|_ {s.keys}, ""][0],
 				]}] & list.UniqueItems()
 			}
@@ -77,6 +81,7 @@ import "list"
 		benches: [for s in source if s.kind == "bench" {s.id}]
 		comparisons: [for c in comparison {c.id}] & list.UniqueItems()
 		fuzzers: [for s in source if s.kind == "fuzz" {s.id}]
+		sizes: [for s in source if s.kind == "size" {s.id}]
 	}
 }
 
@@ -169,9 +174,9 @@ _reported: {
 	match!: [string]: [#Text, ...#Text]
 }
 
-// Benchmarks of the same work, compared (DATA.md "Comparisons").
+// Benchmarks of the same work, or sizes of the same artifacts, compared (DATA.md "Comparisons").
 #Comparison: {
-	// Its page's address, `/ratio/<id>/`.
+	// Its page's address: `/ratio/<id>/`, or `/size-ratio/<id>/` of sizes.
 	id!:    #Id
 	title!: #Text
 
@@ -185,11 +190,12 @@ _reported: {
 
 // One side of a comparison. No two have the same name, or the same benchmarks.
 #Side: {
-	// A bench source.
+	// A bench or a size source, the same for every side.
 	source!: string
 	// What to call it; default: the source's title.
 	name?: #Text
-	// Default: "instructions".
+	// Default: "instructions", or "bytes" of a size source. A target's is
+	// `<metric>@<target>`.
 	metric?: #Text
 	// Which of its keys; default: every one. `*` stands for text within a
 	// `/` segment, at most one to each, and `**` for one or more whole ones,

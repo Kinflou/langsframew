@@ -479,11 +479,15 @@ pub(super) fn work(keys: Option<&str>) -> impl Fn(&str) -> Option<String> {
     }
 }
 
-/// One side of a comparison: a bench source, what to call it, its metric, and which of its keys.
-fn side(t: &Map<String, Value>, sources: &[Source], what: &str) -> Result<Value, ConfigError> {
+/// One side of a comparison: a bench or size source, what to call it, its metric, and which of its
+/// keys. With the source's kind, which every side shares.
+fn side(t: &Map<String, Value>, sources: &[Source], what: &str) -> Result<(Value, String), ConfigError> {
     let bad = |e: &str| ConfigError(format!("{what}: {e}"));
     let src = t.get("source").and_then(|id| sources.iter().find(|s| *id == s.id.as_str()));
-    let src = src.filter(|s| s.kind == "bench").ok_or_else(|| bad("`source` must name a bench source"))?;
+    let src = src
+        .filter(|s| s.kind == "bench" || s.kind == "size")
+        .ok_or_else(|| bad("`source` must name a bench or a size source"))?;
+    let metric = if src.kind == "size" { "bytes" } else { "instructions" };
     let text = |k: &str, default: Value| match t.get(k) {
         None => Ok(default),
         Some(Value::String(s)) if !s.is_empty() => Ok(s.as_str().into()),
@@ -497,8 +501,10 @@ fn side(t: &Map<String, Value>, sources: &[Source], what: &str) -> Result<Value,
         )));
     }
 
-    Ok(json!({"source": src.id, "name": text("name", src.title.clone())?,
-              "metric": text("metric", "instructions".into())?, "keys": keys}))
+    let side = json!({"source": src.id, "name": text("name", src.title.clone())?,
+                      "metric": text("metric", metric.into())?, "keys": keys});
+
+    Ok((side, src.kind.clone()))
 }
 
 /// `comparison` (DATA.md "Comparisons"), in the file's order.
@@ -524,10 +530,14 @@ fn comparisons(doc: &Value, sources: &[Source]) -> Result<Vec<Value>, ConfigErro
             .and_then(|a| a.iter().map(Value::as_object).collect::<Option<Vec<_>>>())
             .ok_or_else(|| bad("`sources` is a non-empty list of tables"))?;
         let mut sides: Vec<Value> = Vec::new();
+        let mut kinds: Vec<String> = Vec::new();
 
         for s in std::iter::once(against).chain(list) {
-            let s = side(s, sources, &what)?;
+            let (s, kind) = side(s, sources, &what)?;
 
+            if kinds.first().is_some_and(|k| *k != kind) {
+                return Err(bad("its sides are all of bench sources, or all of size sources"));
+            }
             if sides.iter().any(|x| x["name"] == s["name"]) {
                 return Err(bad(&format!("two sides are called {}: give each its own `name`", s["name"])));
             }
@@ -536,10 +546,13 @@ fn comparisons(doc: &Value, sources: &[Source]) -> Result<Vec<Value>, ConfigErro
             }
 
             sides.push(s);
+            kinds.push(kind);
         }
 
         let against = sides.remove(0);
-        out.push(json!({"id": id, "title": title, "note": note, "against": against, "sources": sides}));
+        out.push(
+            json!({"id": id, "kind": kinds[0], "title": title, "note": note, "against": against, "sources": sides}),
+        );
     }
 
     Ok(out)
