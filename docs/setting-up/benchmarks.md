@@ -110,8 +110,8 @@ comparison:
       - { source: typescript-bench, name: TypeScript, metric: instructions-opt }
 ```
 
-The site then has a **Benchmark ratios** area, here with "Runtime: TypeScript
-vs Rust". Benchmarks are matched by key, so give the same work the same name in
+The site then has a **Benchmark ratios** area that lists every comparison, here
+"Runtime: TypeScript vs Rust". Benchmarks are matched by key, so give the same work the same name in
 both reports. A source no comparison names isn't compared with anything. See
 the data contract's "Comparisons".
 

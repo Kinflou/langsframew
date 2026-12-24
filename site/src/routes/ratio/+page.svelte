@@ -1,5 +1,7 @@
 <script lang="ts">
+	// /ratio/: every declared comparison as a card; `?other=&ref=` names one and opens it.
 	import { onMount } from 'svelte';
+	import RatioCards from '#lib/RatioCards.svelte';
 	import { UrlState } from '#lib/url.svelte.ts';
 	import VersionPicker from '#lib/VersionPicker.svelte';
 	import VirtualTable from '#lib/VirtualTable.svelte';
@@ -34,8 +36,11 @@
 		return i < 0 ? [v, null] : [v.slice(0, i), v.slice(i + 1) || null];
 	}
 	let pairs = $derived(manifest?.comparisons ?? []);
-	/** The declared pair the URL names (either side may be left out), the first when it names none; undefined when it isn't declared. */
+	/** Whether the URL names a comparison: without one, the page lists them all. */
+	let named = $derived(!!url.get('other') || !!url.get('ref'));
+	/** The declared pair the URL names (either side may be left out); undefined when it names none, or one that isn't declared. */
 	let pair = $derived.by(() => {
+		if (!named) return undefined;
 		const [other, ref] = [parse(url.get('other'))?.[0], parse(url.get('ref'))?.[0]];
 		return pairs.find((c) => (!other || c.source.source === other) && (!ref || c.against.source === ref));
 	});
@@ -188,7 +193,7 @@
 
 <svelte:head><title>{RATIOS} · {page.data.site.title}</title></svelte:head>
 
-<h1>{RATIOS}</h1>
+<h1>{#if named}<a href={under('/ratio/')}>{RATIOS}</a>{:else}{RATIOS}{/if}</h1>
 {#if err}<p class="error">{err}</p>{/if}
 
 {#snippet picker()}
@@ -202,6 +207,9 @@
 	{#if !err}<p class="muted">loading…</p>{/if}
 {:else if !pairs.length}
 	<p class="secondary" data-testid="ratio-none">No comparisons are declared.</p>
+{:else if !named}
+	<p class="secondary">{pairs.length} {pairs.length === 1 ? 'comparison' : 'comparisons'}</p>
+	<RatioCards comparisons={pairs} />
 {:else if !pair}
 	<p class="secondary" data-testid="ratio-undeclared">This comparison isn't declared.</p>
 	<div class="row">{@render picker()}</div>
@@ -313,6 +321,13 @@
 {/if}
 
 <style>
+	h1 a {
+		color: inherit;
+		text-decoration: none;
+	}
+	h1 a:hover {
+		text-decoration: underline;
+	}
 	.note {
 		font-size: 13px;
 		max-width: 80ch;
