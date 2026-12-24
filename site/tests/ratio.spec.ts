@@ -16,8 +16,8 @@ const sides = (page: Page) => page.getByTestId('ratio-sides');
 const table = (page: Page) => page.getByTestId('ratio-table');
 /** The names in the benchmarks' table, sorted. */
 const listed = async (page: Page) => (await table(page).locator('tbody th').allInnerTexts()).sort();
-/** `35.3×` → 35.3 */
-const number = (ratio: string) => Number(ratio.replace(/[×,]/g, ''));
+/** `35.3×` → 35.3, `9,563,492` → 9563492 */
+const number = (written: string) => Number(written.replace(/[×,]/g, ''));
 
 test('the overview, the ratio page and the menu list the declared comparisons', async ({ page }) => {
 	for (const path of ['', 'ratio/']) {
@@ -114,12 +114,56 @@ test('pointing at a ratio, or focusing it, says what it is of', async ({ page })
 	await page.setViewportSize({ width: 1280, height: 1600 }); // nothing to scroll: that hides it
 	await page.goto(`ratio/${comparisons[0].id}/`);
 	const cell = table(page).locator('td[data-tip]').first();
-	const [ratio, name] = (await cell.getAttribute('data-tip'))!.split('\n');
+	const tip = (await cell.getAttribute('data-tip'))!.split('\n');
+	expect(tip[2]).toMatch(/: [\d,.]+ instructions$/);
+	const lines = page.getByRole('tooltip').locator('div');
 	await cell.hover();
-	await expect(page.getByRole('tooltip')).toContainText(ratio);
-	await expect(page.getByRole('tooltip')).toContainText(name);
+	await expect(lines).toHaveText(tip);
 	await page.mouse.move(0, 0);
-	await expect(page.getByRole('tooltip')).toHaveCount(0);
-	await cell.getByRole('link').focus();
-	await expect(page.getByRole('tooltip')).toContainText(name);
+	await expect(lines).toHaveCount(0);
+	await cell.locator('a, button').focus();
+	await expect(lines).toHaveText(tip);
+});
+
+test('with many sides a cell has the ratio or the instructions: a click switches it, the header all of them', async ({ page }) => {
+	test.skip(!comparisons.some((c) => c.id === 'suites'), 'not the synthetic dataset');
+	await page.goto('ratio/suites/');
+	const cells = table(page).locator('td[data-tip]');
+	const cell = cells.first();
+	const [ratio, , own] = (await cell.getAttribute('data-tip'))!.split('\n');
+	const instructions = /: ([\d,]+) instructions$/.exec(own)![1];
+	const all = () => cells.allInnerTexts();
+
+	await expect(cell).toHaveText(ratio);
+	await cell.getByRole('button').click();
+	await expect(cell).toHaveText(instructions);
+	expect((await all()).filter((x) => !x.includes('×'))).toHaveLength(1);
+	await cell.getByRole('button').click();
+	await expect(cell).toHaveText(ratio);
+
+	await page.getByRole('button', { name: 'instructions', exact: true }).click();
+	await expect(page).toHaveURL(/[?&]show=values(&|$)/);
+	await expect(cell).toHaveText(instructions);
+	expect((await all()).filter((x) => x.includes('×'))).toEqual([]);
+
+	// A column is sorted by what it has: the first compared side's, after the benchmark's name and the reference.
+	await table(page).locator('thead button').nth(2).click();
+	await expect(table(page).locator('thead th').nth(2)).toHaveAttribute('aria-sort', 'descending');
+	const column = (await table(page).locator('tbody td:nth-child(3)').allInnerTexts()).map(number);
+	expect(column).toEqual([...column].sort((a, b) => b - a));
+
+	await page.getByRole('button', { name: 'ratio', exact: true }).click();
+	await expect(page).not.toHaveURL(/show=/);
+	expect((await all()).filter((x) => !x.includes('×'))).toEqual([]);
+});
+
+test("with few sides a cell has both, and its instructions link to the benchmark's history", async ({ page }) => {
+	test.skip(!comparisons.some((c) => c.id === 'runtime'), 'not the synthetic dataset');
+	await page.goto('ratio/runtime/');
+	const cell = table(page).locator('td[data-tip]').first();
+	const [ratio, , own] = (await cell.getAttribute('data-tip'))!.split('\n');
+	await expect(cell).toHaveText(`${/: ([\d,]+) instructions$/.exec(own)![1]} ${ratio}`);
+	await expect(page.getByRole('button', { name: 'ratio', exact: true })).toHaveCount(0);
+	await cell.getByRole('link').click();
+	await expect(page).toHaveURL(/\/bench\/syn-bench-ts\/\?s=/);
 });

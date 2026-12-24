@@ -4,6 +4,8 @@
 
 	let { children }: { children: Snippet } = $props();
 	let lines = $state<string[]>([]);
+	/** Whether it is for what has the focus, not for what is pointed at. */
+	let focused = false;
 	// Where it is asked for, its size and the window's.
 	let x = $state(0);
 	let y = $state(0);
@@ -16,22 +18,25 @@
 	let left = $derived(Math.max(8, Math.min(x + 14, innerWidth - width - 8)));
 	let top = $derived(y + 18 + height > innerHeight ? Math.max(8, y - height - 12) : y + 18);
 
-	function show(target: EventTarget | null, at: { x: number; y: number }) {
+	function show(target: EventTarget | null, at: { x: number; y: number }, byFocus = false) {
 		const tip = target instanceof Element ? target.closest('[data-tip]')?.getAttribute('data-tip') : null;
 		lines = tip ? tip.split('\n') : [];
+		focused = byFocus;
 		x = at.x;
 		y = at.y;
 	}
 	const hide = () => (lines = []);
 	function focus(e: FocusEvent) {
-		const box = (e.target as Element).getBoundingClientRect();
-		show(e.target, { x: box.left, y: box.bottom - 12 });
+		const at = e.target as Element;
+		if (!at.matches(':focus-visible')) return; // a click's: the pointer is there
+		const box = at.getBoundingClientRect();
+		show(at, { x: box.left, y: box.bottom - 12 }, true);
 	}
 </script>
 
 <svelte:window bind:innerWidth bind:innerHeight onscrollcapture={hide} onkeydown={(e) => e.key === 'Escape' && hide()} />
 
-<div role="none" onpointermove={(e) => e.pointerType !== 'touch' && show(e.target, e)} onpointerleave={hide} onfocusin={focus} onfocusout={hide}>
+<div role="none" onpointermove={(e) => e.pointerType !== 'touch' && show(e.target, e)} onpointerleave={hide} onfocusin={focus} onfocusout={() => focused && hide()}>
 	{@render children()}
 </div>
 {#if lines.length}

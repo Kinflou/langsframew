@@ -1,8 +1,10 @@
 <script lang="ts">
 	// /ratio/<id>/: one comparison (DATA.md "Comparisons"). Every side against one of them, the reference: a row each on
 	// a logarithmic scale, then a table of the benchmarks with a column each. In the URL, `ref` is the reference's name,
-	// `part` the benchmarks shown, and `v` the versions, `<source>:<label>` each.
+	// `part` the benchmarks shown, `v` the versions, `<source>:<label>` each, and `show=values` has the benchmarks' numbers
+	// in place of their ratios.
 	import { onMount } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import Tip from './Tip.svelte';
 	import { UrlState } from './url.svelte';
@@ -14,10 +16,12 @@
 
 	/** The most parts that get a column each; more are picked from a menu. */
 	const COLUMNS = 8;
+	/** The most compared sides whose cells have room for both a benchmark's number and its ratio. */
+	const BOTH = 3;
 	const names = new Intl.Collator('en', { numeric: true });
 
 	let { id }: { id: string } = $props();
-	const url = new UrlState(['ref', 'part', 'v']);
+	const url = new UrlState(['ref', 'part', 'v', 'show']);
 
 	let comparison = $state<Comparison | null>(null);
 	/** Its published sources, by id. */
@@ -98,8 +102,8 @@
 		const m = srcs[sides[ref]?.source]?.index.metrics.find((m) => m.metric === sides[ref].metric);
 		return m ? betterOf(m, 'bench') : null;
 	});
-	/** What the ratios are multiples of: the reference's metric, without its runner. */
-	let unit = $derived(sides[ref]?.metric.split('@')[0]);
+	/** What the sides' numbers are of: their metric, without its runner. A variant's name is longer (`instructions-opt`). */
+	let unit = $derived(sides.map((s) => s.metric.split('@')[0]).sort((a, b) => a.length - b.length)[0]);
 	/** The farthest any benchmark is from 1×, which gets the deepest colour. */
 	let far = $derived(Math.max(0.05, ...compared.flatMap((r) => [r.all!.low[1], r.all!.high[1]]).map((r) => Math.abs(Math.log(r)))));
 	const tint = (r: number) => `${(48 * (Math.abs(Math.log(r)) / far) ** 0.6).toFixed(1)}%`;
@@ -117,18 +121,28 @@
 		return { at, marks };
 	});
 
-	// The benchmarks' table: sorted by how far apart the sides are, by name, or by one side's ratio.
+	// The benchmarks' table: with more sides than there is room for both, a cell has the ratio or the number.
+	let both = $derived(compared.length <= BOTH);
+	let values = $derived(!both && url.get('show') === 'values');
+	/** The cells that have the other one: a side's place and the benchmark. */
+	const switched = new SvelteSet<string>();
+	function showValues(v: boolean) {
+		switched.clear();
+		url.set({ show: v ? 'values' : null });
+	}
+
+	// Sorted by how far apart the sides are, by name, or by what one side's column has.
 	type Sort = { by: 'apart' | 'name' | number; desc: boolean };
 	const APART: Sort = { by: 'apart', desc: true };
 	let text = $state('');
 	let sort = $state(APART);
-	let sorted = $derived(typeof sort.by === 'number' && !others.includes(sort.by) ? APART : sort);
+	let sorted = $derived(typeof sort.by === 'number' && !rows.some((r) => r.i === sort.by) ? APART : sort);
 	let listed = $derived.by(() => {
 		const { by, desc } = sorted;
 		const t = text.trim().toLowerCase();
 		const value = (b: string) => {
 			if (by === 'name') return 0;
-			if (by !== 'apart') return ratios[by].get(b) ?? (desc ? 0 : Infinity); // one it lacks goes last
+			if (by !== 'apart') return (values || by === ref ? numbers[by].get(b)?.value : ratios[by].get(b)) ?? (desc ? 0 : Infinity); // one it lacks goes last
 			const rs = [1, ...others.flatMap((i) => ratios[i].get(b) ?? [])];
 			return Math.max(...rs) / Math.min(...rs);
 		};
@@ -149,11 +163,12 @@
 		const [own, over, ratio] = [numbers[i].get(name), numbers[ref].get(name), ratios[i].get(name)];
 		if (!own || !over || ratio === undefined) return null;
 		const s = srcs[sides[i].source];
+		const of = (side: number, value: number) => `${sides[side].name}: ${fmtNum(value)} ${unit}`;
 		return {
 			ratio,
 			value: own.value,
 			href: under(`/bench/${s.index.id}/?s=${encodeURIComponent(s.seriesKey(own.i))}`),
-			tip: [fmtRatio(ratio), name, `${sides[i].name}: ${fmtNum(own.value)}`, `${sides[ref].name}: ${fmtNum(over.value)}`].join('\n')
+			tip: [fmtRatio(ratio), name, of(i, own.value), of(ref, over.value)].join('\n')
 		};
 	}
 
@@ -279,14 +294,24 @@
 				<div class="row each">
 					<h2>Each benchmark</h2>
 					<label>filter <input type="text" bind:value={text} placeholder="name contains…" /></label>
-					<span class="legend muted small" aria-hidden="true">lower <span style:--lower={hue(0.5, better)} style:--higher={hue(2, better)}></span> higher</span>
+					<div class="view">
+						{#if !both}
+							<div class="switch" role="group" aria-label="numbers shown">
+								<button type="button" aria-pressed={!values} onclick={() => showValues(false)}>ratio</button>
+								<button type="button" aria-pressed={values} onclick={() => showValues(true)}>{unit}</button>
+							</div>
+						{/if}
+						<span class="legend muted small" aria-hidden="true">lower <span style:--lower={hue(0.5, better)} style:--higher={hue(2, better)}></span> higher</span>
+					</div>
 				</div>
-				<div class:many={compared.length > 3} data-testid="ratio-table">
+				<div class="benchmarks" class:many={!both} data-testid="ratio-table">
 					<VirtualTable rows={listed} height={560} empty="No benchmark's name contains that.">
 						{#snippet header()}
 							<tr>
 								<th class="corner" scope="col" aria-sort={ariaSort('name')}><button type="button" class="link sort" onclick={() => sortBy('name')}>benchmark{arrow('name')}</button></th>
-								<th class="num side" scope="col">{sides[ref].name}<br /><small>{unit}</small></th>
+								<th class="num side" scope="col" aria-sort={ariaSort(ref)}>
+									<button type="button" class="link sort" onclick={() => sortBy(ref)}>{sides[ref].name}{arrow(ref)}</button><br /><small>{unit}</small>
+								</th>
 								{#each compared as r (r.i)}
 									<th class="num side" scope="col" aria-sort={ariaSort(r.i)}><button type="button" class="link sort" onclick={() => sortBy(r.i)}>{r.name}{arrow(r.i)}</button></th>
 								{/each}
@@ -296,12 +321,19 @@
 							{@const base = cell(ref, b)}
 							<tr>
 								<th class="name" scope="row" title={b}>{b}</th>
-								<td class="num linked">{#if base}<a class="muted" href={base.href}>{fmtNum(base.value)}</a>{/if}</td>
+								<td class="num">{#if base}<a class="whole muted" href={base.href}>{fmtNum(base.value)}</a>{/if}</td>
 								{#each compared as r (r.i)}
 									{@const x = cell(r.i, b)}
+									{@const key = `${r.i} ${b}`}
 									{#if x}
-										<td class="num linked tinted" style:--hue={hue(x.ratio, better)} style:--tint={tint(x.ratio)} data-tip={x.tip}>
-											<a href={x.href}>{#if compared.length <= 3}<span class="value secondary">{fmtNum(x.value)}</span>{/if}{fmtRatio(x.ratio)}</a>
+										<td class="num tinted" style:--hue={hue(x.ratio, better)} style:--tint={tint(x.ratio)} data-tip={x.tip}>
+											{#if both}
+												<a class="value secondary" href={x.href}>{fmtNum(x.value)}</a> {fmtRatio(x.ratio)}
+											{:else}
+												<button type="button" class="whole" class:secondary={switched.has(key)} onclick={() => switched.delete(key) || switched.add(key)}>
+													{switched.has(key) === values ? fmtRatio(x.ratio) : fmtNum(x.value)}
+												</button>
+											{/if}
 										</td>
 									{:else}
 										<td class="num muted">–</td>
@@ -313,7 +345,11 @@
 				</div>
 				<p class="muted small">
 					{#if sorted.by === 'apart'}Largest differences first.{:else}<button type="button" class="link" onclick={() => (sort = APART)}>Largest differences first</button>.{/if}
-					A number opens its benchmark's history.
+					{#if both}
+						The counts link to their history.
+					{:else}
+						Click a number to switch it between ratio and {unit}. The counts of {sides[ref].name} link to their history.
+					{/if}
 				</p>
 			</Tip>
 		{/if}
@@ -408,18 +444,23 @@
 		margin-left: 6px;
 		font-size: 12px;
 	}
-	.part {
-		margin: -2px -6px;
+	.part,
+	.switch button {
 		padding: 2px 6px;
-		font-weight: 600;
 		background: none;
 		border: 0;
 		border-radius: 5px;
 	}
-	.part:hover {
+	.part {
+		margin: -2px -6px;
+		font-weight: 600;
+	}
+	.part:hover,
+	.switch button:hover {
 		background: var(--surface-1);
 	}
-	.part[aria-pressed='true'] {
+	.part[aria-pressed='true'],
+	.switch [aria-pressed='true'] {
 		background: var(--surface-1);
 		box-shadow: 0 0 0 1px var(--text-muted);
 	}
@@ -482,18 +523,34 @@
 		box-shadow: 0 0 0 2px var(--surface-2);
 	}
 
-	/* The benchmarks, a column per side. */
+	/* The benchmarks, a column per side. A cell's text is as tall as its row, so a link or a button can fill it. */
+	.benchmarks :global(tbody) {
+		line-height: 27px;
+	}
 	.each {
 		margin-top: 24px;
 	}
 	.each h2 {
 		margin: 0;
 	}
+	.view {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px 20px;
+		align-items: center;
+		margin-left: auto;
+	}
+	.switch {
+		display: flex;
+		gap: 6px;
+		padding: 3px;
+		background: var(--surface-2);
+		border-radius: 8px;
+	}
 	.legend {
 		display: flex;
 		gap: 8px;
 		align-items: center;
-		margin-left: auto;
 	}
 	.legend span {
 		width: 120px;
@@ -528,22 +585,32 @@
 		background: var(--surface-1);
 		border-bottom: 1px solid var(--grid);
 	}
-	/* The whole cell is the link. */
-	.linked a {
+	/* A link or a button that is its whole cell. */
+	.whole {
+		--pad: 8px;
 		display: block;
-		margin: 0 -8px;
-		padding: 0 8px;
-		line-height: 27px;
+		width: calc(100% + 2 * var(--pad));
+		margin: 0 calc(-1 * var(--pad));
+		padding: 0 var(--pad);
+		text-align: right;
 		text-decoration: none;
+		outline-offset: -2px;
 	}
-	.linked a:not(.muted) {
-		color: inherit;
+	button.whole {
+		background: none;
+		border: 0;
+		border-radius: 0;
 	}
-	.linked a:hover {
-		text-decoration: underline;
+	button.whole:hover {
+		box-shadow: inset 0 0 0 1px var(--text-muted);
 	}
 	.value {
-		margin-right: 10px;
+		margin-right: 6px;
+		text-decoration: none;
+	}
+	a.whole:hover,
+	.value:hover {
+		text-decoration: underline;
 	}
 	/* Many sides, closer together. */
 	.many {
@@ -555,9 +622,8 @@
 	.many .side {
 		min-width: 66px;
 	}
-	.many .linked a {
-		margin-inline: -6px;
-		padding-inline: 6px;
+	.many .whole {
+		--pad: 6px;
 	}
 
 	details {
@@ -592,7 +658,7 @@
 			overflow: hidden;
 			text-overflow: ellipsis;
 		}
-		.legend {
+		.view {
 			margin-left: 0;
 		}
 	}
