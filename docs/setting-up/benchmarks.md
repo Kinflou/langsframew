@@ -422,8 +422,7 @@ The ARM counts are the metric `instructions@aarch64-linux`, which a comparison
 can put against `instructions`. Read those ratios with care: an instruction does
 a different amount of work on each architecture, so 1.2× the instructions isn't
 1.2× the time. They show where one architecture's code does unusually badly, such
-as a benchmark far from the others' ratio. Only gate a target whose metric is in
-the ledger's `limits`, on a machine that measures it.
+as a benchmark far from the others' ratio.
 
 ### Running it yourself
 
