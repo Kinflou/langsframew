@@ -228,7 +228,7 @@ test("compile times are compared by the whole build, which comes first in the ta
 	await expect(first.locator('th')).toHaveText('total');
 	const [ratio] = (await first.locator('td[data-tip]').getAttribute('data-tip'))!.split('\n');
 	await expect(lead).toContainText(ratio);
-	await expect(first.locator('td[data-tip] a')).toHaveText(/^[\d.]+ s$/);
+	await expect(first.locator('td[data-tip] a')).toHaveText(/^[\d,.]+ s$/);
 	// Sorting leaves it there.
 	await table(page).locator('thead button').first().click();
 	await expect(first.locator('th')).toHaveText('total');
