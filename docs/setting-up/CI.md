@@ -88,8 +88,10 @@ with its inputs in its `action.yml`:
     output: reports/rust.size.json
     toolchain: ${{ steps.rust.outputs.cachekey }}   # optional
     artifacts: |
-      ffi/cdylib/x86_64-linux-release=target/release/libexample_ffi.so
-      ffi/wasm32-release=target/wasm32-unknown-unknown/release/*.wasm
+      ffi/cdylib=target/release/libexample_ffi.so
+      # One artifact for several targets, `id@target`: a column each.
+      cli@x86_64-linux=dist/x86_64-linux/example
+      cli@aarch64-linux=dist/aarch64-linux/example
 - uses: Kinflou/langsframew/.github/actions/report-rust-coverage@v0.14.0
   with:
     output: reports/rust.coverage.json
@@ -100,6 +102,9 @@ with its inputs in its `action.yml`:
     args: --workspace --release  # cargo build arguments (a clean build)
     runner: github-hosted        # the machine class; times compare per runner
 ```
+
+A size report covers every target at once: build each in its own job, then hand
+the files to one that reports them.
 
 [Conformance tests](conformance.md) (claims reports, written by your own
 runner), [Fuzzing](fuzzing.md) (`report-fuzz`, a job per target and one that

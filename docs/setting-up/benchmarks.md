@@ -111,7 +111,7 @@ comparison:
       - { source: typescript-bench, name: TypeScript, metric: instructions-opt }
 ```
 
-The site then has a **Benchmark ratios** area that lists every comparison, each
+The site then has a **Ratios** area that lists every comparison, each
 with a page of its own: here, how many times Rust's instructions TypeScript
 uses, overall and for each benchmark. A third implementation is another entry
 in `sources`, on the same page. Benchmarks are matched by key, so give the same
@@ -129,6 +129,18 @@ comparison:
     against: { source: runtime-bench, name: Direct, keys: ffi/core/** }
     sources:
       - { source: runtime-bench, name: C ABI, keys: ffi/abi/** }
+```
+
+Sizes are compared the same way, and so are the targets one report has numbers
+for (the data contract's "Targets"):
+
+```yaml
+comparison:
+  - id: cli-targets
+    title: CLI size per target
+    against: { source: cli-size, name: x86_64 Linux, metric: bytes@x86_64-linux }
+    sources:
+      - { source: cli-size, name: ARM Linux, metric: bytes@aarch64-linux }
 ```
 
 See the data contract's "Comparisons".

@@ -79,7 +79,7 @@
         },
         "Comparison": {
             "type": "object",
-            "description": "Benchmarks of the same work, compared (DATA.md \"Comparisons\").",
+            "description": "Benchmarks of the same work, or sizes of the same artifacts, compared (DATA.md \"Comparisons\").",
             "additionalProperties": false,
             "properties": {
                 "against": {
@@ -412,7 +412,7 @@
                     ]
                 },
                 "metric": {
-                    "description": "Default: \"instructions\".",
+                    "description": "Default: \"instructions\", or \"bytes\" of a size source. A target's is\n`<metric>@<target>`.",
                     "$ref": "#/$defs/Text"
                 },
                 "name": {
@@ -421,7 +421,7 @@
                 },
                 "source": {
                     "type": "string",
-                    "description": "A bench source."
+                    "description": "A bench or a size source, the same for every side."
                 }
             },
             "required": [

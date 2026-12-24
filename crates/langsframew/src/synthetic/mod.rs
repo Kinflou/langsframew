@@ -358,26 +358,25 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         )?;
     }
 
-    // size: 6 artifacts per scale
+    // size: 2 artifacts per scale, each for 3 targets
     let mut sz = Vec::new();
 
     for k in 0..scale {
         for p in ["ffi", "cli"] {
-            for t in ["x86_64-linux-release", "aarch64-linux-release", "wasm32-release"] {
-                let name = if scale > 1 { format!("{p}/{t}/v{k}") } else { format!("{p}/{t}") };
-                sz.push((name, rng.int(200_000, 9_000_000)));
+            for t in ["x86_64-linux", "aarch64-linux", "wasm32"] {
+                sz.push((format!("{p}/v{k}"), t, rng.int(200_000, 9_000_000)));
             }
         }
     }
 
     let tl = timeline(20 * scale, 12.0, rng);
     em.emit(("syn-size", "size", "Synthetic size", None), &tl, None, NONE, |_, commit, _| {
-        let mut artifacts = Map::new();
-        for (a, v) in sz.iter_mut() {
+        let mut artifacts = json!({});
+        for (a, t, v) in sz.iter_mut() {
             if rng.chance(0.2) {
                 *v = 1000.max((*v as f64 * rng.uniform(0.97, 1.04)) as i64);
             }
-            artifacts.insert(a.clone(), json!({"bytes": *v, "gzip_bytes": (*v as f64 * 0.38) as i64}));
+            artifacts[a.as_str()]["targets"][*t] = json!({"bytes": *v, "gzip_bytes": (*v as f64 * 0.38) as i64});
         }
 
         json!({"commit": commit, "toolchain": "rustc (synthetic)", "run": null, "artifacts": artifacts})
@@ -521,6 +520,11 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                    "sources": [side("syn-bench", "Wrapped".into(), "instructions", Some("suite0/bench0/**".into()))]}),
             // Twelve sides: six suites, in both sources.
             json!({"id": "suites", "title": "Suites", "note": null, "against": suites[0], "sources": suites[1..]}),
+            // The same artifacts, built for three targets.
+            json!({"id": "size-targets", "title": "Size per target", "note": null,
+                   "against": side("syn-size", "x86_64".into(), "bytes@x86_64-linux", None),
+                   "sources": [side("syn-size", "aarch64".into(), "bytes@aarch64-linux", None),
+                               side("syn-size", "wasm32".into(), "bytes@wasm32", None)]}),
         ],
         &json!([{"id": "syn", "title": "Synthetic protocol", "description": "A protocol, its runtimes and its generator.",
                  "repo": "syn"}]),

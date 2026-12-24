@@ -19,6 +19,7 @@
 	import VersionPicker from './VersionPicker.svelte';
 	import DeltaTable from './DeltaTable.svelte';
 	import MultiGrid from './MultiGrid.svelte';
+	import TargetGrid from './TargetGrid.svelte';
 	import { pickItems } from './pick';
 
 	let {
@@ -33,7 +34,7 @@
 		detail: Snippet<[Source, number]>;
 	} = $props();
 
-	const url = new UrlState(['a', 'b', 'v', 'at']);
+	const url = new UrlState(['a', 'b', 'v', 'at', 'targets', 'of']);
 	let src = $state<Source | null>(null);
 	let err = $state('');
 	let group = $state('');
@@ -57,12 +58,16 @@
 			.map((l) => idx(l))
 			.filter((x): x is number => x !== null)
 	);
-	let mode = $derived(url.get('a') !== null || url.get('b') !== null ? 'compare' : url.get('v') !== null ? 'multi' : 'chart');
+	// The metrics reported per target; `targets` in the URL is the one shown, `of` its version.
+	let perTarget = $derived([...new Set((src?.index.metrics ?? []).flatMap((m) => (m.target ? [m.metric.slice(0, -m.target.length - 1)] : [])))]);
+	let shown = $derived(perTarget.find((m) => m === url.get('targets')) ?? perTarget[0]);
+	let of = $derived(idx(url.get('of')) ?? src?.latest() ?? 0);
+	let mode = $derived(url.get('a') !== null || url.get('b') !== null ? 'compare' : url.get('v') !== null ? 'multi' : url.get('targets') !== null && perTarget.length ? 'targets' : 'chart');
 
 	// Anything referenced from the URL gets its chunk (and the opened one its shard).
 	$effect(() => {
 		if (!src) return;
-		for (const v of [a, b, at, ...vs]) if (v !== null) src.loadVersion(v);
+		for (const v of [a, b, at, ...vs, ...(mode === 'targets' ? [of] : [])]) if (v !== null) src.loadVersion(v);
 	});
 
 	let items = $derived(src ? pickItems(src) : []);
@@ -79,14 +84,15 @@
 	function setMode(m: string) {
 		if (!src) return;
 		const last = src.latest();
-		if (m === 'chart') url.set({ a: null, b: null, v: null });
+		if (m === 'chart') url.set({ a: null, b: null, v: null, targets: null, of: null });
+		else if (m === 'targets') url.set({ a: null, b: null, v: null, targets: shown });
 		else if (m === 'compare') {
 			const rel = src.releaseIdx.filter((r) => r < last);
 			const aa = a ?? (rel.length ? rel.at(-1)! : Math.max(0, last - 1));
-			url.set({ a: label(aa), b: label(b ?? last), v: null });
+			url.set({ a: label(aa), b: label(b ?? last), v: null, targets: null, of: null });
 		} else {
 			const pick = vs.length ? vs : src.releaseIdx.length ? [...src.releaseIdx, last] : [Math.max(0, last - 4), last];
-			url.set({ a: null, b: null, v: [...new Set(pick)].map(label).join(',') });
+			url.set({ a: null, b: null, v: [...new Set(pick)].map(label).join(','), targets: null, of: null });
 		}
 	}
 	function allReleases() {
@@ -124,6 +130,9 @@
 		>Compare A / B</button
 	>
 	<button role="tab" class:on={mode === 'multi'} aria-selected={mode === 'multi'} onclick={() => setMode('multi')}>N versions</button>
+	{#if perTarget.length}
+		<button role="tab" class:on={mode === 'targets'} aria-selected={mode === 'targets'} onclick={() => setMode('targets')}>Targets</button>
+	{/if}
 </div>
 
 <div class="row">
@@ -153,6 +162,19 @@
 	{:else}
 		<p class="muted">Pick two versions.</p>
 	{/if}
+{:else if mode === 'targets'}
+	<div class="row">
+		{#if perTarget.length > 1}
+			<label>metric
+				<select value={shown} onchange={(e) => url.set({ targets: e.currentTarget.value })}>
+					{#each perTarget as m (m)}<option value={m}>{m}</option>{/each}
+				</select>
+			</label>
+		{/if}
+		<span>version</span>
+		<VersionPicker name="of" {items} value={label(of)} onpick={(l) => url.set({ of: l })} />
+	</div>
+	<TargetGrid {src} vi={of} metric={shown} {group} {text} />
 {:else}
 	{#if mode === 'multi'}
 		<div class="row">

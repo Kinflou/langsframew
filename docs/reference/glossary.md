@@ -51,8 +51,8 @@ history and the GitHub API; it never runs a test.
 
 ### Comparison
 
-Benchmarks declared to measure the same work, in two or more
-[sources](#source) or in parts of one: each side's numbers are shown as
+Benchmarks declared to measure the same work, or sizes of the same artifacts, in
+two or more [sources](#source) or in parts of one: each side's numbers are shown as
 multiples of one side's, the reference (for Comline, the TypeScript runtime
 against the Rust one). Set in `sources.yaml`; a source no comparison names
 isn't compared.

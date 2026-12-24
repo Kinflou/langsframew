@@ -137,8 +137,9 @@ pub fn card_summary(index: &Value, cols: &Cols) -> Value {
             ("total executions".into(), vs.iter().map(|&v| total(&execs, v)).collect(), b)
         }
         "size" => {
-            let bytes = rows(&|m| m["metric"] == "bytes");
-            let artifacts = ms.iter().map(|m| m["key"].as_str()).collect::<HashSet<_>>().len();
+            // An artifact is counted once per target it's built for, and not once it's gone.
+            let bytes = rows(&|m| m["metric"].as_str().is_some_and(|m| m == "bytes" || m.starts_with("bytes@")));
+            let artifacts = bytes.iter().filter(|&&i| num(i, last).is_some()).count();
             let b = badge(format!("{} in {artifacts} artifacts", fmt_unit(total(&bytes, last), "bytes")), "");
 
             ("total bytes, all artifacts".into(), vs.iter().map(|&v| total(&bytes, v)).collect(), b)
@@ -219,7 +220,7 @@ pub fn read_json(path: &Path) -> std::io::Result<Value> {
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
 
-/// A bench source's numbers at its latest version, by metric and key.
+/// A bench or size source's numbers at its latest version, by metric and key.
 type Bench = HashMap<String, HashMap<String, f64>>;
 
 fn latest(index: &Value, cols: &Cols) -> Bench {
@@ -282,6 +283,7 @@ fn ratios(benches: &HashMap<String, Bench>, comparisons: &[Value]) -> Map<String
             let mean = (logs.iter().sum::<f64>() / logs.len() as f64).exp();
             let metric = side["metric"].as_str().expect("a metric");
 
+            // Sizes improve the way benchmarks do.
             json!({"ratio": (mean * 1e6).round() / 1e6, "keys": logs.len(), "better": better("bench", metric, "number")})
         };
 
@@ -310,7 +312,7 @@ pub fn write_summary(out: &Path, entries: &[Value], comparisons: &[Value]) -> st
             .collect();
         let id = e["id"].as_str().expect("an id");
 
-        if e["kind"] == "bench" {
+        if e["kind"] == "bench" || e["kind"] == "size" {
             benches.insert(id.to_string(), latest(&index, &cols));
         }
 

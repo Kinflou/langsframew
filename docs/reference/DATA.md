@@ -157,13 +157,15 @@ list, is a bad sources file: the site's title is under `site`.
 
 ### Comparisons
 
-A comparison says which benchmarks measure the same work, so that dividing
-one's numbers by another's means something. Nothing is compared unless it is
-declared here: publishing benchmarks doesn't make a source comparable.
+A comparison says which benchmarks measure the same work, or which sizes are of
+the same artifact, so that dividing one's numbers by another's means something.
+Nothing is compared unless it is declared here: publishing benchmarks doesn't
+make a source comparable.
 
 It has two or more sides: `against`, the reference, and each of `sources`. A
-side is a bench source, the `metric` read from it, and a `name` for what it is
-there ("Rust", "C ABI"). Its ratio is its number over the reference's, per
+side is a bench or a size source, the `metric` read from it (default:
+`instructions`, or `bytes` of a size source), and a `name` for what it is there
+("Rust", "C ABI"). The sides are all of bench sources, or all of size sources. Its ratio is its number over the reference's, per
 benchmark. A comparison is one page, `/ratio/<id>/`, with every side on it;
 a reader can pick another side as the reference there.
 
@@ -183,10 +185,14 @@ This is how a source is compared with itself: one route through the code
 against another, or an option against none (`observers/*/events` against
 `observers/*/none`). Sides of one source are always at the same version.
 
+One target against another needs no `keys`: a report has the same key for each
+(see "Targets"), so the sides differ in their `metric`, such as
+`bytes@wasm32` against `bytes@x86_64-linux`.
+
 There can be any number of comparisons, and a source can be in several. Ids
 are distinct, and so are the names within a comparison; no two of its sides
 have the same source, `keys` and `metric`. Every side must be a declared bench
-source; anything else is a bad sources file. A side stays on the site when it
+or size source; anything else is a bad sources file. A side stays on the site when it
 is unpublished or has no benchmark in common with the reference, and says so.
 The collector warns when a side's source is published but has nothing of its
 `metric` and `keys` at the newest version.
@@ -281,7 +287,7 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 10,
+  "format": 11,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
   "site": { "title": "Example Observatory" },
@@ -406,7 +412,7 @@ sources file's order, and `members` is the file's path.
               { "id": "unreleased", "tag": null, "date": null, "chunk": "…" } ],
   "releases": "sources/runtime-bench/releases.<hash>.json",
   "metrics": [ { "key": "rpc/answer", "metric": "instructions",
-                 "unit": "instructions", "type": "number",
+                 "unit": "instructions", "type": "number", "target": null,
                  "group": "rpc", "param": null, "better": "lower" } ],
   "features": null,
   "ledger": [ { "kind": "accepted", "pr": 76, "bench": "framing/decode/jsonrpc@1/16",
@@ -430,6 +436,9 @@ sources file's order, and `members` is the file's path.
 - `better` is `"higher"`, `"lower"` or `null`: which direction is an improvement
   (see "Which way is better"). `null` for `verdict` and `state` rows,
   and for a number that is neither.
+
+- `target` is what the value was built for, when it is reported per target (see
+  "Targets"); `null` otherwise.
 
 - `unit` is `null` for `verdict` and `state` rows. Fuzz units: `executions`,
   `inputs` (corpus), `findings`, `s` (seconds), `cases`. A format-2 bench
@@ -492,6 +501,29 @@ or two are compared in detail.
 
 
 ## Kinds
+
+
+### Targets
+
+A `bench` or `size` report may say what a number was built for, so that one
+report, at one commit, has the same benchmark or artifact for several targets.
+The numbers go under `targets`, by the target's name, in a bench metric or in an
+artifact:
+
+```json
+{ "benches": { "rpc/answer": { "instructions": { "targets": {
+    "x86_64-linux": { "value": 4718 }, "wasm32": { "value": 6102, "spread": 0.0044 } } } } } }
+```
+
+- **Each is a metric of its own,** `<metric>@<target>` (`instructions@wasm32`,
+  `bytes@wasm32`), under the one key, with the target in the index's `target`.
+  A ledger's `limits` and a comparison's `metric` name it so. The site has a
+  table with a column per target.
+- **A number without a target** may stand beside them, under the metric's own
+  name.
+- **A name** isn't empty and has no `/` or `@`. A bench metric has a `runner` or
+  `targets`, not both. A report that breaks either rule doesn't parse.
+- **Don't put the target in the key.** Keys are what the same work is matched by.
 
 
 ### `bench`
@@ -985,13 +1017,20 @@ Input (`<name>.size.json`):
 }
 ```
 
-`<id>` names the artifact and how it was built, path-like
-(`ffi/cdylib/x86_64-linux-release`, `ffi/wasm32-release`, `cli/x86_64-linux-release`).
+`<id>` names the artifact, path-like (`ffi/cdylib`, `cli`). What it was built
+for goes in `targets` (see "Targets"), whose values have the same two fields:
 
-- Metric rows: `key` = artifact id, `metric` ∈ `bytes`, `gzip_bytes`, `unit` =
-  `"bytes"`, `type` = `"number"`. Lower is better.
+```json
+{ "artifacts": { "cli": { "targets": {
+    "x86_64-linux": { "bytes": 42165328, "gzip_bytes": 12363451 },
+    "aarch64-linux": { "bytes": 39874112, "gzip_bytes": 11820934 } } } } }
+```
 
-- Shard: `{ "artifacts": { "<id>": { "bytes", "gzip_bytes" } } }`.
+- Metric rows: `key` = artifact id, `metric` ∈ `bytes`, `gzip_bytes`, each with
+  `@<target>` for a target's, `unit` = `"bytes"`, `type` = `"number"`. Lower is
+  better.
+
+- Shard: `{ "artifacts": { "<id>": { "bytes"?, "gzip_bytes"?, "targets"?: { "<target>": { "bytes", "gzip_bytes" } } } } }`.
 
 
 ### `compile`

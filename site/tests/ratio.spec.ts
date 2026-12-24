@@ -167,3 +167,32 @@ test("with few sides a cell has both, and its instructions link to the benchmark
 	await cell.getByRole('link').click();
 	await expect(page).toHaveURL(/\/bench\/syn-bench-ts\/\?s=/);
 });
+
+test('sizes are compared too, per target', async ({ page }) => {
+	test.skip(!comparisons.some((c) => c.id === 'size-targets'), 'not the synthetic dataset');
+	await page.goto('ratio/size-targets/');
+	await expect(page.getByTestId('ratio-lead')).toContainText(/the bytes of x86_64, over \d+ artifacts?\./);
+	const cell = table(page).locator('tbody td').first();
+	await expect(cell).toHaveText(/^[\d.]+ [KM]B$/);
+	await cell.locator('a').click();
+	await expect(page).toHaveURL(/\/size\/syn-size\/\?s=/);
+});
+
+test('a source reported per target has a column for each, at one version', async ({ page }) => {
+	test.skip(!comparisons.some((c) => c.id === 'size-targets'), 'not the synthetic dataset');
+	await page.goto('size/syn-size/');
+	await page.getByRole('tab', { name: 'Targets' }).click();
+	const grid = page.getByTestId('target-grid');
+	await expect(grid.locator('thead th')).toHaveText(['artifact', 'aarch64-linux', 'wasm32', 'x86_64-linux']);
+	const first = grid.locator('tbody td.num').first();
+	await expect(first).toHaveText(/^[\d.]+ [KM]B$/);
+	const bytes = await first.innerText();
+	await page.getByLabel('metric').selectOption('gzip_bytes');
+	await expect(page).toHaveURL(/[?&]targets=gzip_bytes(&|$)/);
+	await expect(first).not.toHaveText(bytes);
+
+	// A source without targets has no such tab.
+	await page.goto('bench/syn-bench/');
+	await expect(page.getByRole('tab', { name: 'History' })).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'Targets' })).toHaveCount(0);
+});
