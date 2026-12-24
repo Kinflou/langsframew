@@ -95,11 +95,14 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         for (name, v, opt) in ts.iter_mut() {
             *v = drift(rng, *v);
             let opt_v = 10.max((*v as f64 * *opt) as i64);
-            benches.insert(
-                name.clone(),
-                json!({"instructions": {"value": *v, "spread": spread(rng)},
-                       "instructions-opt": {"value": opt_v, "spread": spread(rng)}}),
-            );
+            let mut metrics = json!({"instructions": {"value": *v, "spread": spread(rng)},
+                                     "instructions-opt": {"value": opt_v, "spread": spread(rng)}});
+            // Its own benchmarks on a second target too, beside the counts without one.
+            if name.starts_with("ts") {
+                metrics["instructions"]["targets"] = json!({"aarch64-linux": {"value": *v * (9 + *v % 5) / 10}});
+            }
+
+            benches.insert(name.clone(), metrics);
         }
 
         json!({"commit": commit, "toolchain": "node (synthetic)", "benches": benches})
@@ -532,6 +535,10 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                    "sources": [side("syn-bench", "Wrapped".into(), "instructions", Some("suite0/bench0/**".into()))]}),
             // Twelve sides: six suites, in both sources.
             json!({"id": "suites", "kind": "bench", "title": "Suites", "note": null, "against": suites[0], "sources": suites[1..]}),
+            // The same benchmarks on another architecture.
+            json!({"id": "arm", "kind": "bench", "title": "ARM", "note": null,
+                   "against": side("syn-bench-ts", "x86_64".into(), "instructions", None),
+                   "sources": [side("syn-bench-ts", "aarch64".into(), "instructions@aarch64-linux", None)]}),
             // The same artifacts, built for three targets.
             json!({"id": "size-targets", "kind": "size", "title": "Size per target", "note": null,
                    "against": side("syn-size", "x86_64".into(), "bytes@x86_64-linux", None),

@@ -367,7 +367,67 @@ jobs:
   bench. The gate's step fails when the gate does, so give yours
   `if: ${{ !cancelled() && steps.<id>.outputs.report }}`.
 
-Both run `langsframew report rust-bench`, which you can also run yourself:
+### Several targets
+
+To count the same benchmarks on another architecture, bench them there with
+`built-for`, and merge the reports before publishing them. This adds ARM to the
+counts of the job above, whose history, limits and comparisons stay as they are:
+
+```yaml
+jobs:
+  report:
+    strategy:
+      matrix:
+        include:
+          - { name: x86_64, runner: ubuntu-24.04 }   # no `built-for`: the counts as they were
+          - { name: arm, runner: ubuntu-24.04-arm, built-for: aarch64-linux }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
+      - uses: Kinflou/langsframew/.github/actions/report-rust-bench@v0.16.0
+        with:
+          output: ${{ matrix.name }}.json
+          targets: comline-core parser_instructions
+          built-for: ${{ matrix.built-for }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: counts-${{ matrix.name }}
+          path: ${{ matrix.name }}.json
+
+  publish:
+    needs: report
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: counts-*
+          merge-multiple: true
+          path: counts
+      - uses: Kinflou/langsframew/.github/actions/merge-reports@v0.16.0
+        with:
+          reports: counts/x86_64.json counts/arm.json
+          output: reports/core.bench.json
+      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.16.0
+        with:
+          reports: reports/core.bench.json
+```
+
+The ARM counts are the metric `instructions@aarch64-linux`, which a comparison
+can put against `instructions`. Read those ratios with care: an instruction does
+a different amount of work on each architecture, so 1.2× the instructions isn't
+1.2× the time. They show where one architecture's code does unusually badly, such
+as a benchmark far from the others' ratio. Only gate a target whose metric is in
+the ledger's `limits`, on a machine that measures it.
+
+### Running it yourself
+
+Both actions run `langsframew report rust-bench`, which you can also run yourself:
 bench with `cargo bench --bench <target> -- --save-summary=json`, then name
 Gungraun's output directory with `--gungraun` (`target/gungraun`) and
 Criterion's with `--criterion` (`target/criterion`).

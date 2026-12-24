@@ -104,7 +104,9 @@ with its inputs in its `action.yml`:
 ```
 
 A size report covers every target at once: build each in its own job, then hand
-the files to one that reports them.
+the files to one that reports them. Benchmarks are counted on a machine per
+target, and `merge-reports` makes one report of them (see
+[Benchmarks](benchmarks.md), "Several targets").
 
 [Conformance tests](conformance.md) (claims reports, written by your own
 runner), [Fuzzing](fuzzing.md) (`report-fuzz`, a job per target and one that

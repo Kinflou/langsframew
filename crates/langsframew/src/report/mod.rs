@@ -5,6 +5,7 @@ pub mod bench;
 pub mod compile;
 pub mod coverage;
 pub mod fuzz;
+pub mod merge;
 pub mod size;
 
 //

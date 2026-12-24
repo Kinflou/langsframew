@@ -1,0 +1,31 @@
+name: Merge reports
+description: >
+  Write one `bench` or `size` report from several of the same commit, each
+  measured on a machine of its own (DATA.md, "Targets"): everything they have,
+  under the same benchmarks and artifacts. Publish the file with
+  `publish-report`.
+
+inputs:
+  reports:
+    description: >
+      The report files, space-separated. They have the same `commit` and
+      `toolchain`, and don't disagree on a number.
+    required: true
+  output:
+    description: The report file to write, e.g. `reports/rust.bench.json`.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/../install.sh"
+    - shell: bash
+      env:
+        REPORTS: ${{ inputs.reports }}
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        # shellcheck disable=SC2086 # reports are space-separated on purpose
+        langsframew report merge --output "$OUTPUT" $REPORTS

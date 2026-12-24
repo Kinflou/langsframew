@@ -533,12 +533,15 @@ artifact:
 - **Each is a metric of its own,** `<metric>@<target>` (`instructions@wasm32`,
   `bytes@wasm32`), under the one key, with the target in the index's `target`.
   A ledger's `limits` and a comparison's `metric` name it so. The site has a
-  table with a column per target.
+  table with a column per target, after one for the number without a target.
 - **A number without a target** may stand beside them, under the metric's own
   name.
 - **A name** isn't empty and has no `/` or `@`. A bench metric has a `runner` or
   `targets`, not both. A report that breaks either rule doesn't parse.
 - **Don't put the target in the key.** Keys are what the same work is matched by.
+- **Measured on a machine each,** the targets' reports become one with
+  `langsframew report merge` (the `merge-reports` action). They have the same
+  `commit` and `toolchain`, and don't disagree on a number.
 
 
 ### `bench`

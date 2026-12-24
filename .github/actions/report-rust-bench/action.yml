@@ -25,6 +25,14 @@ inputs:
       are only comparable per runner). Use `github-hosted` for GitHub's
       runners and a stable name for your own.
     default: github-hosted
+  built-for:
+    description: >
+      The target the benchmarks are built for (`aarch64-linux`), when another
+      machine reports the same benchmarks for another: their counts go under
+      it (DATA.md, "Targets"), for `merge-reports` to put beside the others.
+      Empty for counts without a target. Not with `wall-time`, which has
+      `runner`.
+    default: ''
   rewrite-ids:
     description: >
       A command that rewrites the report's benchmark ids, given the report's
@@ -45,6 +53,7 @@ runs:
         TARGETS: ${{ inputs.targets }}
         WALL_TIME: ${{ inputs.wall-time }}
         RUNNER_LABEL: ${{ inputs.runner }}
+        BUILT_FOR: ${{ inputs.built-for }}
         REWRITE_IDS: ${{ inputs.rewrite-ids }}
       run: |
         tmp="$RUNNER_TEMP/langsframew-bench"

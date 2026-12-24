@@ -4,6 +4,7 @@
 # gate-rust-bench: each Gungraun target in $TARGETS (`<package> <bench>` per
 # line), with its summaries in $GUNGRAUN_HOME, then $WALL_TIME, a command
 # that benches wall time with Criterion into $CRITERION_HOME, when it's set.
+# The counts are $BUILT_FOR's, when that's set.
 # With `--known`, it skips the targets the checkout's `cargo metadata`
 # doesn't list (a base from before they were added), and when that leaves
 # none, or the checkout doesn't use Gungraun, it writes no report.
@@ -71,5 +72,8 @@ if [ -n "${WALL_TIME-}" ]; then
   eval "$WALL_TIME"
   echo "::endgroup::"
   args+=(--criterion "$CRITERION_HOME" --runner "$RUNNER_LABEL")
+fi
+if [ -n "${BUILT_FOR-}" ]; then
+  args+=(--built-for "$BUILT_FOR")
 fi
 langsframew report rust-bench "${args[@]}"
