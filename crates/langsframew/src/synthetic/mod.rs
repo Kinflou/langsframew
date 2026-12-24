@@ -500,9 +500,15 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         out,
         &em.entries,
         &json!({"title": "Synthetic Observatory"}),
-        &[json!({"title": "Runtime", "note": "Counted after JIT warm-up.",
-                 "source": {"source": "syn-bench-ts", "name": "TypeScript", "metric": "instructions-opt"},
-                 "against": {"source": "syn-bench", "name": "Rust", "metric": "instructions"}})],
+        &[
+            json!({"id": "syn-bench-ts/syn-bench", "title": "Runtime", "note": "Counted after JIT warm-up.",
+                   "source": {"source": "syn-bench-ts", "name": "TypeScript", "metric": "instructions-opt", "keys": null},
+                   "against": {"source": "syn-bench", "name": "Rust", "metric": "instructions", "keys": null}}),
+            // Within one source: three payload sizes, through two benchmarks.
+            json!({"id": "routes", "title": "Route", "note": null,
+                   "source": {"source": "syn-bench", "name": "Wrapped", "metric": "instructions", "keys": "suite0/bench0/**"},
+                   "against": {"source": "syn-bench", "name": "Direct", "metric": "instructions", "keys": "suite0/bench1/**"}}),
+        ],
         &json!([{"id": "syn", "title": "Synthetic protocol", "description": "A protocol, its runtimes and its generator.",
                  "repo": "syn"}]),
         &json!([{"id": "wire", "description": "Wire features × runtimes.", "project": "syn"},

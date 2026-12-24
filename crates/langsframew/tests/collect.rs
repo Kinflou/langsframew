@@ -728,7 +728,7 @@ fn unpublished_path_missing() {
 #[test]
 fn manifest() {
     let m = read(&out().join("manifest.json"));
-    assert_eq!(m["format"], 9);
+    assert_eq!(m["format"], 10);
     assert_eq!(
         strs(&m["sources"], "id"),
         json!(["bench", "wire", "claims", "fuzz", "gone"]).as_array().unwrap().clone()
@@ -1324,18 +1324,23 @@ fn comparisons() {
                     "sources": [{"source": "ts", "name": "TypeScript", "metric": "instructions-opt", "note": "Warm."},
                                 {"source": "go"}]});
     let other = json!({"title": "Runtime", "against": {"source": "ts"}, "sources": [{"source": "go"}]});
-    let rust = json!({"source": "rust", "name": "Rust", "metric": "instructions"});
-    let go = json!({"source": "go", "name": "GO", "metric": "instructions"});
+    let rust = json!({"source": "rust", "name": "Rust", "metric": "instructions", "keys": null});
+    let go = json!({"source": "go", "name": "GO", "metric": "instructions", "keys": null});
+    let abi = json!({"title": "Core", "against": {"source": "rust", "name": "Direct", "keys": "ffi/core/**"},
+                     "sources": [{"id": "c-abi", "source": "rust", "name": "C ABI", "keys": "ffi/abi/**"}]});
 
-    let c = config(&with(&doc, "comparison", json!([ok, other])).to_string()).unwrap();
+    let c = config(&with(&doc, "comparison", json!([ok, other, abi])).to_string()).unwrap();
     assert_eq!(
         Value::from(c.comparisons),
         json!([
-            {"title": "Runtime", "against": rust, "note": "Warm.",
-             "source": {"source": "ts", "name": "TypeScript", "metric": "instructions-opt"}},
-            {"title": "Runtime", "against": rust, "note": null, "source": go},
-            {"title": "Runtime", "against": {"source": "ts", "name": "TS", "metric": "instructions"}, "note": null,
-             "source": go},
+            {"id": "ts/rust", "title": "Runtime", "against": rust, "note": "Warm.",
+             "source": {"source": "ts", "name": "TypeScript", "metric": "instructions-opt", "keys": null}},
+            {"id": "go/rust", "title": "Runtime", "against": rust, "note": null, "source": go},
+            {"id": "go/ts", "title": "Runtime", "note": null, "source": go,
+             "against": {"source": "ts", "name": "TS", "metric": "instructions", "keys": null}},
+            {"id": "c-abi", "title": "Core", "note": null,
+             "source": {"source": "rust", "name": "C ABI", "metric": "instructions", "keys": "ffi/abi/**"},
+             "against": {"source": "rust", "name": "Direct", "metric": "instructions", "keys": "ffi/core/**"}},
         ])
     );
 
@@ -1350,7 +1355,13 @@ fn comparisons() {
         json!([with(&ok, "sources", json!([{"source": "rust"}]))]), // against itself
         json!([with(&ok, "sources", json!([{"source": "ts", "metric": ""}]))]),
         json!([with(&ok, "sources", json!([{"source": "ts", "note": 1}]))]),
-        json!([ok, ok]), // a pair twice
+        json!([ok, ok]),                                                                   // a pair twice
+        json!([abi, abi]),                                                                 // an id twice
+        json!([with(&abi, "sources", json!([{"source": "rust", "keys": "ffi/abi/**"}]))]), // within a source, no id
+        json!([with(&abi, "sources", json!([{"id": "x", "source": "rust", "keys": "ffi/core/**"}]))]), // the same keys
+        json!([with(&abi, "sources", json!([{"id": "x", "source": "rust", "keys": "ffi/abi"}]))]), // no wildcard
+        json!([with(&abi, "sources", json!([{"id": "x", "source": "rust", "keys": "*/abi/*"}]))]), // two
+        json!([with(&abi, "sources", json!([{"id": "X", "source": "rust", "keys": "ffi/abi/**"}]))]), // a bad id
     ] {
         assert!(config(&with(&doc, "comparison", c.clone()).to_string()).is_err(), "{c}");
     }

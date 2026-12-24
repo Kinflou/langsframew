@@ -51,7 +51,8 @@ history and the GitHub API; it never runs a test.
 
 ### Comparison
 
-A declared pair of benchmark [sources](#source) that measure the same work:
+A declared pair of benchmark [sources](#source), or of two parts of one, that
+measure the same work:
 one's numbers are shown as multiples of the other's, the reference (for
 Comline, the TypeScript runtime against the Rust one). Set in `sources.yaml`;
 a source no comparison names isn't compared.

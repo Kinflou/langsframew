@@ -42,6 +42,9 @@ import "list"
 				against: true & list.Contains(_ids.benches, c.against.source)
 				for s in c.sources {
 					"source \(s.source)": true & list.Contains(_ids.benches, s.source)
+					if s.source == c.against.source {
+						"\(s.source) against itself has an id": true & (s.id != _|_)
+					}
 				}
 			}
 		}
@@ -65,7 +68,9 @@ import "list"
 		sources: [for s in source {s.id}] & list.UniqueItems()
 		components: [for c in component {c.id}] & list.UniqueItems()
 		benches: [for s in source if s.kind == "bench" {s.id}]
-		pairs: [for c in comparison for s in c.sources {"\(s.source)/\(c.against.source)"}] & list.UniqueItems()
+		pairs: [for c in comparison for s in c.sources {
+			[if s.id != _|_ {s.id}, "\(s.source)/\(c.against.source)"][0]
+		}] & list.UniqueItems()
 		fuzzers: [for s in source if s.kind == "fuzz" {s.id}]
 	}
 }
@@ -175,6 +180,10 @@ _reported: {
 #ComparedSource: {
 	_side
 
+	// Its page's address. Default: "<source>/<against's source>"; needed
+	// within one source, or when two pairs have the same sources.
+	id?: #Id
+
 	// What to know when reading its ratios.
 	note?: string | null
 }
@@ -186,4 +195,7 @@ _side: {
 	name?: #Text
 	// Default: "instructions".
 	metric?: #Text
+	// Which of its keys, with one `*` or `**`: the sides are matched by what
+	// it stands for. Default: every key, matched whole.
+	keys?: =~"^[^*]*\\*{1,2}[^*]*$"
 }

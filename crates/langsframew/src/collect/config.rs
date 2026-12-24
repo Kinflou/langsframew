@@ -454,7 +454,20 @@ fn site_config(p: Option<&Value>) -> Result<Value, ConfigError> {
     Ok(json!({"title": title}))
 }
 
-/// One side of a comparison: a bench source, what to call it, and its metric.
+/// What a side's `keys` pattern leaves of a key: the text its one `*` (within a
+/// `/` segment) or `**` (across them) stands for, which is what the two sides
+/// are matched by. `None` when the key isn't the side's. Without a pattern,
+/// every key, whole.
+pub(super) fn work<'a>(keys: Option<&str>, key: &'a str) -> Option<&'a str> {
+    let Some(keys) = keys else { return Some(key) };
+    let (before, after) = keys.split_once('*')?;
+    let (after, across) = after.strip_prefix('*').map_or((after, false), |a| (a, true));
+    let work = key.strip_prefix(before)?.strip_suffix(after)?;
+
+    (!work.is_empty() && (across || !work.contains('/'))).then_some(work)
+}
+
+/// One side of a comparison: a bench source, what to call it, its metric, and which of its keys.
 fn side(t: &Map<String, Value>, sources: &[Source], what: &str) -> Result<Value, ConfigError> {
     let bad = |e: &str| ConfigError(format!("{what}: {e}"));
     let src = t.get("source").and_then(|id| sources.iter().find(|s| *id == s.id.as_str()));
@@ -465,8 +478,16 @@ fn side(t: &Map<String, Value>, sources: &[Source], what: &str) -> Result<Value,
         Some(_) => Err(bad(&format!("`{k}` is a non-empty string"))),
     };
 
+    let keys = text("keys", Value::Null)?;
+    if let Some(k) = keys.as_str() {
+        let wild = k.matches('*').count();
+        if wild != 1 && !(wild == 2 && k.contains("**")) {
+            return Err(bad(&format!("`keys` {k:?} must have one `*` or `**`")));
+        }
+    }
+
     Ok(json!({"source": src.id, "name": text("name", src.title.clone())?,
-              "metric": text("metric", "instructions".into())?}))
+              "metric": text("metric", "instructions".into())?, "keys": keys}))
 }
 
 /// `comparison` (DATA.md "Comparisons"), as one entry per pair of sources, in the file's order.
@@ -493,17 +514,26 @@ fn comparisons(doc: &Value, sources: &[Source]) -> Result<Vec<Value>, ConfigErro
                 Some(_) => return Err(bad("`note` is a string")),
             };
 
-            if source["source"] == against["source"] {
+            let within = source["source"] == against["source"];
+            if within && source["keys"] == against["keys"] && source["metric"] == against["metric"] {
                 return Err(bad(&format!("{} is compared against itself", source["source"])));
             }
-            let same =
-                |x: &Value| x["source"]["source"] == source["source"] && x["against"]["source"] == against["source"];
-            if out.iter().any(same) {
-                let (a, b) = (&source["source"], &against["source"]);
-                return Err(bad(&format!("{a} against {b} is declared twice")));
-            }
 
-            out.push(json!({"title": title, "source": source, "against": against, "note": note}));
+            let taken = |id: &str| out.iter().any(|x| x["id"] == id);
+            let id = if s.contains_key("id") {
+                id(s, &what, taken)?
+            } else if within {
+                return Err(bad(&format!("{} against itself needs an `id`", source["source"])));
+            } else {
+                let id =
+                    format!("{}/{}", s["source"].as_str().expect("an id"), against["source"].as_str().expect("an id"));
+                if taken(&id) {
+                    return Err(bad(&format!("{id} is declared already: give this one an `id`")));
+                }
+                id
+            };
+
+            out.push(json!({"id": id, "title": title, "source": source, "against": against, "note": note}));
         }
     }
 

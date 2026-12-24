@@ -1,5 +1,5 @@
 <script lang="ts">
-	// /ratio/: every declared comparison as a card; `?other=&ref=` names one and opens it.
+	// /ratio/: every declared comparison as a card; `?pair=<id>` opens one, `other` and `ref` pick its sides' versions.
 	import { onMount } from 'svelte';
 	import RatioCards from '#lib/RatioCards.svelte';
 	import { UrlState } from '#lib/url.svelte.ts';
@@ -7,9 +7,9 @@
 	import VirtualTable from '#lib/VirtualTable.svelte';
 	import { pickItems } from '#lib/pick.ts';
 	import { page } from '$app/state';
-	import { fmtNum, fmtRatio, errText, inGroup, loadManifest, openSource, betterOf, pairId, pairLabel, pairUnit, RATIOS, ratioText, type Manifest, type Source, under } from '#lib/data.svelte.ts';
+	import { fmtNum, fmtRatio, errText, inGroup, loadManifest, openSource, betterOf, pairLabel, RATIOS, ratioText, unitOf, workOf, type Manifest, type Source, under } from '#lib/data.svelte.ts';
 
-	const url = new UrlState(['ref', 'other', 'metric']);
+	const url = new UrlState(['pair', 'ref', 'other', 'metric']);
 
 	let manifest = $state<Manifest | null>(null);
 	let err = $state('');
@@ -37,15 +37,19 @@
 	}
 	let pairs = $derived(manifest?.comparisons ?? []);
 	/** Whether the URL names a comparison: without one, the page lists them all. */
-	let named = $derived(!!url.get('other') || !!url.get('ref'));
-	/** The declared pair the URL names (either side may be left out); undefined when it names none, or one that isn't declared. */
+	let named = $derived(!!url.get('pair') || !!url.get('other') || !!url.get('ref'));
+	/** The declared pair the URL names, by its id or by its sides' sources (either may be left out); undefined when it names none, or one that isn't declared. */
 	let pair = $derived.by(() => {
 		if (!named) return undefined;
+		const id = url.get('pair');
+		if (id) return pairs.find((c) => c.id === id);
 		const [other, ref] = [parse(url.get('other'))?.[0], parse(url.get('ref'))?.[0]];
 		return pairs.find((c) => (!other || c.source.source === other) && (!ref || c.against.source === ref));
 	});
 	let refId = $derived(pair?.against.source ?? '');
 	let otherId = $derived(pair?.source.source ?? '');
+	/** Both sides are of one source: one version picker sets both, so they are always of the same commit. */
+	let within = $derived(!!pair && refId === otherId);
 	/** The pair's sides without a published report. */
 	let missing = $derived(
 		pair ? [pair.source, pair.against].filter((x) => manifest!.sources.find((s) => s.id === x.source)?.status !== 'ok') : []
@@ -53,7 +57,7 @@
 
 	// Load whatever the URL names.
 	$effect(() => {
-		for (const id of [refId, otherId]) {
+		for (const id of new Set([refId, otherId])) {
 			if (!id || missing.length || loaded[id]) continue;
 			openSource(id).then(
 				(s) => (loaded[id] = s),
@@ -75,13 +79,14 @@
 		if (m && otherMetrics.includes(m)) return m;
 		return pair?.source.metric ?? '';
 	});
-	let refMetric = $derived(pair?.against.metric ?? '');
+	/** The reference's, which follows a pick when the sides are one source's and declared the same. */
+	let refMetric = $derived(within && pair!.source.metric === pair!.against.metric ? metric : (pair?.against.metric ?? ''));
 	/** Which way the metric improves. */
 	let better = $derived.by(() => {
 		const m = otherSrc?.index.metrics.find((m) => m.metric === metric);
 		return m ? betterOf(m, 'bench') : null;
 	});
-	let refV = $derived(versionOf(refSrc, url.get('ref')));
+	let refV = $derived(versionOf(refSrc, url.get(within ? 'other' : 'ref')));
 	let otherV = $derived(versionOf(otherSrc, url.get('other')));
 
 	$effect(() => {
@@ -90,11 +95,10 @@
 	});
 
 	function pickPair(id: string) {
-		const c = pairs.find((c) => pairId(c) === id)!;
-		url.set({ other: c.source.source, ref: c.against.source, metric: null });
+		url.set({ pair: id, other: null, ref: null, metric: null });
 	}
 	function pickVersion(side: 'ref' | 'other', label: string) {
-		url.set({ [side]: `${side === 'ref' ? refId : otherId}:${label}` });
+		url.set({ pair: pair!.id, [side]: `${side === 'ref' ? refId : otherId}:${label}` });
 	}
 
 	interface Row {
@@ -124,22 +128,24 @@
 		if (!ready || !refSrc || !otherSrc || refV === null || otherV === null) return { rows, onlyRef, onlyOther };
 		void refSrc.rev, otherSrc.rev, metric;
 		const theirs = new Map<string, { v: number; i: number }>();
+		const have = new Set<string>();
 		otherSrc.index.metrics.forEach((m, i) => {
 			const v = otherSrc!.columns[i][otherV!];
-			if (m.metric === metric && typeof v === 'number') theirs.set(m.key, { v, i });
+			const name = m.metric === metric ? workOf(pair!.source, m.key) : null;
+			if (name !== null && typeof v === 'number') theirs.set(name, { v, i });
 		});
 		refSrc.index.metrics.forEach((m, i) => {
+			const name = m.metric === refMetric ? workOf(pair!.against, m.key) : null;
+			if (name === null) return;
+			have.add(name);
 			const r = refSrc!.columns[i][refV!];
 			if (typeof r !== 'number') return;
-			if (m.metric !== refMetric) return;
-			const o = theirs.get(m.key);
-			const name = m.key;
+			const o = theirs.get(name);
 			if (o === undefined) onlyRef.push(name);
 			else if (r > 0) {
-				rows.push({ key: m.key, metric, name, group: m.group, family: family(m.key), r, o: o.v, ratio: o.v / r, ri: i, oi: o.i });
+				rows.push({ key: name, metric, name, group: m.group, family: family(name), r, o: o.v, ratio: o.v / r, ri: i, oi: o.i });
 			}
 		});
-		const have = new Set(refSrc.index.metrics.filter((m) => m.metric === refMetric).map((m) => m.key));
 		for (const k of theirs.keys()) if (!have.has(k)) onlyOther.push(k);
 		return { rows, onlyRef, onlyOther };
 	});
@@ -188,7 +194,6 @@
 		else ((sortBy = by), (desc = by === 'ratio'));
 	}
 	const arrow = (by: string) => (sortBy === by ? (desc ? ' ▾' : ' ▴') : '');
-	const titleOf = (id: string) => (id === refId ? pair?.against.name : pair?.source.name) ?? id;
 </script>
 
 <svelte:head><title>{RATIOS} · {page.data.site.title}</title></svelte:head>
@@ -197,9 +202,9 @@
 {#if err}<p class="error">{err}</p>{/if}
 
 {#snippet picker()}
-	<select value={pair ? pairId(pair) : ''} aria-label="comparison" onchange={(e) => pickPair(e.currentTarget.value)}>
+	<select value={pair?.id ?? ''} aria-label="comparison" onchange={(e) => pickPair(e.currentTarget.value)}>
 		{#if !pair}<option value="" disabled>pick a comparison</option>{/if}
-		{#each pairs as c (pairId(c))}<option value={pairId(c)}>{pairLabel(c)}</option>{/each}
+		{#each pairs as c (c.id)}<option value={c.id}>{pairLabel(c)}</option>{/each}
 	</select>
 {/snippet}
 
@@ -220,22 +225,24 @@
 	{#if pairs.length > 1}<div class="row">{@render picker()}</div>{/if}
 {:else}
 	<p class="secondary" data-testid="ratio-text">
-		{pair.source.name}'s {metric} over {pair.against.name}'s {pair.against.metric}, on the same benchmarks.
+		{pair.source.name}'s {metric} over {pair.against.name}'s {refMetric}, on the same benchmarks.
 		{#if summary.all !== null}
-			<strong>{fmtRatio(summary.all)} the {pairUnit(pair)}</strong>: {ratioText(pair, summary.all, better)}
+			<strong>{fmtRatio(summary.all)} the {unitOf(refMetric)}</strong>: {ratioText(pair, summary.all, better)}
 		{/if}
 	</p>
 	{#if pair.note}<p class="muted note" data-testid="ratio-note">{pair.note}</p>{/if}
 
 	<div class="row">
 		{#if pairs.length > 1}{@render picker()}{/if}
-		<span>{pair.source.name}</span>
+		<span>{within ? 'version' : pair.source.name}</span>
 		{#if otherSrc && otherV !== null}
 			<VersionPicker name="other" items={pickItems(otherSrc)} value={otherSrc.index.versions[otherV].label} onpick={(l) => pickVersion('other', l)} />
 		{/if}
-		<span>{pair.against.name}</span>
-		{#if refSrc && refV !== null}
-			<VersionPicker name="ref" items={pickItems(refSrc)} value={refSrc.index.versions[refV].label} onpick={(l) => pickVersion('ref', l)} />
+		{#if !within}
+			<span>{pair.against.name}</span>
+			{#if refSrc && refV !== null}
+				<VersionPicker name="ref" items={pickItems(refSrc)} value={refSrc.index.versions[refV].label} onpick={(l) => pickVersion('ref', l)} />
+			{/if}
 		{/if}
 		{#if otherMetrics.length > 1 || !otherMetrics.includes(metric)}
 			<label>metric
@@ -279,8 +286,8 @@
 					{#snippet header()}
 						<tr>
 							<th><button type="button" class="link" onclick={() => sort('key')}>key{arrow('key')}</button></th>
-							<th class="num">{titleOf(refId)}</th>
-							<th class="num">{titleOf(otherId)}</th>
+							<th class="num">{pair.against.name}</th>
+							<th class="num">{pair.source.name}</th>
 							<th class="num"><button type="button" class="link" onclick={() => sort('ratio')}>ratio{arrow('ratio')}</button></th>
 						</tr>
 					{/snippet}
@@ -298,17 +305,17 @@
 		<p class="muted small">A family is the first part of its benchmarks' names; its ratio is their geometric mean.</p>
 
 		<p class="muted small" data-testid="ratio-only">
-			{fmtNum(joined.onlyRef.length)} keys only in {titleOf(refId)}, {fmtNum(joined.onlyOther.length)} only in {titleOf(otherId)}.
+			{fmtNum(joined.onlyRef.length)} keys only in {pair.against.name}, {fmtNum(joined.onlyOther.length)} only in {pair.source.name}.
 			{#if joined.onlyRef.length + joined.onlyOther.length}
 				<button type="button" class="link" onclick={() => (showOnly = !showOnly)}>{showOnly ? 'hide' : 'show'}</button>
 			{/if}
 		</p>
 		{#if showOnly}
 			<div class="only">
-				{#each [[refId, joined.onlyRef], [otherId, joined.onlyOther]] as [id, list] (id)}
+				{#each [{ side: pair.against, list: joined.onlyRef }, { side: pair.source, list: joined.onlyOther }] as { side, list } (side)}
 					{#if list.length}
 						<details open>
-							<summary>only in {titleOf(id as string)} ({list.length})</summary>
+							<summary>only in {side.name} ({list.length})</summary>
 							<ul class="mono">
 								{#each list as k (k)}<li>{k}</li>{/each}
 							</ul>

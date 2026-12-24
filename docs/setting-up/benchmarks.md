@@ -111,9 +111,23 @@ comparison:
 ```
 
 The site then has a **Benchmark ratios** area that lists every comparison, here
-"Runtime: TypeScript vs Rust". Benchmarks are matched by key, so give the same work the same name in
-both reports. A source no comparison names isn't compared with anything. See
-the data contract's "Comparisons".
+"Runtime: TypeScript vs Rust". Benchmarks are matched by key, so give the same
+work the same name in both reports. A source no comparison names isn't compared
+with anything.
+
+A source can also be compared with itself, to show what a layer or an option
+costs. Give each side a `keys` pattern, and the pair an `id`; the sides are
+matched by what the wildcard stands for:
+
+```yaml
+comparison:
+  - title: Shared core
+    against: { source: runtime-bench, name: Direct, keys: ffi/core/** }
+    sources:
+      - { id: c-abi, source: runtime-bench, name: C ABI, keys: ffi/abi/** }
+```
+
+See the data contract's "Comparisons".
 
 
 ## Steps and the ledger

@@ -81,6 +81,15 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "id": {
+                    "description": "Its page's address. Default: \"<source>/<against's source>\"; needed\nwithin one source, or when two pairs have the same sources.",
+                    "$ref": "#/$defs/Id"
+                },
+                "keys": {
+                    "type": "string",
+                    "description": "Which of its keys, with one `*` or `**`: the sides are matched by what\nit stands for. Default: every key, matched whole.",
+                    "pattern": "^[^*]*\\*{1,2}[^*]*$"
+                },
                 "metric": {
                     "description": "Default: \"instructions\".",
                     "$ref": "#/$defs/Text"
@@ -145,6 +154,11 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "keys": {
+                    "type": "string",
+                    "description": "Which of its keys, with one `*` or `**`: the sides are matched by what\nit stands for. Default: every key, matched whole.",
+                    "pattern": "^[^*]*\\*{1,2}[^*]*$"
+                },
                 "metric": {
                     "description": "Default: \"instructions\".",
                     "$ref": "#/$defs/Text"

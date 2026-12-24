@@ -84,10 +84,10 @@
 	let path = $derived(!page.route.id || page.route.id === '/' ? '/' : `${page.route.id}/`);
 	const active = (e: Entry) => (e.href === '/' ? path === '/' : e.prefixes.some((p) => path.startsWith(p)));
 
-	/** Whether the page is `href`'s; a comparison's is also told by its two sources (`?other=<source>:<label>`). */
+	/** Whether the page is `href`'s; a comparison's is also told by its id (`?pair=<id>`). */
 	function current(href: string) {
 		const u = new URL(under(href), page.url.href);
-		return page.url.pathname === u.pathname && [...u.searchParams].every(([k, v]) => page.url.searchParams.get(k)?.split(':')[0] === v);
+		return page.url.pathname === u.pathname && [...u.searchParams].every(([k, v]) => page.url.searchParams.get(k) === v);
 	}
 
 	// The open menu: hover opens it where there is hover, the caret toggles it, Escape,

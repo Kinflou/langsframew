@@ -102,6 +102,13 @@ comparison:                                     # optional; see "Comparisons"
         name: TypeScript                        # default: the source's title
         metric: instructions-opt                # default: instructions; `against` may have one too
         note: Counted after JIT warm-up.        # optional: shown on the ratio page
+  - title: Shared core                          # within one source
+    against: { source: runtime-bench, name: Direct, keys: ffi/core/** }
+    sources:
+      - id: c-abi                               # default: typescript-bench/runtime-bench, say
+        source: runtime-bench
+        name: C ABI
+        keys: ffi/abi/**                        # default: every key
 ```
 
 **YAML.** The sources file, ledgers and catalogs are YAML, or JSON, which
@@ -159,9 +166,22 @@ Each of `sources` makes a pair with `against`, shown as
 second, per benchmark, matched by key: the same work has the same key in both
 reports. `metric` is what is read from each side.
 
-There can be any number of comparisons, and a source can be in several, but a
-pair is declared once, and a source isn't compared with itself. Both sides
-must be declared bench sources; anything else is a bad sources file. A
+A side's `keys` narrows it to some of its source's benchmarks: a pattern with
+one `*` (within a `/` segment) or one `**` (across them), the rest literal. The
+sides are then matched by the text the wildcard stands for, so
+`ffi/abi/**` against `ffi/core/**` divides `ffi/abi/feed/16` by
+`ffi/core/feed/16`, as `feed/16`. This is how a source is compared with
+itself: one route through the code against another, or an option against none
+(`observers/*/events` against `observers/*/none`). Both sides are then always
+at the same version.
+
+A pair's `id` is its page's address, `/ratio/?pair=<id>`. It defaults to
+`<source>/<against's source>`; a pair within one source needs one
+(`[a-z0-9-]+`), and so does a second pair of the same two sources.
+
+There can be any number of comparisons, and a source can be in several, but
+ids are distinct, and the two sides of a pair differ in their source, `keys`
+or `metric`. Both sides must be declared bench sources; anything else is a bad sources file. A
 declared pair stays on the site when a side is unpublished or the two have no
 benchmark in common, and says so.
 
@@ -255,13 +275,13 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 9,
+  "format": 10,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
   "site": { "title": "Example Observatory" },
-  "comparisons": [ { "title": "Runtime", "note": "Counted after JIT warm-up.",
-                     "source": { "source": "typescript-bench", "name": "TypeScript", "metric": "instructions-opt" },
-                     "against": { "source": "runtime-bench", "name": "Rust", "metric": "instructions" } } ],
+  "comparisons": [ { "id": "typescript-bench/runtime-bench", "title": "Runtime", "note": "Counted after JIT warm-up.",
+                     "source": { "source": "typescript-bench", "name": "TypeScript", "metric": "instructions-opt", "keys": null },
+                     "against": { "source": "runtime-bench", "name": "Rust", "metric": "instructions", "keys": null } } ],
   "projects": [ { "id": "example", "title": "Example protocol", "description": "A wire protocol.",
                   "repo": "specification" } ],
   "matrices": [ { "id": "wire", "description": "Wire features × runtimes.", "project": "example" } ],
@@ -289,7 +309,7 @@ doesn't parse) is `"unpublished"` with a `reason`; the run still succeeds. The
 collector exits non-zero only on a bad sources file or `--strict`.
 
 `comparisons` is one entry per declared pair, in the sources file's order (`[]`
-when none), with the defaults filled in and a missing `note` `null`.
+when none), with the defaults filled in and a missing `note` or `keys` `null`.
 
 `components` is one entry per declared component, in the sources file's
 order (`[]` when none); see "Components".
@@ -326,7 +346,7 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
   the row it needs is missing.
 
 `ratios` has an entry per declared pair (see "Comparisons") with benchmarks in
-common, keyed `<source>/<against>`: `ratio` is the geometric mean, over the
+common, keyed by the pair's `id`: `ratio` is the geometric mean, over the
 `keys` benchmarks both have, of the source's metric divided by the
 reference's, each at its latest version. `better` is the metric's (see "Which
 way is better").
