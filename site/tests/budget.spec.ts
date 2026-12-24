@@ -65,7 +65,7 @@ const pages: [string, string, boolean][] = [
 	...(comparison
 		? ([
 				['ratio index', 'ratio/', false],
-				['ratio', `ratio/?pair=${comparison.id}`, false]
+				['ratio', `ratio/${comparison.id}/`, false]
 			] as [string, string, boolean][])
 		: []),
 	...(fuzz ? [['fuzz', `fuzz/${fuzz.id}/`, true] as [string, string, boolean]] : []),

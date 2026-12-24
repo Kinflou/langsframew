@@ -80,7 +80,7 @@ pub struct Component {
 
 pub struct Config {
     pub site: Value,
-    /// One entry per compared pair (DATA.md "Comparisons").
+    /// One entry per comparison (DATA.md "Comparisons").
     pub comparisons: Vec<Value>,
     pub projects: Value,
     pub matrices: Value,
@@ -454,17 +454,29 @@ fn site_config(p: Option<&Value>) -> Result<Value, ConfigError> {
     Ok(json!({"title": title}))
 }
 
-/// What a side's `keys` pattern leaves of a key: the text its one `*` (within a
-/// `/` segment) or `**` (across them) stands for, which is what the two sides
-/// are matched by. `None` when the key isn't the side's. Without a pattern,
-/// every key, whole.
-pub(super) fn work<'a>(keys: Option<&str>, key: &'a str) -> Option<&'a str> {
-    let Some(keys) = keys else { return Some(key) };
-    let (before, after) = keys.split_once('*')?;
-    let (after, across) = after.strip_prefix('*').map_or((after, false), |a| (a, true));
-    let work = key.strip_prefix(before)?.strip_suffix(after)?;
+/// Whether a side's `keys` says what to match a key by: it has wildcards, at most one `*` to a `/`
+/// segment, and at most one `**`, a segment of its own.
+fn keys_pattern(keys: &str) -> bool {
+    let wide = keys.split('/').filter(|p| *p == "**").count();
 
-    (!work.is_empty() && (across || !work.contains('/'))).then_some(work)
+    keys.contains('*') && wide <= 1 && keys.split('/').all(|p| p == "**" || p.matches('*').count() <= 1)
+}
+
+/// What a side's `keys` leaves of a key, which the sides are matched by: what its wildcards stand
+/// for, joined by `/`. `*` is within a segment, `**` one or more whole ones. `None` when the key
+/// isn't the side's. Without a pattern, every key, whole.
+pub(super) fn work(keys: Option<&str>) -> impl Fn(&str) -> Option<String> {
+    let re = keys.map(|k| {
+        let re = regex::escape(k).replace(r"\*\*", "(.*)").replace(r"\*", "([^/]+)");
+        Regex::new(&format!("^{re}$")).expect("an escaped pattern")
+    });
+
+    move |key: &str| {
+        let Some(re) = &re else { return Some(key.to_string()) };
+        let parts: Vec<&str> = re.captures(key)?.iter().skip(1).flatten().map(|m| m.as_str()).collect();
+
+        Some(parts.join("/"))
+    }
 }
 
 /// One side of a comparison: a bench source, what to call it, its metric, and which of its keys.
@@ -479,63 +491,96 @@ fn side(t: &Map<String, Value>, sources: &[Source], what: &str) -> Result<Value,
     };
 
     let keys = text("keys", Value::Null)?;
-    if let Some(k) = keys.as_str() {
-        let wild = k.matches('*').count();
-        if wild != 1 && !(wild == 2 && k.contains("**")) {
-            return Err(bad(&format!("`keys` {k:?} must have one `*` or `**`")));
-        }
+    if keys.as_str().is_some_and(|k| !keys_pattern(k)) {
+        return Err(bad(&format!(
+            "`keys` {keys} needs wildcards: at most one `*` to a segment, and one `**`, a segment of its own"
+        )));
     }
 
     Ok(json!({"source": src.id, "name": text("name", src.title.clone())?,
               "metric": text("metric", "instructions".into())?, "keys": keys}))
 }
 
-/// `comparison` (DATA.md "Comparisons"), as one entry per pair of sources, in the file's order.
+/// `comparison` (DATA.md "Comparisons"), in the file's order.
 fn comparisons(doc: &Value, sources: &[Source]) -> Result<Vec<Value>, ConfigError> {
     let mut out: Vec<Value> = Vec::new();
 
-    for (i, c) in tables(doc, "comparison")?.into_iter().enumerate() {
+    for c in tables(doc, "comparison")? {
+        let id = id(c, "comparison", |id| out.iter().any(|x| x["id"] == id))?;
+        let what = format!("comparison {id}");
+        let bad = |e: &str| ConfigError(format!("{what}: {e}"));
         let title = match c.get("title") {
             Some(Value::String(t)) if !t.is_empty() => t,
-            _ => return Err(ConfigError(format!("comparison {}: `title` is a non-empty string", i + 1))),
+            _ => return Err(bad("`title` is a non-empty string")),
         };
-        let what = format!("comparison {title}");
-        let bad = |e: &str| ConfigError(format!("{what}: {e}"));
+        let note = match c.get("note") {
+            None => Value::Null,
+            Some(n @ (Value::Null | Value::String(_))) => n.clone(),
+            Some(_) => return Err(bad("`note` is a string")),
+        };
         let against = c.get("against").and_then(Value::as_object).ok_or_else(|| bad("`against` is a table"))?;
-        let against = side(against, sources, &format!("{what}: against"))?;
         let list = c.get("sources").and_then(Value::as_array).filter(|a| !a.is_empty());
+        let list = list
+            .and_then(|a| a.iter().map(Value::as_object).collect::<Option<Vec<_>>>())
+            .ok_or_else(|| bad("`sources` is a non-empty list of tables"))?;
+        let mut sides: Vec<Value> = Vec::new();
 
-        for s in list.ok_or_else(|| bad("`sources` is a non-empty list of tables"))? {
-            let s = s.as_object().ok_or_else(|| bad("`sources` is a non-empty list of tables"))?;
-            let source = side(s, sources, &what)?;
-            let note = match s.get("note") {
-                None | Some(Value::Null) => Value::Null,
-                Some(n @ Value::String(_)) => n.clone(),
-                Some(_) => return Err(bad("`note` is a string")),
-            };
+        for s in std::iter::once(against).chain(list) {
+            let s = side(s, sources, &what)?;
 
-            let within = source["source"] == against["source"];
-            if within && source["keys"] == against["keys"] && source["metric"] == against["metric"] {
-                return Err(bad(&format!("{} is compared against itself", source["source"])));
+            if sides.iter().any(|x| x["name"] == s["name"]) {
+                return Err(bad(&format!("two sides are called {}: give each its own `name`", s["name"])));
+            }
+            if sides.iter().any(|x| ["source", "metric", "keys"].iter().all(|k| x[*k] == s[*k])) {
+                return Err(bad(&format!("{} is the same benchmarks as another side", s["name"])));
             }
 
-            let taken = |id: &str| out.iter().any(|x| x["id"] == id);
-            let id = if s.contains_key("id") {
-                id(s, &what, taken)?
-            } else if within {
-                return Err(bad(&format!("{} against itself needs an `id`", source["source"])));
-            } else {
-                let id =
-                    format!("{}/{}", s["source"].as_str().expect("an id"), against["source"].as_str().expect("an id"));
-                if taken(&id) {
-                    return Err(bad(&format!("{id} is declared already: give this one an `id`")));
-                }
-                id
-            };
-
-            out.push(json!({"id": id, "title": title, "source": source, "against": against, "note": note}));
+            sides.push(s);
         }
+
+        let against = sides.remove(0);
+        out.push(json!({"id": id, "title": title, "note": note, "against": against, "sources": sides}));
     }
 
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_side_is_matched_by() {
+        for (keys, key, is) in [
+            (None, "rpc/answer/16", Some("rpc/answer/16")),
+            (Some("ffi/abi/**"), "ffi/abi/feed/16", Some("feed/16")),
+            (Some("ffi/abi/**"), "ffi/abi/hash", Some("hash")),
+            (Some("ffi/abi/**"), "ffi/core/feed/16", None),
+            (Some("ffi/abi/**"), "ffi/abi", None), // `**` is one segment or more
+            (Some("format/**/json"), "format/encode/nested/json", Some("encode/nested")),
+            (Some("format/**/json"), "format/json", None),
+            (Some("format/**/json"), "format/encode/nested/packed", None),
+            // Several wildcards.
+            (Some("envelope/*/jsonrpc/*"), "envelope/encode/jsonrpc/16", Some("encode/16")),
+            (Some("envelope/*/jsonrpc/*"), "envelope/encode/call/16", None),
+            (Some("envelope/*/jsonrpc/*"), "envelope/encode/jsonrpc/16/warm", None), // `*` is within a segment
+            (Some("*/abi/**"), "ffi/abi/feed/16", Some("ffi/feed/16")),
+            // Part of a segment.
+            (Some("suite*/b/x-*-y"), "suite12/b/x-7-y", Some("12/7")),
+            (Some("suite*/b/x-*-y"), "suite12/b/x--y", None),
+            (Some("aba*aba"), "ababa", None),
+        ] {
+            assert_eq!(work(keys)(key).as_deref(), is, "{keys:?} on {key}");
+        }
+    }
+
+    #[test]
+    fn keys_patterns() {
+        for keys in ["ffi/abi/**", "**/json", "envelope/*/jsonrpc/*", "*/abi/**", "suite*/x-*-y"] {
+            assert!(keys_pattern(keys), "{keys}");
+        }
+        for keys in ["ffi/abi", "**/abi/**", "ffi**", "ffi/***", "ffi/*-*"] {
+            assert!(!keys_pattern(keys), "{keys}");
+        }
+    }
 }

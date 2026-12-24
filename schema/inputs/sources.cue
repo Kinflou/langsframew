@@ -37,15 +37,22 @@ import "list"
 				}
 			}
 		}
-		for i, c in comparison {
-			"comparison \(i)": {
-				against: true & list.Contains(_ids.benches, c.against.source)
-				for s in c.sources {
-					"source \(s.source)": true & list.Contains(_ids.benches, s.source)
-					if s.source == c.against.source {
-						"\(s.source) against itself has an id": true & (s.id != _|_)
-					}
+		for c in comparison {
+			"comparison \(c.id)": {
+				let sides = [c.against, for s in c.sources {s}]
+				for i, s in sides {
+					"side \(i)": true & list.Contains(_ids.benches, s.source)
 				}
+
+				// What each is called, and the benchmarks each is.
+				names: [for s in sides {
+					[if s.name != _|_ {s.name}, for x in source if x.id == s.source {x.title}][0]
+				}] & list.UniqueItems()
+				benchmarks: [for s in sides {[
+					s.source,
+					[if s.metric != _|_ {s.metric}, "instructions"][0],
+					[if s.keys != _|_ {s.keys}, ""][0],
+				]}] & list.UniqueItems()
 			}
 		}
 		for c in component {
@@ -68,9 +75,7 @@ import "list"
 		sources: [for s in source {s.id}] & list.UniqueItems()
 		components: [for c in component {c.id}] & list.UniqueItems()
 		benches: [for s in source if s.kind == "bench" {s.id}]
-		pairs: [for c in comparison for s in c.sources {
-			[if s.id != _|_ {s.id}, "\(s.source)/\(c.against.source)"][0]
-		}] & list.UniqueItems()
+		comparisons: [for c in comparison {c.id}] & list.UniqueItems()
 		fuzzers: [for s in source if s.kind == "fuzz" {s.id}]
 	}
 }
@@ -166,36 +171,28 @@ _reported: {
 
 // Benchmarks of the same work, compared (DATA.md "Comparisons").
 #Comparison: {
-	// What is compared: "Runtime" gives "Runtime: TypeScript vs Rust".
+	// Its page's address, `/ratio/<id>/`.
+	id!:    #Id
 	title!: #Text
-	// The reference: the ratios are over its numbers.
-	against!: #ComparisonSide
-	sources!: [#ComparedSource, ...#ComparedSource]
-}
-
-#ComparisonSide: {
-	_side
-}
-
-#ComparedSource: {
-	_side
-
-	// Its page's address. Default: "<source>/<against's source>"; needed
-	// within one source, or when two pairs have the same sources.
-	id?: #Id
 
 	// What to know when reading its ratios.
 	note?: string | null
+
+	// The reference: the ratios are over its numbers.
+	against!: #Side
+	sources!: [#Side, ...#Side]
 }
 
-_side: {
+// One side of a comparison. No two have the same name, or the same benchmarks.
+#Side: {
 	// A bench source.
 	source!: string
 	// What to call it; default: the source's title.
 	name?: #Text
 	// Default: "instructions".
 	metric?: #Text
-	// Which of its keys, with one `*` or `**`: the sides are matched by what
-	// it stands for. Default: every key, matched whole.
-	keys?: =~"^[^*]*\\*{1,2}[^*]*$"
+	// Which of its keys; default: every one. `*` stands for text within a
+	// `/` segment, at most one to each, and `**` for one or more whole ones,
+	// once: the sides are matched by what they stand for.
+	keys?: =~"\\*" & =~"^([^*/]*(\\*[^*/]*)?/)*([^*/]*(\\*[^*/]*)?|\\*\\*)(/[^*/]*(\\*[^*/]*)?)*$"
 }

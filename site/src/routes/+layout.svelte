@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { byType, type ComponentInfo, type Kind, kindLabel, loadManifest, type Manifest, pairHref, pairLabel, RATIOS, under } from '#lib/data.svelte.ts';
+	import { byType, type ComponentInfo, type Kind, kindLabel, loadManifest, type Manifest, RATIOS, under } from '#lib/data.svelte.ts';
 
 	let { children } = $props();
 	let manifest = $state<Manifest | null>(null);
@@ -41,7 +41,7 @@
 
 	// A kind's sections: its own, and after the benchmarks' the declared comparisons.
 	function sections(m: Manifest, kind: Kind): Section[] {
-		const ratios = kind === 'bench' ? m.comparisons.map((c) => ({ href: pairHref(c), label: pairLabel(c) })) : [];
+		const ratios = kind === 'bench' ? m.comparisons.map((c) => ({ href: `/ratio/${c.id}/`, label: c.title })) : [];
 		return ratios.length ? [section(m, kind), { label: RATIOS, href: '/ratio/', items: ratios }] : [section(m, kind)];
 	}
 
@@ -83,12 +83,6 @@
 	// The route, without the base path: `/bench/[source]` → `/bench/[source]/`.
 	let path = $derived(!page.route.id || page.route.id === '/' ? '/' : `${page.route.id}/`);
 	const active = (e: Entry) => (e.href === '/' ? path === '/' : e.prefixes.some((p) => path.startsWith(p)));
-
-	/** Whether the page is `href`'s; a comparison's is also told by its id (`?pair=<id>`). */
-	function current(href: string) {
-		const u = new URL(under(href), page.url.href);
-		return page.url.pathname === u.pathname && [...u.searchParams].every(([k, v]) => page.url.searchParams.get(k) === v);
-	}
 
 	// The open menu: hover opens it where there is hover, the caret toggles it, Escape,
 	// a click outside, leaving it by keyboard, or navigating closes it.
@@ -160,7 +154,7 @@
 								<div class="section">
 									{#if s.label}<a class="heading" href={under(s.href!)}>{s.label}</a>{/if}
 									{#each s.items as it (it.href)}
-										<a href={under(it.href)} class:current={current(it.href)}>
+										<a href={under(it.href)} class:current={page.url.pathname === under(it.href)}>
 											{it.label}{#if it.note}<span class="note">{it.note}</span>{/if}
 										</a>
 									{/each}

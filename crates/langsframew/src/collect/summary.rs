@@ -8,6 +8,7 @@ use std::path::Path;
 use super::config::work;
 use super::publish::{better, put};
 use super::verdicts::VERDICTS;
+use super::warn;
 
 //
 use serde_json::{Map, Value, json};
@@ -237,40 +238,54 @@ fn latest(index: &Value, cols: &Cols) -> Bench {
     metrics
 }
 
-/// A side's numbers by the work they measure (`config::work`), for the keys that are its.
-fn side_work<'a>(side: &Value, numbers: &'a HashMap<String, f64>) -> HashMap<&'a str, f64> {
-    numbers.iter().filter_map(|(k, x)| Some((work(side["keys"].as_str(), k)?, *x))).collect()
+/// A comparison's side at its source's latest version: its numbers, by the work they measure
+/// (`config::work`). Warns when the source is published and none of them is the side's.
+fn side_work(comparison: &str, side: &Value, benches: &HashMap<String, Bench>) -> HashMap<String, f64> {
+    let text = |k: &str| side[k].as_str().expect("a string");
+    let (source, metric, keys) = (text("source"), text("metric"), side["keys"].as_str());
+    let Some(bench) = benches.get(source) else { return HashMap::new() };
+    let work = work(keys);
+    let numbers = bench.get(metric).into_iter().flatten();
+    let found: HashMap<String, f64> = numbers.filter_map(|(k, x)| Some((work(k)?, *x))).collect();
+
+    if found.is_empty() {
+        let under = keys.map(|k| format!(" under {k:?}")).unwrap_or_default();
+        warn(&format!("comparison {comparison}: {}: {source} has no {metric}{under}", text("name")));
+    }
+
+    found
 }
 
-/// Each declared comparison's ratio, source over reference, at their latest
-/// versions, by the pair's id. One without a benchmark in common,
-/// or with a side unpublished, has none.
+/// Each comparison's ratios, by its id: per side in `sources`, in their order, its numbers over the
+/// reference's, each at its latest version. Null for a side without a benchmark in common with the
+/// reference, or with either unpublished.
 fn ratios(benches: &HashMap<String, Bench>, comparisons: &[Value]) -> Map<String, Value> {
     let mut out = Map::new();
 
     for c in comparisons {
-        let side = |k: &str| (c[k]["source"].as_str().expect("an id"), c[k]["metric"].as_str().expect("a metric"));
-        let ((source, metric), (reference, ref_metric)) = (side("source"), side("against"));
-        let numbers = |id: &str, metric: &str| benches.get(id).and_then(|b| b.get(metric));
-        let (Some(theirs), Some(ours)) = (numbers(source, metric), numbers(reference, ref_metric)) else { continue };
-        let theirs = side_work(&c["source"], theirs);
-        let mut logs: Vec<f64> = side_work(&c["against"], ours)
-            .into_iter()
-            .filter_map(|(k, r)| Some((r, *theirs.get(k)?)))
-            .filter(|(r, o)| *r > 0.0 && *o > 0.0)
-            .map(|(r, o)| (o / r).ln())
-            .collect();
-        // Summed in one order, so the same input gives the same bytes.
-        logs.sort_by(f64::total_cmp);
+        let id = c["id"].as_str().expect("an id");
+        let reference = side_work(id, &c["against"], benches);
+        let ratio = |side: &Value| {
+            let mut logs: Vec<f64> = side_work(id, side, benches)
+                .iter()
+                .filter_map(|(k, x)| Some((x, reference.get(k)?)))
+                .filter(|(x, r)| **x > 0.0 && **r > 0.0)
+                .map(|(x, r)| (x / r).ln())
+                .collect();
+            // Summed in one order, so the same input gives the same bytes.
+            logs.sort_by(f64::total_cmp);
 
-        if !logs.is_empty() {
+            if logs.is_empty() {
+                return Value::Null;
+            }
+
             let mean = (logs.iter().sum::<f64>() / logs.len() as f64).exp();
-            out.insert(
-                c["id"].as_str().expect("an id").to_string(),
-                json!({"ratio": (mean * 1e6).round() / 1e6, "keys": logs.len(),
-                       "better": better("bench", metric, "number")}),
-            );
-        }
+            let metric = side["metric"].as_str().expect("a metric");
+
+            json!({"ratio": (mean * 1e6).round() / 1e6, "keys": logs.len(), "better": better("bench", metric, "number")})
+        };
+
+        out.insert(id.to_string(), c["sources"].as_array().expect("sides").iter().map(ratio).collect());
     }
 
     out
@@ -331,43 +346,53 @@ mod tests {
             "parser": {"instructions": {"parse": 1.0}},
         }))
         .unwrap();
-        let pair = |s: &str, m: &str, a: &str| json!({"id": format!("{s}/{a}"), "source": {"source": s, "metric": m}, "against": {"source": a, "metric": "instructions"}});
+        let side = |s: &str, m: &str, keys: Value| json!({"source": s, "name": s, "metric": m, "keys": keys});
+        let whole = |s: &str, m: &str| side(s, m, Value::Null);
+        let of = |id: &str, against: Value, sources: Value| json!({"id": id, "against": against, "sources": sources});
         let r = ratios(
             &benches,
             &[
-                pair("ts", "instructions-opt", "rust"),
-                pair("go", "instructions", "rust"),
+                of(
+                    "runtime",
+                    whole("rust", "instructions"),
+                    json!([
+                        whole("ts", "instructions-opt"),
+                        whole("go", "instructions"),
+                        whole("parser", "instructions"), // nothing in common
+                        whole("go", "ns"),               // no such metric
+                        whole("gone", "instructions"),   // unpublished
+                    ]),
+                ),
                 // The same source again, against another.
-                pair("go", "instructions", "ts"),
-                pair("parser", "instructions", "rust"), // nothing in common
-                pair("go", "ns", "rust"),               // no such metric
-                pair("gone", "instructions", "rust"),   // unpublished
+                of("scripts", whole("ts", "instructions"), json!([whole("go", "instructions")])),
+                of("gone", whole("gone", "instructions"), json!([whole("go", "instructions")])),
             ],
         );
         // Only shared keys, and never over zero.
         assert_eq!(
             Value::from(r),
-            json!({"ts/rust": {"ratio": 4.0, "keys": 2, "better": "lower"},
-                   "go/rust": {"ratio": 3.0, "keys": 1, "better": "lower"},
-                   "go/ts": {"ratio": 0.033333, "keys": 1, "better": "lower"}})
+            json!({"runtime": [{"ratio": 4.0, "keys": 2, "better": "lower"}, {"ratio": 3.0, "keys": 1, "better": "lower"},
+                               null, null, null],
+                   "scripts": [{"ratio": 0.033333, "keys": 1, "better": "lower"}],
+                   "gone": [null]})
         );
         // Within one source: matched by what the patterns' wildcards stand for.
-        let ffi: HashMap<String, Bench> = serde_json::from_value(json!({"rust": {"instructions": {
+        let one: HashMap<String, Bench> = serde_json::from_value(json!({"rust": {"instructions": {
             "abi/feed/16": 30.0, "core/feed/16": 10.0, "abi/feed/256": 12.0, "core/feed/256": 10.0, "abi/hash": 5.0,
-            "observers/call/events": 8.0, "observers/call/none": 4.0, "observers/a/b/events": 9.0, "observers/a/b/none": 1.0,
+            "encode/call/16": 10.0, "encode/rpc/16": 20.0, "decode/call/16": 1.0, "decode/rpc/16": 50.0,
         }}}))
         .unwrap();
-        let within = |id: &str, keys: &str, against: &str| {
-            json!({"id": id, "source": {"source": "rust", "metric": "instructions", "keys": keys},
-                   "against": {"source": "rust", "metric": "instructions", "keys": against}})
-        };
+        let part = |keys: &str| side("rust", "instructions", keys.into());
         assert_eq!(
             Value::from(ratios(
-                &ffi,
-                &[within("abi", "abi/**", "core/**"), within("events", "observers/*/events", "observers/*/none")]
+                &one,
+                &[
+                    of("abi", part("core/**"), json!([part("abi/**")])),
+                    of("calls", part("*/call/*"), json!([part("*/rpc/*"), part("*/none/*")]))
+                ]
             )),
-            json!({"abi": {"ratio": 1.897367, "keys": 2, "better": "lower"},
-                   "events": {"ratio": 2.0, "keys": 1, "better": "lower"}})
+            json!({"abi": [{"ratio": 1.897367, "keys": 2, "better": "lower"}],
+                   "calls": [{"ratio": 10.0, "keys": 2, "better": "lower"}, null]})
         );
         // Published benches are compared only when declared.
         assert!(ratios(&benches, &[]).is_empty());

@@ -798,6 +798,31 @@ fn components() {
 }
 
 #[test]
+fn a_comparison() {
+    let f = fixture();
+    let extra = "
+comparison:
+  - id: sizes
+    title: Sizes
+    against: {source: bench, name: Small, keys: a/*/16}
+    sources:
+      - {source: bench, name: Large, keys: a/*/256}
+      - {source: bench, name: Huge, keys: a/*/4096}
+      - {source: gone}
+";
+    let p = f.sources(extra, "cmp.yaml");
+    let out = f.root.join("o-cmp");
+    let o = f.cli(&["--sources", p.to_str().unwrap(), "--out", out.to_str().unwrap(), "--local", &f.local()]);
+    let m = read(&out.join("manifest.json"));
+    assert_eq!(strs(&m["comparisons"], "id"), ["sizes"]);
+    let summary = read(&out.join(m["summary"].as_str().unwrap()));
+    assert_eq!(summary["ratios"], json!({"sizes": [{"ratio": 1.714286, "keys": 1, "better": "lower"}, null, null]}));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains(r#"comparison sizes: Huge: bench has no instructions under "a/*/4096""#), "{err}");
+    assert!(!err.contains("comparison sizes: Gone"), "{err}"); // the manifest says it's unpublished
+}
+
+#[test]
 fn summary() {
     let out = out();
     let m = read(&out.join("manifest.json"));
@@ -1320,48 +1345,49 @@ fn comparisons() {
     let src = |id: &str, kind: &str| json!({"id": id, "kind": kind, "title": id.to_uppercase(), "repo": "r", "branch": "b", "path": "p"});
     let doc = json!({"repo": [{"name": "r", "url": "u", "default_branch": "main", "tag": TAG}],
                      "source": [src("rust", "bench"), src("ts", "bench"), src("go", "bench"), src("f", "fuzz")]});
-    let ok = json!({"title": "Runtime", "against": {"source": "rust", "name": "Rust"},
-                    "sources": [{"source": "ts", "name": "TypeScript", "metric": "instructions-opt", "note": "Warm."},
-                                {"source": "go"}]});
-    let other = json!({"title": "Runtime", "against": {"source": "ts"}, "sources": [{"source": "go"}]});
-    let rust = json!({"source": "rust", "name": "Rust", "metric": "instructions", "keys": null});
-    let go = json!({"source": "go", "name": "GO", "metric": "instructions", "keys": null});
-    let abi = json!({"title": "Core", "against": {"source": "rust", "name": "Direct", "keys": "ffi/core/**"},
-                     "sources": [{"id": "c-abi", "source": "rust", "name": "C ABI", "keys": "ffi/abi/**"}]});
+    let ok = json!({"id": "runtime", "title": "Runtime", "note": "Warm.", "against": {"source": "rust", "name": "Rust"},
+                    "sources": [{"source": "ts", "name": "TypeScript", "metric": "instructions-opt"},
+                                {"source": "ts", "name": "TypeScript no-opt"}, {"source": "go"}]});
+    let abi = json!({"id": "c-abi", "title": "Core",
+                     "against": {"source": "rust", "name": "Direct", "keys": "ffi/core/**"},
+                     "sources": [{"source": "rust", "name": "C ABI", "keys": "ffi/abi/**"}]});
+    let side = |source: &str, name: &str, metric: &str, keys: Option<&str>| json!({"source": source, "name": name, "metric": metric, "keys": keys});
 
-    let c = config(&with(&doc, "comparison", json!([ok, other, abi])).to_string()).unwrap();
+    let c = config(&with(&doc, "comparison", json!([ok, abi])).to_string()).unwrap();
     assert_eq!(
         Value::from(c.comparisons),
         json!([
-            {"id": "ts/rust", "title": "Runtime", "against": rust, "note": "Warm.",
-             "source": {"source": "ts", "name": "TypeScript", "metric": "instructions-opt", "keys": null}},
-            {"id": "go/rust", "title": "Runtime", "against": rust, "note": null, "source": go},
-            {"id": "go/ts", "title": "Runtime", "note": null, "source": go,
-             "against": {"source": "ts", "name": "TS", "metric": "instructions", "keys": null}},
+            {"id": "runtime", "title": "Runtime", "note": "Warm.",
+             "against": side("rust", "Rust", "instructions", None),
+             "sources": [side("ts", "TypeScript", "instructions-opt", None),
+                         side("ts", "TypeScript no-opt", "instructions", None),
+                         side("go", "GO", "instructions", None)]},
             {"id": "c-abi", "title": "Core", "note": null,
-             "source": {"source": "rust", "name": "C ABI", "metric": "instructions", "keys": "ffi/abi/**"},
-             "against": {"source": "rust", "name": "Direct", "metric": "instructions", "keys": "ffi/core/**"}},
+             "against": side("rust", "Direct", "instructions", Some("ffi/core/**")),
+             "sources": [side("rust", "C ABI", "instructions", Some("ffi/abi/**"))]},
         ])
     );
 
     for c in [
+        json!([with(&ok, "id", Value::Null)]),
+        json!([with(&ok, "id", json!("Runtime"))]),
+        json!([ok, with(&abi, "id", json!("runtime"))]), // an id twice
         json!([with(&ok, "title", Value::Null)]),
+        json!([with(&ok, "note", json!(1))]),
         json!([with(&ok, "against", Value::Null)]),
         json!([with(&ok, "against", json!({"source": "f"}))]), // not bench
         json!([with(&ok, "against", json!({"source": "x"}))]), // no such source
         json!([with(&ok, "sources", Value::Null)]),
         json!([with(&ok, "sources", json!([]))]),
+        json!([with(&ok, "sources", json!(["ts"]))]),
         json!([with(&ok, "sources", json!([{"source": "f"}]))]),
-        json!([with(&ok, "sources", json!([{"source": "rust"}]))]), // against itself
         json!([with(&ok, "sources", json!([{"source": "ts", "metric": ""}]))]),
-        json!([with(&ok, "sources", json!([{"source": "ts", "note": 1}]))]),
-        json!([ok, ok]),                                                                   // a pair twice
-        json!([abi, abi]),                                                                 // an id twice
-        json!([with(&abi, "sources", json!([{"source": "rust", "keys": "ffi/abi/**"}]))]), // within a source, no id
-        json!([with(&abi, "sources", json!([{"id": "x", "source": "rust", "keys": "ffi/core/**"}]))]), // the same keys
-        json!([with(&abi, "sources", json!([{"id": "x", "source": "rust", "keys": "ffi/abi"}]))]), // no wildcard
-        json!([with(&abi, "sources", json!([{"id": "x", "source": "rust", "keys": "*/abi/*"}]))]), // two
-        json!([with(&abi, "sources", json!([{"id": "X", "source": "rust", "keys": "ffi/abi/**"}]))]), // a bad id
+        json!([with(&ok, "sources", json!([{"source": "go", "name": "Rust"}]))]), // a name twice
+        json!([with(&ok, "sources", json!([{"source": "ts"}, {"source": "ts", "metric": "ns"}]))]), // both the source's title
+        json!([with(&ok, "sources", json!([{"source": "rust", "name": "Same"}]))]), // the same benchmarks
+        json!([with(&abi, "sources", json!([{"source": "rust", "keys": "ffi/abi"}]))]), // no wildcard
+        json!([with(&abi, "sources", json!([{"source": "rust", "keys": "**/abi/**"}]))]), // two `**`
+        json!([with(&abi, "sources", json!([{"source": "rust", "keys": "ffi/a*b*"}]))]), // two `*` in a segment
     ] {
         assert!(config(&with(&doc, "comparison", c.clone()).to_string()).is_err(), "{c}");
     }

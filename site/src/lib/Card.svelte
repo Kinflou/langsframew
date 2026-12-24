@@ -8,15 +8,16 @@
 		href,
 		kind,
 		title,
+		sub,
 		tall = false,
 		children,
 		...rest
-	}: { href: string; kind: string; title: string; /** Its height is kept while its content loads. */ tall?: boolean; children: Snippet } & HTMLAnchorAttributes = $props();
+	}: { href: string; kind: string; title: string; /** After the title, quieter. */ sub?: string; /** Its height is kept while its content loads. */ tall?: boolean; children: Snippet } & HTMLAnchorAttributes = $props();
 </script>
 
 <a class="card" class:tall href={under(href)} {...rest}>
 	<div class="kind muted">{kind}</div>
-	<div class="title">{title}</div>
+	<div class="title">{title}{#if sub}{' '}<span class="sub muted">{sub}</span>{/if}</div>
 	{@render children()}
 </a>
 
@@ -46,6 +47,10 @@
 	.title {
 		font-weight: 600;
 		font-size: 16px;
+	}
+	.sub {
+		font-weight: 400;
+		font-size: 13px;
 	}
 	/* At the card's foot, however tall its row. */
 	.card > :global(.foot) {

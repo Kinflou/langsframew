@@ -1,4 +1,4 @@
-// Reads the dataset described in DATA.md (format 9) and nothing else.
+// Reads the dataset described in DATA.md (format 10) and nothing else.
 // Every file is fetched at most once and kept in memory.
 import { resolve } from '$app/paths';
 
@@ -71,7 +71,7 @@ export interface Manifest {
 	format: number;
 	generated: string;
 	site: Site;
-	/** The declared comparisons, a pair each. */
+	/** The declared comparisons, in the sources file's order. */
 	comparisons: Comparison[];
 	projects: ProjectInfo[];
 	matrices: MatrixInfo[];
@@ -80,40 +80,23 @@ export interface Manifest {
 	/** The overview cards' data: one small file (DATA.md "Summary"). */
 	summary: string;
 }
-/** One side of a comparison: a bench source, what it's called there, and the metric read. */
+/** One side of a comparison: a bench source, what it is called there, and the metric read. */
 export interface Side {
 	source: string;
 	name: string;
 	metric: string;
-	/** Which of its keys, a pattern with one `*` or `**`; null for all of them. */
+	/** Which of its keys, a pattern whose wildcards stand for the work; null for all of them. */
 	keys: string | null;
 }
-/** A declared `comparison`'s pair: `source` measured against `against` (DATA.md "Comparisons"). */
+/** A declared `comparison`: benchmarks of the same work, each side's over the reference's (DATA.md "Comparisons"). */
 export interface Comparison {
 	id: string;
 	title: string;
-	source: Side;
-	against: Side;
+	/** What to know when reading its ratios. */
 	note: string | null;
-}
-/** What a side's `keys` leaves of a key, which the two sides are matched by: the text its `*` (within a
- * `/` segment) or `**` stands for; null when the key isn't the side's (DATA.md "Comparisons"). */
-export function workOf(side: Side, key: string): string | null {
-	if (side.keys === null) return key;
-	const [before, after] = side.keys.split(/\*{1,2}/);
-	if (key.length <= before.length + after.length || !key.startsWith(before) || !key.endsWith(after)) return null;
-	const work = key.slice(before.length, key.length - after.length);
-	return side.keys.includes('**') || !work.includes('/') ? work : null;
-}
-export const pairLabel = (c: Comparison) => `${c.title}: ${c.source.name} vs ${c.against.name}`;
-export const pairHref = (c: Comparison) => `/ratio/?pair=${c.id}`;
-/** What a ratio is a multiple of: the reference's metric, without its runner. */
-export const unitOf = (metric: string) => metric.split('@')[0];
-/** Which side a ratio favours, in words. */
-export function ratioText(c: Comparison, ratio: number, better: 'higher' | 'lower' | null): string {
-	if (ratio.toFixed(2) === '1.00') return `${c.source.name} and ${c.against.name} use about the same.`;
-	const uses = `${c.source.name} uses ${ratio > 1 ? 'more' : 'fewer'}`;
-	return better ? `${uses}; ${better === 'lower' ? 'fewer' : 'more'} is better.` : `${uses}.`;
+	/** The reference it is declared with. */
+	against: Side;
+	sources: Side[];
 }
 export interface CardSummary {
 	label: string;
@@ -345,9 +328,6 @@ export const implementationHref = (source: string) => under(`/implementation/${s
 /** A feature's page: its id's segments are path segments (`/conformance/wire/closures/upvalue-capture/`). */
 export const featureHref = (matrix: string, feature: string) => under(`/conformance/${matrix}/${feature.split('/').map(encodeURIComponent).join('/')}/`);
 
-/** A ratio as the ratio page and its cards write it. */
-export const fmtRatio = (x: number | null) => (x === null ? '–' : `${x.toFixed(2)}×`);
-
 /** Fetch a path relative to the dataset root, once. */
 export function fetchData<T>(path: string): Promise<T> {
 	let p = files.get(path);
@@ -369,10 +349,10 @@ export function loadManifest(): Promise<Manifest> {
 	});
 }
 
-/** Every ok source's card, keyed by source id, and the comparisons' ratios, by their ids. */
+/** Every ok source's card, keyed by source id, and per comparison its `sources`' ratios to the reference: null for one with no benchmark in common. */
 export interface Summary {
 	sources: Record<string, CardSummary>;
-	ratios: Record<string, { ratio: number; keys: number; better: 'higher' | 'lower' | null }>;
+	ratios: Record<string, ({ ratio: number; keys: number; better: 'higher' | 'lower' | null } | null)[]>;
 }
 export function loadSummary(): Promise<Summary> {
 	return loadManifest().then((m) => fetchData<Summary>(m.summary));
