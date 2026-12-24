@@ -143,8 +143,21 @@ comparison:
       - { source: cli-size, name: ARM Linux, metric: bytes@aarch64-linux }
 ```
 
-These have an area of their own, **Size ratios**. One comparison is of benchmarks
-or of sizes, never both.
+So are compile times, of one workspace built two ways. Each way is a source with
+a report of its own; build both in one job, since hosted machines differ by more
+than most changes do:
+
+```yaml
+comparison:
+  - id: cli-features
+    title: What the WebAssembly plugins cost the CLI's build
+    against: { source: cli-compile, name: Every feature }
+    sources:
+      - { source: cli-lite-compile, name: Without plugins }
+```
+
+Each kind has an area of its own: **Benchmark ratios**, **Size ratios** and
+**Compile ratios**. The kind is the sources', and a comparison has only one.
 
 See the data contract's "Comparisons".
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// One card per declared comparison: a bar per side, its ratio to the reference. Each links to its page.
+	// One card per comparison of one kind: a bar per side, its ratio to the reference. Each links to its page.
 	import Card from './Card.svelte';
 	import { onMount } from 'svelte';
 	import { errText, loadSummary, RATIOS, type Comparison, type Summary } from './data.svelte';
@@ -56,7 +56,7 @@
 		</Card>
 	{/each}
 </div>
-<p class="muted small">Geometric means over what they have in common, on a logarithmic scale that starts at the side compared with. Each card has its own scale.</p>
+<p class="muted small">{comparisons[0]?.kind === 'compile' ? "The whole build's time" : 'Geometric means over what they have in common'}, on a logarithmic scale that starts at the side compared with. Each card has its own scale.</p>
 
 <style>
 	/* Cards of very different heights: in columns, not rows. */

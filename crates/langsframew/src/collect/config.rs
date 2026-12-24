@@ -454,6 +454,9 @@ fn site_config(p: Option<&Value>) -> Result<Value, ConfigError> {
     Ok(json!({"title": title}))
 }
 
+/// The kinds whose sources can be compared.
+pub(super) const COMPARED: [&str; 3] = ["bench", "size", "compile"];
+
 /// Whether a side's `keys` says what to match a key by: it has wildcards, at most one `*` to a `/`
 /// segment, and at most one `**`, a segment of its own.
 fn keys_pattern(keys: &str) -> bool {
@@ -479,15 +482,20 @@ pub(super) fn work(keys: Option<&str>) -> impl Fn(&str) -> Option<String> {
     }
 }
 
-/// One side of a comparison: a bench or size source, what to call it, its metric, and which of its
+/// One side of a comparison: a bench, size or compile source, what to call it, its metric, and which of its
 /// keys. With the source's kind, which every side shares.
 fn side(t: &Map<String, Value>, sources: &[Source], what: &str) -> Result<(Value, String), ConfigError> {
     let bad = |e: &str| ConfigError(format!("{what}: {e}"));
     let src = t.get("source").and_then(|id| sources.iter().find(|s| *id == s.id.as_str()));
     let src = src
-        .filter(|s| s.kind == "bench" || s.kind == "size")
-        .ok_or_else(|| bad("`source` must name a bench or a size source"))?;
-    let metric = if src.kind == "size" { "bytes" } else { "instructions" };
+        .filter(|s| COMPARED.contains(&s.kind.as_str()))
+        .ok_or_else(|| bad("`source` must name a bench, size or compile source"))?;
+    let metric = match src.kind.as_str() {
+        "size" => "bytes",
+        // The runner `report-rust-compile` records unless told another.
+        "compile" => "seconds@github-hosted",
+        _ => "instructions",
+    };
     let text = |k: &str, default: Value| match t.get(k) {
         None => Ok(default),
         Some(Value::String(s)) if !s.is_empty() => Ok(s.as_str().into()),
@@ -536,7 +544,7 @@ fn comparisons(doc: &Value, sources: &[Source]) -> Result<Vec<Value>, ConfigErro
             let (s, kind) = side(s, sources, &what)?;
 
             if kinds.first().is_some_and(|k| *k != kind) {
-                return Err(bad("its sides are all of bench sources, or all of size sources"));
+                return Err(bad("its sides are all of one kind: bench, size or compile sources"));
             }
             if sides.iter().any(|x| x["name"] == s["name"]) {
                 return Err(bad(&format!("two sides are called {}: give each its own `name`", s["name"])));

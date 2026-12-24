@@ -9,12 +9,14 @@ import { defineConfig } from 'vite';
 function entries() {
 	const out: ('*' | `/${string}`)[] = ['*'];
 	for (const k of ['component', 'bench', 'fuzz', 'conformance', 'size', 'coverage', 'compile', 'ci']) out.push(`/${k}/`);
+	for (const k of ['bench', 'size', 'compile']) out.push(`/ratio/${k}/`);
 	const file = new URL('./static/data/manifest.json', import.meta.url);
 	if (!existsSync(file)) return out;
 	const manifest = JSON.parse(readFileSync(file, 'utf8'));
 	for (const m of manifest.matrices ?? []) out.push(`/conformance/${m.id}/`);
 	for (const c of manifest.components ?? []) out.push(`/component/${c.id}/`);
-	for (const c of manifest.comparisons ?? []) out.push(`${c.kind === 'size' ? '/size-ratio/' : '/ratio/'}${c.id}/`);
+	// `/ratio/<id>/` is a comparison's old address, which leads to its page.
+	for (const c of manifest.comparisons ?? []) out.push(`/ratio/${c.kind}/${c.id}/`, `/ratio/${c.id}/`);
 	for (const s of manifest.sources ?? []) {
 		if (s.kind !== 'conformance') out.push(`/${s.kind}/${s.id}/`);
 		if (s.kind === 'conformance' && s.matrix) out.push(`/conformance/${s.matrix}/`, `/implementation/${s.id}/`);

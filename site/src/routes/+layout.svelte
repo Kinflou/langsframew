@@ -71,7 +71,7 @@
 			});
 		for (const g of GROUPS) {
 			const kinds = g.kinds.filter((k) => m.sources.some((s) => s.kind === k));
-			const prefixes = kinds.flatMap((k) => (isRatioKind(k) ? [`/${k}/`, RATIOS[k].path] : k === 'conformance' ? ['/conformance/', '/implementation/'] : [`/${k}/`]));
+			const prefixes = kinds.flatMap((k) => (isRatioKind(k) ? [`/${k}/`, '/ratio/'] : k === 'conformance' ? ['/conformance/', '/implementation/'] : [`/${k}/`]));
 			const all = kinds.map((k) => column(m, k));
 			if (all.length === 1 && !all[0].below) {
 				const { label, href, items } = all[0];

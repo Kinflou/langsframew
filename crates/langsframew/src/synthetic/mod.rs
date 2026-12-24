@@ -447,6 +447,18 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                "updated_at": fmt(start + secs), "html_url": format!("https://example.invalid/runs/{}", 10_000 + i)})
     })?;
 
+    // The workspace without its largest crate, built on the same machine as all of it.
+    let tl = timeline(20 * scale, 14.0, rng);
+    em.emit(("syn-compile-lite", "compile", "Synthetic compile, lite", None), &tl, None, NONE, |_, commit, _| {
+        let units: Vec<f64> = ct.iter().map(|v| (v * rng.uniform(0.95, 1.05) * 100.0).round() / 100.0).collect();
+        let units = &units[1..];
+        let named: Map<String, Value> =
+            units.iter().enumerate().map(|(i, v)| (format!("crate-{}", i + 1), json!({"seconds": v}))).collect();
+
+        json!({"commit": commit, "toolchain": "nightly (synthetic)", "run": null, "runner": "github-hosted",
+               "profile": "release, lite", "total_seconds": units.iter().sum::<f64>() * 0.7, "units": named})
+    })?;
+
     // components: every kind attributed to one, some of a source to one and the rest to another
     let component = |id: &str, title: &str, typ: &str, patterns: &[(&str, &[&str])]| Component {
         id: id.into(),
@@ -525,6 +537,10 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
                    "against": side("syn-size", "x86_64".into(), "bytes@x86_64-linux", None),
                    "sources": [side("syn-size", "aarch64".into(), "bytes@aarch64-linux", None),
                                side("syn-size", "wasm32".into(), "bytes@wasm32", None)]}),
+            // One workspace, built two ways.
+            json!({"id": "features", "kind": "compile", "title": "Features", "note": null,
+                   "against": side("syn-compile", "All of it".into(), "seconds@github-hosted", None),
+                   "sources": [side("syn-compile-lite", "Without crate-0".into(), "seconds@github-hosted", None)]}),
         ],
         &json!([{"id": "syn", "title": "Synthetic protocol", "description": "A protocol, its runtimes and its generator.",
                  "repo": "syn"}]),

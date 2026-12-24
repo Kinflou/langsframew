@@ -66,13 +66,15 @@ export const byType = (components: ComponentInfo[]) =>
 	] as const)
 		.map((g) => ({ ...g, list: components.filter((c) => c.type === g.type) }))
 		.filter((g) => g.list.length);
-/** The two kinds of comparison, each an area of its own: a list at `path`, and a page per comparison under it. */
+/** The kinds of comparison, each an area of its own under `/ratio/`: a list at `path`, and a page per comparison below it. */
 export const RATIOS = {
-	bench: { label: 'Benchmark ratios', path: '/ratio/' },
-	size: { label: 'Size ratios', path: '/size-ratio/' }
+	bench: { label: 'Benchmark ratios', path: '/ratio/bench/' },
+	size: { label: 'Size ratios', path: '/ratio/size/' },
+	compile: { label: 'Compile ratios', path: '/ratio/compile/' }
 };
 export type RatioKind = keyof typeof RATIOS;
-export const isRatioKind = (k: string): k is RatioKind => k in RATIOS;
+export const isRatioKind = (k: string): k is RatioKind => Object.hasOwn(RATIOS, k);
+export const RATIO_KINDS = Object.keys(RATIOS) as RatioKind[];
 export interface Manifest {
 	format: number;
 	generated: string;
