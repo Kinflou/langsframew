@@ -37,7 +37,7 @@ jobs:
           path: .cache/langsframew-repos
           key: repos-${{ github.run_id }}
           restore-keys: repos-
-      - uses: Kinflou/langsframew/.github/actions/build-site@v0.14.0
+      - uses: Kinflou/langsframew/.github/actions/build-site@v0.15.0
         with:
           base-path: /${{ github.event.repository.name }}   # empty at a domain's root
       - uses: actions/upload-pages-artifact@v5
@@ -74,7 +74,7 @@ checkout with `fetch-depth: 0`, and never from a pull request: see its
 [`action.yml`](https://github.com/Kinflou/langsframew/blob/main/.github/actions/publish-report/action.yml)):
 
 ```yaml
-- uses: Kinflou/langsframew/.github/actions/publish-report@v0.14.0
+- uses: Kinflou/langsframew/.github/actions/publish-report@v0.15.0
   with:
     reports: typescript.bench.json
 ```
@@ -83,7 +83,7 @@ Reports measured the same way everywhere have actions that write them, each
 with its inputs in its `action.yml`:
 
 ```yaml
-- uses: Kinflou/langsframew/.github/actions/report-size@v0.14.0
+- uses: Kinflou/langsframew/.github/actions/report-size@v0.15.0
   with:
     output: reports/rust.size.json
     toolchain: ${{ steps.rust.outputs.cachekey }}   # optional
@@ -92,11 +92,11 @@ with its inputs in its `action.yml`:
       # One artifact for several targets, `id@target`: a column each.
       cli@x86_64-linux=dist/x86_64-linux/example
       cli@aarch64-linux=dist/aarch64-linux/example
-- uses: Kinflou/langsframew/.github/actions/report-rust-coverage@v0.14.0
+- uses: Kinflou/langsframew/.github/actions/report-rust-coverage@v0.15.0
   with:
     output: reports/rust.coverage.json
     args: --workspace            # extra cargo-llvm-cov arguments
-- uses: Kinflou/langsframew/.github/actions/report-rust-compile@v0.14.0
+- uses: Kinflou/langsframew/.github/actions/report-rust-compile@v0.15.0
   with:
     output: reports/rust.compile.json
     args: --workspace --release  # cargo build arguments (a clean build)
@@ -125,4 +125,4 @@ cargo. `ci` sources need no producer: the collector reads the GitHub API.
 
 Releases are `0.x`: any minor release may change the data contract or an
 action's inputs, and its release notes say what changed. Pin an exact tag
-(`@v0.14.0`) or a commit, and upgrade on purpose; there is no moving `v0` tag.
+(`@v0.15.0`) or a commit, and upgrade on purpose; there is no moving `v0` tag.
