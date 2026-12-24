@@ -510,18 +510,18 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         &json!({"title": "Synthetic Observatory"}),
         &[
             // Another implementation, in both its metrics.
-            json!({"id": "runtime", "title": "Runtime", "note": "TypeScript is counted after JIT warm-up.",
+            json!({"id": "runtime", "kind": "bench", "title": "Runtime", "note": "TypeScript is counted after JIT warm-up.",
                    "against": side("syn-bench", "Rust".into(), "instructions", None),
                    "sources": [side("syn-bench-ts", "TypeScript".into(), "instructions-opt", None),
                                side("syn-bench-ts", "TypeScript no-opt".into(), "instructions", None)]}),
             // Two benchmarks of one source, at three payload sizes.
-            json!({"id": "route", "title": "Route", "note": null,
+            json!({"id": "route", "kind": "bench", "title": "Route", "note": null,
                    "against": side("syn-bench", "Direct".into(), "instructions", Some("suite0/bench1/**".into())),
                    "sources": [side("syn-bench", "Wrapped".into(), "instructions", Some("suite0/bench0/**".into()))]}),
             // Twelve sides: six suites, in both sources.
-            json!({"id": "suites", "title": "Suites", "note": null, "against": suites[0], "sources": suites[1..]}),
+            json!({"id": "suites", "kind": "bench", "title": "Suites", "note": null, "against": suites[0], "sources": suites[1..]}),
             // The same artifacts, built for three targets.
-            json!({"id": "size-targets", "title": "Size per target", "note": null,
+            json!({"id": "size-targets", "kind": "size", "title": "Size per target", "note": null,
                    "against": side("syn-size", "x86_64".into(), "bytes@x86_64-linux", None),
                    "sources": [side("syn-size", "aarch64".into(), "bytes@aarch64-linux", None),
                                side("syn-size", "wasm32".into(), "bytes@wasm32", None)]}),

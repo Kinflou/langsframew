@@ -87,7 +87,7 @@
                     "$ref": "#/$defs/Side"
                 },
                 "id": {
-                    "description": "Its page's address, `/ratio/<id>/`.",
+                    "description": "Its page's address: `/ratio/<id>/`, or `/size-ratio/<id>/` of sizes.",
                     "$ref": "#/$defs/Id"
                 },
                 "note": {

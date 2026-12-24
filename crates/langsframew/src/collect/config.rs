@@ -550,7 +550,9 @@ fn comparisons(doc: &Value, sources: &[Source]) -> Result<Vec<Value>, ConfigErro
         }
 
         let against = sides.remove(0);
-        out.push(json!({"id": id, "title": title, "note": note, "against": against, "sources": sides}));
+        out.push(
+            json!({"id": id, "kind": kinds[0], "title": title, "note": note, "against": against, "sources": sides}),
+        );
     }
 
     Ok(out)

@@ -1358,12 +1358,12 @@ fn comparisons() {
     assert_eq!(
         Value::from(c.comparisons),
         json!([
-            {"id": "runtime", "title": "Runtime", "note": "Warm.",
+            {"id": "runtime", "kind": "bench", "title": "Runtime", "note": "Warm.",
              "against": side("rust", "Rust", "instructions", None),
              "sources": [side("ts", "TypeScript", "instructions-opt", None),
                          side("ts", "TypeScript no-opt", "instructions", None),
                          side("go", "GO", "instructions", None)]},
-            {"id": "c-abi", "title": "Core", "note": null,
+            {"id": "c-abi", "kind": "bench", "title": "Core", "note": null,
              "against": side("rust", "Direct", "instructions", Some("ffi/core/**")),
              "sources": [side("rust", "C ABI", "instructions", Some("ffi/abi/**"))]},
         ])
@@ -1373,6 +1373,7 @@ fn comparisons() {
     let sizes = json!({"id": "size", "title": "Size", "against": {"source": "z", "name": "all"},
                        "sources": [{"source": "z", "name": "wasm", "metric": "bytes@wasm32"}]});
     let c = config(&with(&doc, "comparison", json!([sizes])).to_string()).unwrap();
+    assert_eq!(c.comparisons[0]["kind"], "size");
     assert_eq!(c.comparisons[0]["against"], side("z", "all", "bytes", None));
     assert_eq!(c.comparisons[0]["sources"], json!([side("z", "wasm", "bytes@wasm32", None)]));
 

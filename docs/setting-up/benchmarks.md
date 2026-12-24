@@ -111,7 +111,7 @@ comparison:
       - { source: typescript-bench, name: TypeScript, metric: instructions-opt }
 ```
 
-The site then has a **Ratios** area that lists every comparison, each
+The site then has a **Benchmark ratios** area that lists every comparison, each
 with a page of its own: here, how many times Rust's instructions TypeScript
 uses, overall and for each benchmark. A third implementation is another entry
 in `sources`, on the same page. Benchmarks are matched by key, so give the same
@@ -142,6 +142,9 @@ comparison:
     sources:
       - { source: cli-size, name: ARM Linux, metric: bytes@aarch64-linux }
 ```
+
+These have an area of their own, **Size ratios**. One comparison is of benchmarks
+or of sizes, never both.
 
 See the data contract's "Comparisons".
 

@@ -5,5 +5,5 @@
 </script>
 
 {#key id}
-	<RatioPage {id} />
+	<RatioPage {id} kind="bench" />
 {/key}

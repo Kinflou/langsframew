@@ -6,10 +6,17 @@ interface Side {
 	name: string;
 }
 const manifest = JSON.parse(readFileSync(new URL('../build/data/manifest.json', import.meta.url), 'utf8')) as {
-	comparisons: { id: string; title: string; against: Side; sources: Side[] }[];
+	comparisons: { id: string; kind: 'bench' | 'size'; title: string; against: Side; sources: Side[] }[];
 };
 const comparisons = manifest.comparisons;
-const titles = comparisons.map((c) => `${c.title} vs ${c.against.name}`);
+/** The two areas, each with only its kind's comparisons. */
+const areas = [
+	{ kind: 'bench', path: 'ratio/', label: 'Benchmark ratios' },
+	{ kind: 'size', path: 'size-ratio/', label: 'Size ratios' }
+].map((a) => ({ ...a, own: comparisons.filter((c) => c.kind === a.kind) }));
+const benches = areas[0].own;
+const pathOf = (c: (typeof comparisons)[number]) => areas.find((a) => a.kind === c.kind)!.path;
+const titlesOf = (cs: typeof comparisons) => cs.map((c) => `${c.title} vs ${c.against.name}`);
 const sourcesOf = (c: (typeof comparisons)[number]) => [...new Set([c.against, ...c.sources].map((s) => s.source))];
 
 const sides = (page: Page) => page.getByTestId('ratio-sides');
@@ -19,36 +26,46 @@ const listed = async (page: Page) => (await table(page).locator('tbody th').allI
 /** `35.3×` → 35.3, `9,563,492` → 9563492 */
 const number = (written: string) => Number(written.replace(/[×,]/g, ''));
 
-test('the overview, the ratio page and the menu list the declared comparisons', async ({ page }) => {
-	for (const path of ['', 'ratio/']) {
-		await page.goto(path);
-		await expect(page.locator('[data-comparison] .title')).toHaveText(titles);
-	}
-	await page.getByRole('button', { name: 'Performance' }).click();
-	await expect(page.locator('header a[href*="/ratio/"]:not(.heading)')).toHaveText(comparisons.map((c) => c.title));
-});
+for (const { path, label, own } of areas) {
+	test(`${label}: the overview, its page and the menu list its comparisons, and no others`, async ({ page }) => {
+		test.skip(!own.length, 'no comparison');
+		await page.goto('');
+		const beside = page.locator('section', { has: page.getByRole('heading', { name: label, exact: true }) });
+		await expect(beside.locator('[data-comparison] .title')).toHaveText(titlesOf(own));
 
-test('a card opens its comparison, whose crumbs lead back to the list', async ({ page }) => {
-	test.skip(!comparisons.length, 'no comparison');
-	await page.goto('ratio/');
-	await page.locator('[data-comparison]').first().click();
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText(comparisons[0].title);
-	await expect(table(page)).toBeVisible();
-	await page.locator('.crumbs a').click();
-	await expect(page.locator('[data-comparison] .title')).toHaveText(titles);
-});
+		await page.goto(path);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(label);
+		await expect(page.locator('[data-comparison] .title')).toHaveText(titlesOf(own));
+
+		await page.getByRole('button', { name: 'Performance' }).click();
+		const section = page.locator('.menu .section', { has: page.getByRole('link', { name: label, exact: true }) });
+		await expect(section.locator('a:not(.heading)')).toHaveText(own.map((c) => c.title));
+	});
+
+	test(`${label}: a card opens its comparison, whose crumbs lead back to the list`, async ({ page }) => {
+		test.skip(!own.length, 'no comparison');
+		await page.goto(path);
+		await page.locator('[data-comparison]').first().click();
+		await expect(page).toHaveURL(new RegExp(`/${path}${own[0].id}/$`));
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(own[0].title);
+		await expect(table(page)).toBeVisible();
+		await expect(page.locator('.crumbs a')).toHaveText(label);
+		await page.locator('.crumbs a').click();
+		await expect(page.locator('[data-comparison] .title')).toHaveText(titlesOf(own));
+	});
+}
 
 // The card's ratios are the collector's, the page's its own: they must agree.
 for (const c of comparisons) {
 	test(`${c.id}: its page has each side's ratio as its card does, the lowest first`, async ({ page }) => {
-		await page.goto('ratio/');
+		await page.goto(pathOf(c));
 		const card = page.locator(`[data-comparison="${c.id}"] [data-side]`);
 		await expect(card).toHaveCount(c.sources.length);
 		await expect(card.first().locator('.ratio')).toHaveText(/\d×$/);
 		const said = await card.evaluateAll((xs) => xs.map((x) => [x.getAttribute('data-side'), x.querySelector('.ratio')?.textContent?.trim()]));
 		expect(said.map(([, r]) => number(r!))).toEqual(said.map(([, r]) => number(r!)).sort((a, b) => a - b));
 
-		await page.goto(`ratio/${c.id}/`);
+		await page.goto(`${pathOf(c)}${c.id}/`);
 		const rows = sides(page).locator('tbody tr:not(.ref)');
 		await expect(rows).toHaveCount(c.sources.length);
 		expect(await rows.evaluateAll((xs) => xs.map((x) => [x.getAttribute('data-side'), x.querySelector('td.num')?.textContent?.trim()]))).toEqual(said);
@@ -110,9 +127,9 @@ test("a comparison within one source matches what its patterns' wildcards stand 
 });
 
 test('pointing at a ratio, or focusing it, says what it is of', async ({ page }) => {
-	test.skip(!comparisons.length, 'no comparison');
+	test.skip(!benches.length, 'no comparison');
 	await page.setViewportSize({ width: 1280, height: 1600 }); // nothing to scroll: that hides it
-	await page.goto(`ratio/${comparisons[0].id}/`);
+	await page.goto(`ratio/${benches[0].id}/`);
 	const cell = table(page).locator('td[data-tip]').first();
 	const tip = (await cell.getAttribute('data-tip'))!.split('\n');
 	expect(tip[2]).toMatch(/: [\d,.]+ instructions$/);
@@ -170,7 +187,7 @@ test("with few sides a cell has both, and its instructions link to the benchmark
 
 test('sizes are compared too, per target', async ({ page }) => {
 	test.skip(!comparisons.some((c) => c.id === 'size-targets'), 'not the synthetic dataset');
-	await page.goto('ratio/size-targets/');
+	await page.goto('size-ratio/size-targets/');
 	await expect(page.getByTestId('ratio-lead')).toContainText(/the bytes of x86_64, over \d+ artifacts?\./);
 	const cell = table(page).locator('tbody td').first();
 	await expect(cell).toHaveText(/^[\d.]+ [KM]B$/);

@@ -176,7 +176,7 @@ _reported: {
 
 // Benchmarks of the same work, or sizes of the same artifacts, compared (DATA.md "Comparisons").
 #Comparison: {
-	// Its page's address, `/ratio/<id>/`.
+	// Its page's address: `/ratio/<id>/`, or `/size-ratio/<id>/` of sizes.
 	id!:    #Id
 	title!: #Text
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// /ratio/<id>/: one comparison (DATA.md "Comparisons"). Every side against one of them, the reference: a row each on
+	// /ratio/<id>/ and /size-ratio/<id>/: one comparison (DATA.md "Comparisons"). Every side against one of them, the reference: a row each on
 	// a logarithmic scale, then a table of the benchmarks with a column each. In the URL, `ref` is the reference's name,
 	// `part` the benchmarks shown, `v` the versions, `<source>:<label>` each, and `show=values` has the benchmarks' numbers
 	// in place of their ratios.
@@ -11,7 +11,7 @@
 	import VersionPicker from './VersionPicker.svelte';
 	import VirtualTable from './VirtualTable.svelte';
 	import { pickItems } from './pick';
-	import { betterOf, errText, fmtNum, fmtUnit, loadManifest, openSource, RATIOS, type Comparison, type Source, under } from './data.svelte';
+	import { betterOf, errText, fmtNum, fmtUnit, loadManifest, openSource, RATIOS, type Comparison, type RatioKind, type Source, under } from './data.svelte';
 	import { fmtRatio, fmtTick, hue, numbersOf, overall, partOf, ratiosTo, sidesOf, ticks, type Numbers } from './ratio';
 
 	/** The most parts that get a column each; more are picked from a menu. */
@@ -20,7 +20,7 @@
 	const BOTH = 3;
 	const names = new Intl.Collator('en', { numeric: true });
 
-	let { id }: { id: string } = $props();
+	let { id, kind }: { id: string; kind: RatioKind } = $props();
 	const url = new UrlState(['ref', 'part', 'v', 'show']);
 
 	let comparison = $state<Comparison | null>(null);
@@ -31,8 +31,8 @@
 	onMount(async () => {
 		try {
 			const m = await loadManifest();
-			const c = m.comparisons.find((c) => c.id === id);
-			if (!c) throw new Error(`no comparison "${id}" in the manifest`);
+			const c = m.comparisons.find((c) => c.id === id && c.kind === kind);
+			if (!c) throw new Error(`no ${kind} comparison "${id}" in the manifest`);
 			comparison = c;
 			const ids = new Set(sidesOf(c).map((s) => s.source));
 			const ok = m.sources.filter((s) => ids.has(s.id) && s.status === 'ok');
@@ -102,8 +102,6 @@
 		const m = srcs[sides[ref]?.source]?.index.metrics.find((m) => m.metric === sides[ref].metric);
 		return m ? betterOf(m, kind) : null;
 	});
-	/** The kind its sources share: what is compared, benchmarks or built artifacts. */
-	let kind = $derived(Object.values(srcs)[0]?.index.kind ?? 'bench');
 	let things = $derived(kind === 'size' ? 'artifact' : 'benchmark');
 	const written = (n: number) => (kind === 'size' ? fmtUnit(n, 'bytes') : fmtNum(n));
 	/** What the sides' numbers are of: their metric, without its runner. A variant's name is longer (`instructions-opt`). */
@@ -187,9 +185,9 @@
 	const count = (n: number) => `${fmtNum(n)} ${things}${n === 1 ? '' : 's'}`;
 </script>
 
-<svelte:head><title>{comparison?.title ?? id} · {RATIOS} · {page.data.site.title}</title></svelte:head>
+<svelte:head><title>{comparison?.title ?? id} · {RATIOS[kind].label} · {page.data.site.title}</title></svelte:head>
 
-<p class="muted crumbs"><a href={under('/ratio/')}>{RATIOS}</a></p>
+<p class="muted crumbs"><a href={under(RATIOS[kind].path)}>{RATIOS[kind].label}</a></p>
 <h1>{comparison?.title ?? id}</h1>
 {#if err}
 	<p class="error">{err}</p>

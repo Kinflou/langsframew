@@ -165,9 +165,13 @@ make a source comparable.
 It has two or more sides: `against`, the reference, and each of `sources`. A
 side is a bench or a size source, the `metric` read from it (default:
 `instructions`, or `bytes` of a size source), and a `name` for what it is there
-("Rust", "C ABI"). The sides are all of bench sources, or all of size sources. Its ratio is its number over the reference's, per
-benchmark. A comparison is one page, `/ratio/<id>/`, with every side on it;
-a reader can pick another side as the reference there.
+("Rust", "C ABI"). The sides are all of bench sources, or all of size sources.
+Its ratio is its number over the reference's, per benchmark or artifact.
+
+A comparison is one page with every side on it; a reader can pick another side
+as the reference there. The two kinds have an area each: "Benchmark ratios"
+lists the ones of benchmarks, at `/ratio/` and `/ratio/<id>/`, and "Size
+ratios" the ones of sizes, at `/size-ratio/` and `/size-ratio/<id>/`.
 
 The sides are matched by key: the same work has the same key in every source.
 A side's `keys` narrows it to some of its source's benchmarks, and says which
@@ -291,7 +295,8 @@ byte-identical output and the same names. Paths inside files are relative to
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
   "site": { "title": "Example Observatory" },
-  "comparisons": [ { "id": "runtimes", "title": "Runtimes", "note": "TypeScript is counted after JIT warm-up.",
+  "comparisons": [ { "id": "runtimes", "kind": "bench", "title": "Runtimes",
+                     "note": "TypeScript is counted after JIT warm-up.",
                      "against": { "source": "runtime-bench", "name": "Rust", "metric": "instructions", "keys": null },
                      "sources": [ { "source": "typescript-bench", "name": "TypeScript", "metric": "instructions-opt",
                                     "keys": null } ] } ],
@@ -322,8 +327,8 @@ doesn't parse) is `"unpublished"` with a `reason`; the run still succeeds. The
 collector exits non-zero only on a bad sources file or `--strict`.
 
 `comparisons` is one entry per declared comparison, in the sources file's order
-(`[]` when none), with the defaults filled in and a missing `note` or `keys`
-`null`.
+(`[]` when none), with the defaults filled in, a missing `note` or `keys`
+`null`, and the `kind` of its sources: `bench` or `size`.
 
 `components` is one entry per declared component, in the sources file's
 order (`[]` when none); see "Components".

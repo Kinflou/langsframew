@@ -66,7 +66,13 @@ export const byType = (components: ComponentInfo[]) =>
 	] as const)
 		.map((g) => ({ ...g, list: components.filter((c) => c.type === g.type) }))
 		.filter((g) => g.list.length);
-export const RATIOS = 'Ratios';
+/** The two kinds of comparison, each an area of its own: a list at `path`, and a page per comparison under it. */
+export const RATIOS = {
+	bench: { label: 'Benchmark ratios', path: '/ratio/' },
+	size: { label: 'Size ratios', path: '/size-ratio/' }
+};
+export type RatioKind = keyof typeof RATIOS;
+export const isRatioKind = (k: string): k is RatioKind => k in RATIOS;
 export interface Manifest {
 	format: number;
 	generated: string;
@@ -91,6 +97,8 @@ export interface Side {
 /** A declared `comparison`: benchmarks of the same work or sizes of the same artifacts, each side's over the reference's (DATA.md "Comparisons"). */
 export interface Comparison {
 	id: string;
+	/** Its sources' kind: what is compared. */
+	kind: RatioKind;
 	title: string;
 	/** What to know when reading its ratios. */
 	note: string | null;
