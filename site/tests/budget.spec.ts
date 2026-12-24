@@ -5,9 +5,10 @@ import { gzipSync } from 'node:zlib';
 const DATA = new URL('../build/data/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('manifest.json', DATA), 'utf8')) as {
 	sources: { id: string; kind: string; matrix: string | null; status: string; index?: string }[];
-	comparisons: unknown[];
+	comparisons: { source: { source: string }; against: { source: string } }[];
 };
 const ok = manifest.sources.filter((s) => s.status === 'ok');
+const comparison = manifest.comparisons[0];
 const bench = ok.find((s) => s.kind === 'bench');
 const fuzz = ok.find((s) => s.kind === 'fuzz');
 // One page per newer kind: the first source of each (skipped when absent).
@@ -18,7 +19,7 @@ const matrices = [...new Set(ok.filter((s) => s.kind === 'conformance').map((s) 
 const FCP_MS = 1000;
 const SWITCH_MS = 50;
 const DATA_BYTES = 500 * 1024;
-// The overview and the kind indexes read one summary file, whatever the history length.
+// The overview, the ratio index and the kind indexes read one summary file, whatever the history length.
 const CARDS_BYTES = 50 * 1024;
 
 const gz = new Map<string, number>();
@@ -56,12 +57,17 @@ async function open(page: Page, path: string, chart: boolean) {
 }
 
 const kinds = [...new Set(ok.map((s) => s.kind))];
-const cardPages = (n: string) => n === 'overview' || n.startsWith('kind index');
+const cardPages = (n: string) => n === 'overview' || n === 'ratio index' || n.startsWith('kind index');
 
 const pages: [string, string, boolean][] = [
 	['overview', '', false],
 	...(bench ? [['bench', `bench/${bench.id}/`, true] as [string, string, boolean]] : []),
-	...(manifest.comparisons.length ? [['ratio', 'ratio/', false] as [string, string, boolean]] : []),
+	...(comparison
+		? ([
+				['ratio index', 'ratio/', false],
+				['ratio', `ratio/?other=${comparison.source.source}&ref=${comparison.against.source}`, false]
+			] as [string, string, boolean][])
+		: []),
 	...(fuzz ? [['fuzz', `fuzz/${fuzz.id}/`, true] as [string, string, boolean]] : []),
 	...matrices.map((m) => [`conformance ${m}`, `conformance/${m}/`, false] as [string, string, boolean]),
 	...NEW_KINDS.flatMap((k) => (firstOf[k] ? [[k, `${k}/${firstOf[k]!.id}/`, true] as [string, string, boolean]] : [])),
