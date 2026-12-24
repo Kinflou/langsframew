@@ -43,6 +43,7 @@ import "list"
 				for i, s in sides {
 					"side \(i)": true & list.Contains(list.Concat([_ids.benches, _ids.sizes]), s.source)
 				}
+
 				// Of one kind: benchmarks or sizes.
 				let size = list.Contains(_ids.sizes, c.against.source)
 				one_kind: true & and([for s in sides {list.Contains(_ids.sizes, s.source) == size}])
