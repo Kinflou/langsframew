@@ -41,12 +41,15 @@ import "list"
 			"comparison \(c.id)": {
 				let sides = [c.against, for s in c.sources {s}]
 				for i, s in sides {
-					"side \(i)": true & list.Contains(list.Concat([_ids.benches, _ids.sizes]), s.source)
+					"side \(i)": true & list.Contains(list.Concat([_ids.benches, _ids.sizes, _ids.compiles]), s.source)
 				}
 
-				// Of one kind: benchmarks or sizes.
+				// Of one kind: benchmarks, sizes or compile times.
 				let size = list.Contains(_ids.sizes, c.against.source)
-				one_kind: true & and([for s in sides {list.Contains(_ids.sizes, s.source) == size}])
+				let compile = list.Contains(_ids.compiles, c.against.source)
+				one_kind: true & and([for s in sides {
+					list.Contains(_ids.sizes, s.source) == size && list.Contains(_ids.compiles, s.source) == compile
+				}])
 
 				// What each is called, and the benchmarks each is.
 				names: [for s in sides {
@@ -54,7 +57,7 @@ import "list"
 				}] & list.UniqueItems()
 				benchmarks: [for s in sides {[
 					s.source,
-					[if s.metric != _|_ {s.metric}, if size {"bytes"}, "instructions"][0],
+					[if s.metric != _|_ {s.metric}, if size {"bytes"}, if compile {"seconds@github-hosted"}, "instructions"][0],
 					[if s.keys != _|_ {s.keys}, ""][0],
 				]}] & list.UniqueItems()
 			}
@@ -82,6 +85,7 @@ import "list"
 		comparisons: [for c in comparison {c.id}] & list.UniqueItems()
 		fuzzers: [for s in source if s.kind == "fuzz" {s.id}]
 		sizes: [for s in source if s.kind == "size" {s.id}]
+		compiles: [for s in source if s.kind == "compile" {s.id}]
 	}
 }
 
@@ -174,9 +178,10 @@ _reported: {
 	match!: [string]: [#Text, ...#Text]
 }
 
-// Benchmarks of the same work, or sizes of the same artifacts, compared (DATA.md "Comparisons").
+// Benchmarks of the same work, sizes of the same artifacts, or compile times of
+// the same code, compared (DATA.md "Comparisons").
 #Comparison: {
-	// Its page's address: `/ratio/<id>/`, or `/size-ratio/<id>/` of sizes.
+	// Its page's address: `/ratio/<kind>/<id>/`, its sources' kind and this.
 	id!:    #Id
 	title!: #Text
 
@@ -190,11 +195,12 @@ _reported: {
 
 // One side of a comparison. No two have the same name, or the same benchmarks.
 #Side: {
-	// A bench or a size source, the same for every side.
+	// A bench, size or compile source, of the same kind for every side.
 	source!: string
 	// What to call it; default: the source's title.
 	name?: #Text
-	// Default: "instructions", or "bytes" of a size source. A target's is
+	// Default: "instructions", "bytes" of a size source, or
+	// "seconds@github-hosted" of a compile source. A target's is
 	// `<metric>@<target>`.
 	metric?: #Text
 	// Which of its keys; default: every one. `*` stands for text within a

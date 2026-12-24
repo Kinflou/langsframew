@@ -1,5 +1,5 @@
 <script lang="ts">
-	// /ratio/<id>/ and /size-ratio/<id>/: one comparison (DATA.md "Comparisons"). Every side against one of them, the reference: a row each on
+	// /ratio/<kind>/<id>/: one comparison (DATA.md "Comparisons"). Every side against one of them, the reference: a row each on
 	// a logarithmic scale, then a table of the benchmarks with a column each. In the URL, `ref` is the reference's name,
 	// `part` the benchmarks shown, `v` the versions, `<source>:<label>` each, and `show=values` has the benchmarks' numbers
 	// in place of their ratios.
@@ -12,7 +12,7 @@
 	import VirtualTable from './VirtualTable.svelte';
 	import { pickItems } from './pick';
 	import { betterOf, errText, fmtNum, fmtUnit, loadManifest, openSource, RATIOS, type Comparison, type RatioKind, type Source, under } from './data.svelte';
-	import { fmtRatio, fmtTick, hue, numbersOf, overall, partOf, ratiosTo, sidesOf, ticks, type Numbers } from './ratio';
+	import { fmtRatio, fmtTick, hue, numbersOf, overall, partOf, ratiosTo, sidesOf, ticks, WHOLE, type Numbers } from './ratio';
 
 	/** The most parts that get a column each; more are picked from a menu. */
 	const COLUMNS = 8;
@@ -21,6 +21,8 @@
 	const names = new Intl.Collator('en', { numeric: true });
 
 	let { id, kind }: { id: string; kind: RatioKind } = $props();
+	/** The key that is all of the others together: a compile source's whole build. */
+	let whole = $derived(kind === 'compile' ? WHOLE : undefined);
 	const url = new UrlState(['ref', 'part', 'v', 'show']);
 
 	let comparison = $state<Comparison | null>(null);
@@ -77,7 +79,9 @@
 		if (count.size < 2 || count.size === benchmarks.length) return [];
 		return [...count].map(([name, n]) => ({ name, n })).sort((a, b) => names.compare(a.name, b.name));
 	});
-	let all = $derived({ name: '', n: benchmarks.length });
+	/** The benchmarks but for the whole build, which is all of the others. */
+	const counted = (list: string[]) => list.filter((b) => b !== whole).length;
+	let all = $derived({ name: '', n: counted(benchmarks) });
 	/** The part shown; all of them when none is picked, or one that isn't there. */
 	let shown = $derived(parts.find((p) => p.name === url.get('part')) ?? all);
 	let columns = $derived(parts.length > COLUMNS ? [shown] : [all, ...parts]);
@@ -87,8 +91,8 @@
 		if (!others.length) return [];
 		const rows = [ref, ...others].map((i) => {
 			const own = [...ratios[i]];
-			const over = (part: string) => overall(part ? own.filter(([b]) => partOf(b) === part) : own);
-			return { i, name: sides[i].name, n: own.length, shown: over(shown.name), columns: columns.map((c) => over(c.name)), all: over('') };
+			const over = (part: string) => overall(part ? own.filter(([b]) => partOf(b) === part) : own, whole);
+			return { i, name: sides[i].name, n: counted(own.map(([b]) => b)), shown: over(shown.name), columns: columns.map((c) => over(c.name)), all: over('') };
 		});
 		return rows.sort((a, b) => (a.shown?.mean ?? Infinity) - (b.shown?.mean ?? Infinity) || a.i - b.i);
 	});
@@ -102,18 +106,22 @@
 		const m = srcs[sides[ref]?.source]?.index.metrics.find((m) => m.metric === sides[ref].metric);
 		return m ? betterOf(m, kind) : null;
 	});
-	let things = $derived(kind === 'size' ? 'artifact' : 'benchmark');
-	const written = (n: number) => (kind === 'size' ? fmtUnit(n, 'bytes') : fmtNum(n));
+	/** Whether the ratios over all are the whole build's rather than means. */
+	let byWhole = $derived(whole !== undefined && benchmarks.includes(whole));
+	const things = $derived({ bench: 'benchmark', size: 'artifact', compile: 'crate' }[kind]);
+	const written = (n: number) => (kind === 'bench' ? fmtNum(n) : fmtUnit(n, kind === 'size' ? 'bytes' : 's'));
 	/** What the sides' numbers are of: their metric, without its runner. A variant's name is longer (`instructions-opt`). */
 	let unit = $derived(sides.map((s) => s.metric.split('@')[0]).sort((a, b) => a.length - b.length)[0]);
+	/** What the lead says a side uses. */
+	let used = $derived(kind === 'compile' ? 'build time' : unit);
 	/** The farthest any benchmark is from 1×, which gets the deepest colour. */
-	let far = $derived(Math.max(0.05, ...compared.flatMap((r) => [r.all!.low[1], r.all!.high[1]]).map((r) => Math.abs(Math.log(r)))));
+	let far = $derived(Math.max(0.05, ...compared.flatMap((r) => [r.all!.low[1], r.all!.mean, r.all!.high[1]]).map((r) => Math.abs(Math.log(r)))));
 	const tint = (r: number) => `${(48 * (Math.abs(Math.log(r)) / far) ** 0.6).toFixed(1)}%`;
 
 	/** The logarithmic scale of the shown ratios, 1× always on it: where a ratio is, in percent, and the labels there is room for. */
 	let width = $state(0);
 	let scale = $derived.by(() => {
-		const reach = rows.flatMap((r) => (r.shown ? [r.shown.low[1], r.shown.high[1]] : []));
+		const reach = rows.flatMap((r) => (r.shown ? [r.shown.low[1], r.shown.mean, r.shown.high[1]] : []));
 		const [min, max] = [Math.min(...reach), Math.max(...reach)];
 		const room = Math.max(max / min, 1.05) ** 0.03;
 		const [lo, hi] = [min / room, max * room];
@@ -151,7 +159,8 @@
 		return benchmarks
 			.filter((b) => (!shown.name || partOf(b) === shown.name) && b.toLowerCase().includes(t))
 			.map((name) => ({ name, value: value(name) }))
-			.sort((a, b) => (desc ? b.value - a.value : a.value - b.value) || (by === 'name' && desc ? -1 : 1) * names.compare(a.name, b.name))
+			// The whole build first, whatever the order.
+			.sort((a, b) => +(b.name === whole) - +(a.name === whole) || (desc ? b.value - a.value : a.value - b.value) || (by === 'name' && desc ? -1 : 1) * names.compare(a.name, b.name))
 			.map((b) => b.name);
 	});
 	function sortBy(by: Sort['by']) {
@@ -165,7 +174,7 @@
 		const [own, over, ratio] = [numbers[i].get(name), numbers[ref].get(name), ratios[i].get(name)];
 		if (!own || !over || ratio === undefined) return null;
 		const s = srcs[sides[i].source];
-		const of = (side: number, value: number) => `${sides[side].name}: ${fmtNum(value)} ${unit}`;
+		const of = (side: number, value: number) => `${sides[side].name}: ${kind === 'compile' ? written(value) : `${fmtNum(value)} ${unit}`}`;
 		return {
 			ratio,
 			value: written(own.value),
@@ -187,7 +196,7 @@
 
 <svelte:head><title>{comparison?.title ?? id} · {RATIOS[kind].label} · {page.data.site.title}</title></svelte:head>
 
-<p class="muted crumbs"><a href={under(RATIOS[kind].path)}>{RATIOS[kind].label}</a></p>
+<p class="muted crumbs"><a href={under('/ratio/')}>Ratios</a> / <a href={under(RATIOS[kind].path)}>{RATIOS[kind].label}</a></p>
 <h1>{comparison?.title ?? id}</h1>
 {#if err}
 	<p class="error">{err}</p>
@@ -198,11 +207,11 @@
 		{#if ends.length}
 			{@const [first, last] = [ends[0], ends[ends.length - 1]]}
 			{#if first === last}
-				{first.name} uses <strong>{fmtRatio(first.shown!.mean)}</strong> the {unit} of {sides[ref].name},
+				{first.name} {kind === 'compile' ? 'takes' : 'uses'} <strong>{fmtRatio(first.shown!.mean)}</strong> the {used} of {sides[ref].name},
 			{:else}
-				From <strong>{fmtRatio(first.shown!.mean)}</strong> ({first.name}) to <strong>{fmtRatio(last.shown!.mean)}</strong> ({last.name}) the {unit} of {sides[ref].name},
+				From <strong>{fmtRatio(first.shown!.mean)}</strong> ({first.name}) to <strong>{fmtRatio(last.shown!.mean)}</strong> ({last.name}) the {used} of {sides[ref].name},
 			{/if}
-			over {count(shown.n)}{shown.name && ` of ${shown.name}`}.
+			{byWhole ? 'for the whole build' : `over ${count(shown.n)}${shown.name && ` of ${shown.name}`}`}.
 			{#if better}{better === 'lower' ? 'Lower' : 'Higher'} is better.{/if}
 		{/if}
 	</p>
@@ -253,7 +262,7 @@
 										{#if columns.length > 1}
 											<button type="button" class="part" aria-pressed={c === shown} onclick={() => url.set({ part: c.name })}>{c.name || 'all'} <small>{fmtNum(c.n)}</small></button>
 										{:else}
-											{c.name || 'all'} <small>{fmtNum(c.n)}</small>
+											{#if byWhole}whole build{:else}{c.name || 'all'} <small>{fmtNum(c.n)}</small>{/if}
 										{/if}
 									</th>
 								{/each}
@@ -289,7 +298,7 @@
 					</table>
 				</div>
 				<p class="muted small">
-					Dot: the geometric mean. Line: from the lowest {things} to the highest. Logarithmic scale, lowest first.
+					Dot: the {byWhole ? 'whole build' : 'geometric mean'}. Line: from the lowest {things} to the highest. Logarithmic scale, lowest first.
 					{#if columns.length > 1}Pick a column to see only its {things}s.{/if}
 				</p>
 

@@ -157,21 +157,30 @@ list, is a bad sources file: the site's title is under `site`.
 
 ### Comparisons
 
-A comparison says which benchmarks measure the same work, or which sizes are of
-the same artifact, so that dividing one's numbers by another's means something.
+A comparison says which benchmarks measure the same work, which sizes are of the
+same artifact, or which compile times are of the same code, so that dividing one's numbers by another's means something.
 Nothing is compared unless it is declared here: publishing benchmarks doesn't
 make a source comparable.
 
 It has two or more sides: `against`, the reference, and each of `sources`. A
-side is a bench or a size source, the `metric` read from it (default:
-`instructions`, or `bytes` of a size source), and a `name` for what it is there
-("Rust", "C ABI"). The sides are all of bench sources, or all of size sources.
-Its ratio is its number over the reference's, per benchmark or artifact.
+side is a bench, size or compile source, the `metric` read from it (default:
+`instructions`, `bytes` of a size source, or `seconds@github-hosted` of a
+compile source), and a `name` for what it is there ("Rust", "C ABI"). The sides
+are all of one kind. Its ratio is its number over the reference's, per
+benchmark, artifact or crate.
 
 A comparison is one page with every side on it; a reader can pick another side
-as the reference there. The two kinds have an area each: "Benchmark ratios"
-lists the ones of benchmarks, at `/ratio/` and `/ratio/<id>/`, and "Size
-ratios" the ones of sizes, at `/size-ratio/` and `/size-ratio/<id>/`.
+as the reference there. Each kind has an area of its own, which lists its
+comparisons at `/ratio/<kind>/` and has their pages at `/ratio/<kind>/<id>/`:
+"Benchmark ratios" (`bench`), "Size ratios" (`size`) and "Compile ratios"
+(`compile`). `/ratio/` has all three, and `/ratio/<id>/`, the address before
+there were kinds, leads to the comparison's page.
+
+Compile times are compared by the whole build, `total`, with the crates below
+it: a mean over crates would count a small one as much as a large one. Compare
+one workspace built two ways, such as with and without a feature, each way a
+source with a report of its own. Two workspaces only say which has more code.
+Build both ways in one job: hosted machines differ by more than most changes do.
 
 The sides are matched by key: the same work has the same key in every source.
 A side's `keys` narrows it to some of its source's benchmarks, and says which
@@ -195,8 +204,8 @@ One target against another needs no `keys`: a report has the same key for each
 
 There can be any number of comparisons, and a source can be in several. Ids
 are distinct, and so are the names within a comparison; no two of its sides
-have the same source, `keys` and `metric`. Every side must be a declared bench
-or size source; anything else is a bad sources file. A side stays on the site when it
+have the same source, `keys` and `metric`. Every side must be a declared bench,
+size or compile source; anything else is a bad sources file. A side stays on the site when it
 is unpublished or has no benchmark in common with the reference, and says so.
 The collector warns when a side's source is published but has nothing of its
 `metric` and `keys` at the newest version.
@@ -328,7 +337,7 @@ collector exits non-zero only on a bad sources file or `--strict`.
 
 `comparisons` is one entry per declared comparison, in the sources file's order
 (`[]` when none), with the defaults filled in, a missing `note` or `keys`
-`null`, and the `kind` of its sources: `bench` or `size`.
+`null`, and the `kind` of its sources: `bench`, `size` or `compile`.
 
 `components` is one entry per declared component, in the sources file's
 order (`[]` when none); see "Components".
@@ -368,7 +377,8 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
 `id`: a list with one element per side in its `sources`, in their order. `ratio`
 is the geometric mean, over the `keys` benchmarks the side has in common with
 the reference, of the side's metric divided by the reference's, each at its
-latest version. `better` is the metric's (see "Which way is better"). A side is
+latest version; of compile times, it is the ratio of `total` alone when both
+have it. `better` is the metric's (see "Which way is better"). A side is
 `null` when it has none in common, or when it or the reference is unpublished.
 
 

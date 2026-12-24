@@ -6,13 +6,14 @@ interface Side {
 	name: string;
 }
 const manifest = JSON.parse(readFileSync(new URL('../build/data/manifest.json', import.meta.url), 'utf8')) as {
-	comparisons: { id: string; kind: 'bench' | 'size'; title: string; against: Side; sources: Side[] }[];
+	comparisons: { id: string; kind: 'bench' | 'size' | 'compile'; title: string; against: Side; sources: Side[] }[];
 };
 const comparisons = manifest.comparisons;
-/** The two areas, each with only its kind's comparisons. */
+/** The areas, each with only its kind's comparisons. */
 const areas = [
-	{ kind: 'bench', path: 'ratio/', label: 'Benchmark ratios' },
-	{ kind: 'size', path: 'size-ratio/', label: 'Size ratios' }
+	{ kind: 'bench', path: 'ratio/bench/', label: 'Benchmark ratios' },
+	{ kind: 'size', path: 'ratio/size/', label: 'Size ratios' },
+	{ kind: 'compile', path: 'ratio/compile/', label: 'Compile ratios' }
 ].map((a) => ({ ...a, own: comparisons.filter((c) => c.kind === a.kind) }));
 const benches = areas[0].own;
 const pathOf = (c: (typeof comparisons)[number]) => areas.find((a) => a.kind === c.kind)!.path;
@@ -49,11 +50,34 @@ for (const { path, label, own } of areas) {
 		await expect(page).toHaveURL(new RegExp(`/${path}${own[0].id}/$`));
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(own[0].title);
 		await expect(table(page)).toBeVisible();
-		await expect(page.locator('.crumbs a')).toHaveText(label);
-		await page.locator('.crumbs a').click();
+		await expect(page.locator('.crumbs a')).toHaveText(['Ratios', label]);
+		await page.locator('.crumbs a').last().click();
 		await expect(page.locator('[data-comparison] .title')).toHaveText(titlesOf(own));
 	});
 }
+
+test('the entrance has a section per kind, whose heading opens its list', async ({ page }) => {
+	const present = areas.filter((a) => a.own.length);
+	test.skip(!present.length, 'no comparison');
+	await page.goto('ratio/');
+	await expect(page.locator('main h2')).toHaveText(present.map((a) => a.label));
+	for (const { label, own } of present) {
+		const section = page.locator('main section', { has: page.getByRole('heading', { name: label, exact: true }) });
+		await expect(section.locator('[data-comparison] .title')).toHaveText(titlesOf(own));
+	}
+	await page.getByRole('link', { name: present[0].label, exact: true }).click();
+	await expect(page).toHaveURL(new RegExp(`/${present[0].path}$`));
+});
+
+test("a comparison's old address leads to its page, with what it picked", async ({ page }) => {
+	test.skip(!benches.length, 'no comparison');
+	const [{ id, title, sources }] = benches;
+	const ref = `ref=${encodeURIComponent(sources[0].name)}`;
+	await page.goto(`ratio/${id}/?${ref}`);
+	await expect(page).toHaveURL(new RegExp(`/ratio/bench/${id}/\\?ref=`));
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+	await expect(sides(page).locator('tr.ref')).toContainText(sources[0].name);
+});
 
 // The card's ratios are the collector's, the page's its own: they must agree.
 for (const c of comparisons) {
@@ -80,7 +104,7 @@ test('a part of the benchmarks, and another side as the reference', async ({ pag
 	// The synthetic dataset's: suites 0 to 5 of two sources, each a side; the parts are their benches.
 	const c = comparisons.find((c) => c.id === 'suites');
 	test.skip(!c, 'not the synthetic dataset');
-	await page.goto('ratio/suites/');
+	await page.goto('ratio/bench/suites/');
 	await expect(table(page).locator('tbody th')).toHaveCount(18);
 
 	await sides(page).getByRole('button', { name: '3 3', exact: true }).click();
@@ -102,7 +126,7 @@ test('a part of the benchmarks, and another side as the reference', async ({ pag
 
 test('with many parts, a menu picks one instead of a column each', async ({ page }) => {
 	test.skip(!comparisons.some((c) => c.id === 'runtime'), 'not the synthetic dataset');
-	await page.goto('ratio/runtime/');
+	await page.goto('ratio/bench/runtime/');
 	await page.locator('label', { hasText: /^part/ }).locator('select').selectOption('suite3');
 	await expect(page).toHaveURL(/[?&]part=suite3(&|$)/);
 	await expect(sides(page).locator('thead th').last()).toHaveText(/^suite3 \d+$/);
@@ -112,7 +136,7 @@ test('with many parts, a menu picks one instead of a column each', async ({ page
 test("a comparison within one source matches what its patterns' wildcards stand for, at one version", async ({ page }) => {
 	const within = comparisons.find((c) => c.id === 'route');
 	test.skip(!within, 'not the synthetic dataset');
-	await page.goto('ratio/route/');
+	await page.goto('ratio/bench/route/');
 	// `suite0/bench0/**` against `suite0/bench1/**`, at three payload sizes.
 	await expect(table(page).locator('tbody th')).toHaveCount(3);
 	expect(await listed(page)).toEqual(['16', '256', '4096']);
@@ -129,7 +153,7 @@ test("a comparison within one source matches what its patterns' wildcards stand 
 test('pointing at a ratio, or focusing it, says what it is of', async ({ page }) => {
 	test.skip(!benches.length, 'no comparison');
 	await page.setViewportSize({ width: 1280, height: 1600 }); // nothing to scroll: that hides it
-	await page.goto(`ratio/${benches[0].id}/`);
+	await page.goto(`ratio/bench/${benches[0].id}/`);
 	const cell = table(page).locator('td[data-tip]').first();
 	const tip = (await cell.getAttribute('data-tip'))!.split('\n');
 	expect(tip[2]).toMatch(/: [\d,.]+ instructions$/);
@@ -144,7 +168,7 @@ test('pointing at a ratio, or focusing it, says what it is of', async ({ page })
 
 test('with many sides a cell has the ratio or the instructions: a click switches it, the header all of them', async ({ page }) => {
 	test.skip(!comparisons.some((c) => c.id === 'suites'), 'not the synthetic dataset');
-	await page.goto('ratio/suites/');
+	await page.goto('ratio/bench/suites/');
 	const cells = table(page).locator('td[data-tip]');
 	const cell = cells.first();
 	const [ratio, , own] = (await cell.getAttribute('data-tip'))!.split('\n');
@@ -176,7 +200,7 @@ test('with many sides a cell has the ratio or the instructions: a click switches
 
 test("with few sides a cell has both, and its instructions link to the benchmark's history", async ({ page }) => {
 	test.skip(!comparisons.some((c) => c.id === 'runtime'), 'not the synthetic dataset');
-	await page.goto('ratio/runtime/');
+	await page.goto('ratio/bench/runtime/');
 	const cell = table(page).locator('td[data-tip]').first();
 	const [ratio, , own] = (await cell.getAttribute('data-tip'))!.split('\n');
 	await expect(cell).toHaveText(`${/: ([\d,]+) instructions$/.exec(own)![1]} ${ratio}`);
@@ -187,12 +211,27 @@ test("with few sides a cell has both, and its instructions link to the benchmark
 
 test('sizes are compared too, per target', async ({ page }) => {
 	test.skip(!comparisons.some((c) => c.id === 'size-targets'), 'not the synthetic dataset');
-	await page.goto('size-ratio/size-targets/');
+	await page.goto('ratio/size/size-targets/');
 	await expect(page.getByTestId('ratio-lead')).toContainText(/the bytes of x86_64, over \d+ artifacts?\./);
 	const cell = table(page).locator('tbody td').first();
 	await expect(cell).toHaveText(/^[\d.]+ [KM]B$/);
 	await cell.locator('a').click();
 	await expect(page).toHaveURL(/\/size\/syn-size\/\?s=/);
+});
+
+test("compile times are compared by the whole build, which comes first in the table", async ({ page }) => {
+	test.skip(!comparisons.some((c) => c.id === 'features'), 'not the synthetic dataset');
+	await page.goto('ratio/compile/features/');
+	const lead = page.getByTestId('ratio-lead');
+	await expect(lead).toContainText(/Without crate-0 takes [\d.]+× the build time of All of it, for the whole build\./);
+	const first = table(page).locator('tbody tr', { has: page.locator('th') }).first();
+	await expect(first.locator('th')).toHaveText('total');
+	const [ratio] = (await first.locator('td[data-tip]').getAttribute('data-tip'))!.split('\n');
+	await expect(lead).toContainText(ratio);
+	await expect(first.locator('td[data-tip] a')).toHaveText(/^[\d,.]+ s$/);
+	// Sorting leaves it there.
+	await table(page).locator('thead button').first().click();
+	await expect(first.locator('th')).toHaveText('total');
 });
 
 test('a source reported per target has a column for each, at one version', async ({ page }) => {

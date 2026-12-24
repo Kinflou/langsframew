@@ -1345,7 +1345,8 @@ fn bad_site_project_and_matrix() {
 fn comparisons() {
     let src = |id: &str, kind: &str| json!({"id": id, "kind": kind, "title": id.to_uppercase(), "repo": "r", "branch": "b", "path": "p"});
     let doc = json!({"repo": [{"name": "r", "url": "u", "default_branch": "main", "tag": TAG}],
-                     "source": [src("rust", "bench"), src("ts", "bench"), src("go", "bench"), src("f", "fuzz"), src("z", "size")]});
+                     "source": [src("rust", "bench"), src("ts", "bench"), src("go", "bench"), src("f", "fuzz"), src("z", "size"), src("c", "compile"),
+                                src("lite", "compile")]});
     let ok = json!({"id": "runtime", "title": "Runtime", "note": "Warm.", "against": {"source": "rust", "name": "Rust"},
                     "sources": [{"source": "ts", "name": "TypeScript", "metric": "instructions-opt"},
                                 {"source": "ts", "name": "TypeScript no-opt"}, {"source": "go"}]});
@@ -1377,6 +1378,13 @@ fn comparisons() {
     assert_eq!(c.comparisons[0]["against"], side("z", "all", "bytes", None));
     assert_eq!(c.comparisons[0]["sources"], json!([side("z", "wasm", "bytes@wasm32", None)]));
 
+    // Of compile times, on GitHub's runners unless a side says otherwise.
+    let builds = json!({"id": "builds", "title": "Builds", "against": {"source": "c", "name": "all"},
+                        "sources": [{"source": "lite", "name": "less"}]});
+    let c = config(&with(&doc, "comparison", json!([builds])).to_string()).unwrap();
+    assert_eq!(c.comparisons[0]["kind"], "compile");
+    assert_eq!(c.comparisons[0]["sources"], json!([side("lite", "less", "seconds@github-hosted", None)]));
+
     for c in [
         json!([with(&ok, "id", Value::Null)]),
         json!([with(&ok, "id", json!("Runtime"))]),
@@ -1384,8 +1392,9 @@ fn comparisons() {
         json!([with(&ok, "title", Value::Null)]),
         json!([with(&ok, "note", json!(1))]),
         json!([with(&ok, "against", Value::Null)]),
-        json!([with(&ok, "against", json!({"source": "f"}))]), // neither bench nor size
+        json!([with(&ok, "against", json!({"source": "f"}))]), // not of a kind that is compared
         json!([with(&ok, "sources", json!([{"source": "z"}]))]), // a size over a benchmark
+        json!([with(&ok, "sources", json!([{"source": "c"}]))]), // a compile time over one
         json!([with(&ok, "against", json!({"source": "x"}))]), // no such source
         json!([with(&ok, "sources", Value::Null)]),
         json!([with(&ok, "sources", json!([]))]),

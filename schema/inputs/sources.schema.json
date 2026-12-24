@@ -79,7 +79,7 @@
         },
         "Comparison": {
             "type": "object",
-            "description": "Benchmarks of the same work, or sizes of the same artifacts, compared (DATA.md \"Comparisons\").",
+            "description": "Benchmarks of the same work, sizes of the same artifacts, or compile times of\nthe same code, compared (DATA.md \"Comparisons\").",
             "additionalProperties": false,
             "properties": {
                 "against": {
@@ -87,7 +87,7 @@
                     "$ref": "#/$defs/Side"
                 },
                 "id": {
-                    "description": "Its page's address: `/ratio/<id>/`, or `/size-ratio/<id>/` of sizes.",
+                    "description": "Its page's address: `/ratio/<kind>/<id>/`, its sources' kind and this.",
                     "$ref": "#/$defs/Id"
                 },
                 "note": {
@@ -412,7 +412,7 @@
                     ]
                 },
                 "metric": {
-                    "description": "Default: \"instructions\", or \"bytes\" of a size source. A target's is\n`<metric>@<target>`.",
+                    "description": "Default: \"instructions\", \"bytes\" of a size source, or\n\"seconds@github-hosted\" of a compile source. A target's is\n`<metric>@<target>`.",
                     "$ref": "#/$defs/Text"
                 },
                 "name": {
@@ -421,7 +421,7 @@
                 },
                 "source": {
                     "type": "string",
-                    "description": "A bench or a size source, the same for every side."
+                    "description": "A bench, size or compile source, of the same kind for every side."
                 }
             },
             "required": [

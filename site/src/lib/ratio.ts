@@ -39,13 +39,22 @@ export function ratiosTo(reference: Numbers, side: Numbers): Map<string, number>
 	return out;
 }
 
-/** Some of a side's ratios together: their geometric mean, and the lowest and the highest, with their benchmarks. */
+/** The key of a compile source's whole build, beside its crates. */
+export const WHOLE = 'total';
+
+/** Some of a side's ratios together: their geometric mean, and the lowest and the highest, with their benchmarks.
+ * With `whole`, that key's ratio stands in for the mean when it is there, and isn't among the lowest and highest. */
 export interface Overall {
 	mean: number;
 	low: [string, number];
 	high: [string, number];
 }
-export function overall(ratios: [string, number][]): Overall | null {
+export function overall(ratios: [string, number][], whole?: string): Overall | null {
+	const all = ratios.find(([name]) => name === whole);
+	if (all) {
+		const parts = overall(ratios.filter((x) => x !== all));
+		return { mean: all[1], low: parts?.low ?? all, high: parts?.high ?? all };
+	}
 	if (!ratios.length) return null;
 	let sum = 0;
 	let [low, high] = [ratios[0], ratios[0]];

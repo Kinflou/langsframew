@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 //
-use super::config::work;
+use super::config::{COMPARED, work};
 use super::publish::{better, put};
 use super::verdicts::VERDICTS;
 use super::warn;
@@ -258,7 +258,8 @@ fn side_work(comparison: &str, side: &Value, benches: &HashMap<String, Bench>) -
 }
 
 /// Each comparison's ratios, by its id: per side in `sources`, in their order, its numbers over the
-/// reference's, each at its latest version. Null for a side without a benchmark in common with the
+/// reference's, each at its latest version. Of compile times it is the whole build's: a mean over the
+/// crates would count a small one as much as a large one. Null for a side without a benchmark in common with the
 /// reference, or with either unpublished.
 fn ratios(benches: &HashMap<String, Bench>, comparisons: &[Value]) -> Map<String, Value> {
     let mut out = Map::new();
@@ -267,7 +268,13 @@ fn ratios(benches: &HashMap<String, Bench>, comparisons: &[Value]) -> Map<String
         let id = c["id"].as_str().expect("an id");
         let reference = side_work(id, &c["against"], benches);
         let ratio = |side: &Value| {
-            let mut logs: Vec<f64> = side_work(id, side, benches)
+            let mut own = side_work(id, side, benches);
+
+            if c["kind"] == "compile" && own.contains_key("total") && reference.contains_key("total") {
+                own.retain(|k, _| k == "total");
+            }
+
+            let mut logs: Vec<f64> = own
                 .iter()
                 .filter_map(|(k, x)| Some((x, reference.get(k)?)))
                 .filter(|(x, r)| **x > 0.0 && **r > 0.0)
@@ -283,7 +290,7 @@ fn ratios(benches: &HashMap<String, Bench>, comparisons: &[Value]) -> Map<String
             let mean = (logs.iter().sum::<f64>() / logs.len() as f64).exp();
             let metric = side["metric"].as_str().expect("a metric");
 
-            // Sizes improve the way benchmarks do.
+            // Sizes and compile times improve the way benchmarks do.
             json!({"ratio": (mean * 1e6).round() / 1e6, "keys": logs.len(), "better": better("bench", metric, "number")})
         };
 
@@ -312,7 +319,7 @@ pub fn write_summary(out: &Path, entries: &[Value], comparisons: &[Value]) -> st
             .collect();
         let id = e["id"].as_str().expect("an id");
 
-        if e["kind"] == "bench" || e["kind"] == "size" {
+        if e["kind"].as_str().is_some_and(|k| COMPARED.contains(&k)) {
             benches.insert(id.to_string(), latest(&index, &cols));
         }
 
@@ -377,6 +384,20 @@ mod tests {
                                null, null, null],
                    "scripts": [{"ratio": 0.033333, "keys": 1, "better": "lower"}],
                    "gone": [null]})
+        );
+        // Compile times: the whole build's, not a mean over crates, when both have it.
+        let builds: HashMap<String, Bench> = serde_json::from_value(json!({
+            "all": {"seconds": {"total": 100.0, "app": 40.0, "small": 1.0}},
+            "less": {"seconds": {"total": 60.0, "app": 40.0, "small": 4.0}},
+            "crates": {"seconds": {"app": 80.0}},
+        }))
+        .unwrap();
+        let mut c =
+            of("builds", whole("all", "seconds"), json!([whole("less", "seconds"), whole("crates", "seconds")]));
+        c["kind"] = "compile".into();
+        assert_eq!(
+            Value::from(ratios(&builds, &[c])),
+            json!({"builds": [{"ratio": 0.6, "keys": 1, "better": "lower"}, {"ratio": 2.0, "keys": 1, "better": "lower"}]})
         );
         // Within one source: matched by what the patterns' wildcards stand for.
         let one: HashMap<String, Bench> = serde_json::from_value(json!({"rust": {"instructions": {
