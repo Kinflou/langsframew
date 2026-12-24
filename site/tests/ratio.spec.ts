@@ -247,6 +247,12 @@ test('a source reported per target has a column for each, at one version', async
 	await expect(page).toHaveURL(/[?&]targets=gzip_bytes(&|$)/);
 	await expect(first).not.toHaveText(bytes);
 
+	// A number without a target has a column of its own, before the targets'.
+	await page.goto('bench/syn-bench-ts/');
+	await page.getByRole('tab', { name: 'Targets' }).click();
+	await expect(grid.locator('thead th')).toHaveText(['benchmark', 'no target', 'aarch64-linux']);
+	await expect(grid.locator('tbody tr', { has: page.locator('td.num') }).first().locator('td.num')).toHaveText([/^[\d,]+$/, /^[\d,]+$/]);
+
 	// A source without targets has no such tab.
 	await page.goto('bench/syn-bench/');
 	await expect(page.getByRole('tab', { name: 'History' })).toBeVisible();

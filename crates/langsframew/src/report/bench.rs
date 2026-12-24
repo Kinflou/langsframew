@@ -1,7 +1,8 @@
 //! A `bench` report (DATA.md, format 2) from Rust's harnesses: `instructions`
 //! from Gungraun's summaries, and `wall_ns` from Criterion's estimates, with
 //! the runner they were measured on. A benchmark both harnesses name alike
-//! has both metrics under one id. `commit` is $GITHUB_SHA, `run` the workflow
+//! has both metrics under one id. With `built_for`, the counts are that target's
+//! (DATA.md, "Targets"). `commit` is $GITHUB_SHA, `run` the workflow
 //! run's URL.
 
 //
@@ -31,11 +32,25 @@ pub struct Args {
     #[arg(long, default_value = "github-hosted")]
     pub runner: String,
 
+    /// The target the benchmarks were built for (`aarch64-linux`), which their counts go under.
+    /// Wall time has its runner to tell machines apart, so there is none with it.
+    #[arg(long, conflicts_with = "criterion", value_parser = target)]
+    pub built_for: Option<String>,
+
     #[arg(long, default_value = "")]
     pub toolchain: String,
 
     #[arg(long)]
     pub output: PathBuf,
+}
+
+/// A target's name, as DATA.md has it.
+fn target(name: &str) -> std::result::Result<String, String> {
+    match name {
+        "" => Err("a target's name isn't empty".into()),
+        _ if name.contains(['/', '@']) => Err("a target's name has no `/` or `@`".into()),
+        _ => Ok(name.into()),
+    }
 }
 
 /// A benchmark's id, one metric's entry, and the file it's from.
@@ -44,7 +59,14 @@ type Found = Vec<(String, Value, PathBuf)>;
 pub fn main(a: &Args) -> Result<()> {
     let mut found = Vec::new();
     if let Some(dir) = &a.gungraun {
-        found.push(("instructions", gungraun(dir)?));
+        let mut counts = gungraun(dir)?;
+        if let Some(target) = &a.built_for {
+            for (_, entry, _) in &mut counts {
+                *entry = json!({"targets": {target: entry.take()}});
+            }
+        }
+
+        found.push(("instructions", counts));
     }
     if let Some(dir) = &a.criterion {
         found.push(("wall_ns", criterion(dir, &a.runner)?));
@@ -243,6 +265,28 @@ mod tests {
                 "parse/simple": {"instructions": {"value": 134}, "wall_ns": wall(12.9, 0.2949)},
             })
         );
+    }
+
+    #[test]
+    fn counts_built_for_a_target() {
+        let d = tempfile::tempdir().unwrap();
+        let args = |built_for: Option<&str>| Args {
+            gungraun: Some(fixture("gungraun")),
+            criterion: None,
+            runner: "github-hosted".into(),
+            built_for: built_for.map(String::from),
+            toolchain: String::new(),
+            output: d.path().join("r.json"),
+        };
+        let count = |built_for| {
+            main(&args(built_for)).unwrap();
+            read(&d.path().join("r.json")).unwrap()["benches"]["parse/simple"]["instructions"].clone()
+        };
+
+        assert_eq!(count(None), json!({"value": 134}));
+        assert_eq!(count(Some("aarch64-linux")), json!({"targets": {"aarch64-linux": {"value": 134}}}));
+        assert_eq!(target("wasm32"), Ok("wasm32".into()));
+        assert!(["", "a/b", "a@b"].iter().all(|t| target(t).is_err()));
     }
 
     #[test]
