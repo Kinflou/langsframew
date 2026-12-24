@@ -496,13 +496,32 @@ pub fn build(out: &Path, scale: usize) -> std::io::Result<()> {
         ),
     ];
 
+    let side = |source: &str, name: String, metric: &str, keys: Option<String>| json!({"source": source, "name": name, "metric": metric, "keys": keys});
+    let suites: Vec<Value> =
+        [("syn-bench", "Rust", "instructions"), ("syn-bench-ts", "TypeScript", "instructions-opt")]
+            .iter()
+            .flat_map(|(s, name, metric)| {
+                (0..6).map(move |n| side(s, format!("{name} suite{n}"), metric, Some(format!("suite{n}/bench*/*"))))
+            })
+            .collect();
+
     write_manifest(
         out,
         &em.entries,
         &json!({"title": "Synthetic Observatory"}),
-        &[json!({"title": "Runtime", "note": "Counted after JIT warm-up.",
-                 "source": {"source": "syn-bench-ts", "name": "TypeScript", "metric": "instructions-opt"},
-                 "against": {"source": "syn-bench", "name": "Rust", "metric": "instructions"}})],
+        &[
+            // Another implementation, in both its metrics.
+            json!({"id": "runtime", "title": "Runtime", "note": "TypeScript is counted after JIT warm-up.",
+                   "against": side("syn-bench", "Rust".into(), "instructions", None),
+                   "sources": [side("syn-bench-ts", "TypeScript".into(), "instructions-opt", None),
+                               side("syn-bench-ts", "TypeScript no-opt".into(), "instructions", None)]}),
+            // Two benchmarks of one source, at three payload sizes.
+            json!({"id": "route", "title": "Route", "note": null,
+                   "against": side("syn-bench", "Direct".into(), "instructions", Some("suite0/bench1/**".into())),
+                   "sources": [side("syn-bench", "Wrapped".into(), "instructions", Some("suite0/bench0/**".into()))]}),
+            // Twelve sides: six suites, in both sources.
+            json!({"id": "suites", "title": "Suites", "note": null, "against": suites[0], "sources": suites[1..]}),
+        ],
         &json!([{"id": "syn", "title": "Synthetic protocol", "description": "A protocol, its runtimes and its generator.",
                  "repo": "syn"}]),
         &json!([{"id": "wire", "description": "Wire features × runtimes.", "project": "syn"},

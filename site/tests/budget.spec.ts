@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 const DATA = new URL('../build/data/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('manifest.json', DATA), 'utf8')) as {
 	sources: { id: string; kind: string; matrix: string | null; status: string; index?: string }[];
-	comparisons: { source: { source: string }; against: { source: string } }[];
+	comparisons: { id: string }[];
 };
 const ok = manifest.sources.filter((s) => s.status === 'ok');
 const comparison = manifest.comparisons[0];
@@ -65,7 +65,7 @@ const pages: [string, string, boolean][] = [
 	...(comparison
 		? ([
 				['ratio index', 'ratio/', false],
-				['ratio', `ratio/?other=${comparison.source.source}&ref=${comparison.against.source}`, false]
+				['ratio', `ratio/${comparison.id}/`, false]
 			] as [string, string, boolean][])
 		: []),
 	...(fuzz ? [['fuzz', `fuzz/${fuzz.id}/`, true] as [string, string, boolean]] : []),

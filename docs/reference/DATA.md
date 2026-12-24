@@ -95,13 +95,20 @@ component:                                      # optional; see "Components"
       wire-rust: [rust]                         # conformance: the subjects' names
 
 comparison:                                     # optional; see "Comparisons"
-  - title: Runtime                              # what is compared
+  - id: runtimes                                # [a-z0-9-]+, unique: its page's address
+    title: Runtimes
+    note: TypeScript is counted after JIT warm-up. # optional: shown on its page
     against: { source: runtime-bench, name: Rust } # the reference, a bench source
     sources:                                    # each is compared with the reference
       - source: typescript-bench
         name: TypeScript                        # default: the source's title
-        metric: instructions-opt                # default: instructions; `against` may have one too
-        note: Counted after JIT warm-up.        # optional: shown on the ratio page
+        metric: instructions-opt                # default: instructions
+      - { source: typescript-bench, name: TypeScript no-opt }
+  - id: c-abi                                   # within one source
+    title: Shared core
+    against: { source: runtime-bench, name: Direct, keys: ffi/core/** } # default: every key
+    sources:
+      - { source: runtime-bench, name: C ABI, keys: ffi/abi/** }
 ```
 
 **YAML.** The sources file, ledgers and catalogs are YAML, or JSON, which
@@ -150,20 +157,39 @@ list, is a bad sources file: the site's title is under `site`.
 
 ### Comparisons
 
-A comparison says which bench sources measure the same work, so that dividing
+A comparison says which benchmarks measure the same work, so that dividing
 one's numbers by another's means something. Nothing is compared unless it is
 declared here: publishing benchmarks doesn't make a source comparable.
 
-Each of `sources` makes a pair with `against`, shown as
-"`title`: `name` vs `against`'s `name`". The ratio is the first over the
-second, per benchmark, matched by key: the same work has the same key in both
-reports. `metric` is what is read from each side.
+It has two or more sides: `against`, the reference, and each of `sources`. A
+side is a bench source, the `metric` read from it, and a `name` for what it is
+there ("Rust", "C ABI"). Its ratio is its number over the reference's, per
+benchmark. A comparison is one page, `/ratio/<id>/`, with every side on it;
+a reader can pick another side as the reference there.
 
-There can be any number of comparisons, and a source can be in several, but a
-pair is declared once, and a source isn't compared with itself. Both sides
-must be declared bench sources; anything else is a bad sources file. A
-declared pair stays on the site when a side is unpublished or the two have no
-benchmark in common, and says so.
+The sides are matched by key: the same work has the same key in every source.
+A side's `keys` narrows it to some of its source's benchmarks, and says which
+part of their names is the work: a pattern whose wildcards stand for it, the
+rest literal. `*` is within a `/` segment, at most one to each; `**` is one or
+more whole segments, at most once. So
+
+- `ffi/abi/**` against `ffi/core/**` divides `ffi/abi/feed/16` by
+  `ffi/core/feed/16`, as `feed/16`;
+- `envelope/*/jsonrpc@1/*` against `envelope/*/comline.call@1/*` divides
+  `envelope/encode/jsonrpc@1/16` by `envelope/encode/comline.call@1/16`, as
+  `encode/16`.
+
+This is how a source is compared with itself: one route through the code
+against another, or an option against none (`observers/*/events` against
+`observers/*/none`). Sides of one source are always at the same version.
+
+There can be any number of comparisons, and a source can be in several. Ids
+are distinct, and so are the names within a comparison; no two of its sides
+have the same source, `keys` and `metric`. Every side must be a declared bench
+source; anything else is a bad sources file. A side stays on the site when it
+is unpublished or has no benchmark in common with the reference, and says so.
+The collector warns when a side's source is published but has nothing of its
+`metric` and `keys` at the newest version.
 
 
 ## Versions
@@ -255,13 +281,14 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 9,
+  "format": 10,
   "generated": "2026-11-08T12:00:00Z",
   "summary": "sources/summary.9c41….json",
   "site": { "title": "Example Observatory" },
-  "comparisons": [ { "title": "Runtime", "note": "Counted after JIT warm-up.",
-                     "source": { "source": "typescript-bench", "name": "TypeScript", "metric": "instructions-opt" },
-                     "against": { "source": "runtime-bench", "name": "Rust", "metric": "instructions" } } ],
+  "comparisons": [ { "id": "runtimes", "title": "Runtimes", "note": "TypeScript is counted after JIT warm-up.",
+                     "against": { "source": "runtime-bench", "name": "Rust", "metric": "instructions", "keys": null },
+                     "sources": [ { "source": "typescript-bench", "name": "TypeScript", "metric": "instructions-opt",
+                                    "keys": null } ] } ],
   "projects": [ { "id": "example", "title": "Example protocol", "description": "A wire protocol.",
                   "repo": "specification" } ],
   "matrices": [ { "id": "wire", "description": "Wire features × runtimes.", "project": "example" } ],
@@ -288,8 +315,9 @@ A source that fails for any reason (unreachable, no versions, a report that
 doesn't parse) is `"unpublished"` with a `reason`; the run still succeeds. The
 collector exits non-zero only on a bad sources file or `--strict`.
 
-`comparisons` is one entry per declared pair, in the sources file's order (`[]`
-when none), with the defaults filled in and a missing `note` `null`.
+`comparisons` is one entry per declared comparison, in the sources file's order
+(`[]` when none), with the defaults filled in and a missing `note` or `keys`
+`null`.
 
 `components` is one entry per declared component, in the sources file's
 order (`[]` when none); see "Components".
@@ -308,7 +336,7 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
     "label": "unreleased-dev.30", "date": "2026-11-07T10:18:12Z", "release": null,
     "spark": [1.4, 1.38, 1.2, 1.0], "sparkLabel": "geometric mean, relative to the newest version",
     "badge": { "text": "no findings, all properties pass", "cls": "s-pass" } } },
-  "ratios": { "typescript-bench/runtime-bench": { "ratio": 1.66, "keys": 1038, "better": "lower" } } }
+  "ratios": { "runtimes": [ { "ratio": 1.66, "keys": 1038, "better": "lower" } ] } }
 ```
 
 - `label`, `date`, `release`: the latest version's (the last in `versions`).
@@ -325,11 +353,12 @@ One entry per `ok` source (unpublished ones have none), keyed by source id:
   `""` for none), computed at the latest version; `null` for bench, or when
   the row it needs is missing.
 
-`ratios` has an entry per declared pair (see "Comparisons") with benchmarks in
-common, keyed `<source>/<against>`: `ratio` is the geometric mean, over the
-`keys` benchmarks both have, of the source's metric divided by the
-reference's, each at its latest version. `better` is the metric's (see "Which
-way is better").
+`ratios` has an entry per declared comparison (see "Comparisons"), keyed by its
+`id`: a list with one element per side in its `sources`, in their order. `ratio`
+is the geometric mean, over the `keys` benchmarks the side has in common with
+the reference, of the side's metric divided by the reference's, each at its
+latest version. `better` is the metric's (see "Which way is better"). A side is
+`null` when it has none in common, or when it or the reference is unpublished.
 
 
 ### Components

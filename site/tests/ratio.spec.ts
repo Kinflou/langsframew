@@ -1,49 +1,169 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
+interface Side {
+	source: string;
+	name: string;
+}
 const manifest = JSON.parse(readFileSync(new URL('../build/data/manifest.json', import.meta.url), 'utf8')) as {
-	comparisons: { title: string; source: { source: string; name: string }; against: { source: string; name: string } }[];
+	comparisons: { id: string; title: string; against: Side; sources: Side[] }[];
 };
-const pairs = manifest.comparisons;
-const label = (c: (typeof pairs)[number]) => `${c.title}: ${c.source.name} vs ${c.against.name}`;
+const comparisons = manifest.comparisons;
+const titles = comparisons.map((c) => `${c.title} vs ${c.against.name}`);
+const sourcesOf = (c: (typeof comparisons)[number]) => [...new Set([c.against, ...c.sources].map((s) => s.source))];
 
-test('the overview and the menu list the declared comparisons, and only those', async ({ page }) => {
-	await page.goto('');
-	await expect(page.locator('[data-comparison] .title')).toHaveText(pairs.map(label));
+const sides = (page: Page) => page.getByTestId('ratio-sides');
+const table = (page: Page) => page.getByTestId('ratio-table');
+/** The names in the benchmarks' table, sorted. */
+const listed = async (page: Page) => (await table(page).locator('tbody th').allInnerTexts()).sort();
+/** `35.3×` → 35.3, `9,563,492` → 9563492 */
+const number = (written: string) => Number(written.replace(/[×,]/g, ''));
+
+test('the overview, the ratio page and the menu list the declared comparisons', async ({ page }) => {
+	for (const path of ['', 'ratio/']) {
+		await page.goto(path);
+		await expect(page.locator('[data-comparison] .title')).toHaveText(titles);
+	}
 	await page.getByRole('button', { name: 'Performance' }).click();
-	await expect(page.locator('header a[href*="/ratio/?"]')).toHaveText(pairs.map(label));
+	await expect(page.locator('header a[href*="/ratio/"]:not(.heading)')).toHaveText(comparisons.map((c) => c.title));
 });
 
-test('the ratio page lists the comparisons, even a single one, and a card opens its own', async ({ page }) => {
-	test.skip(!pairs.length, 'no comparison');
+test('a card opens its comparison, whose crumbs lead back to the list', async ({ page }) => {
+	test.skip(!comparisons.length, 'no comparison');
 	await page.goto('ratio/');
-	await expect(page.locator('[data-comparison] .title')).toHaveText(pairs.map(label));
-	await expect(page.getByTestId('ratio-table')).toHaveCount(0);
 	await page.locator('[data-comparison]').first().click();
-	await expect(page.getByTestId('ratio-table')).toBeVisible();
-	// The heading leads back to the list.
-	await page.getByRole('heading', { level: 1 }).getByRole('link').click();
-	await expect(page.locator('[data-comparison] .title')).toHaveText(pairs.map(label));
-	await expect(page.getByTestId('ratio-table')).toHaveCount(0);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(comparisons[0].title);
+	await expect(table(page)).toBeVisible();
+	await page.locator('.crumbs a').click();
+	await expect(page.locator('[data-comparison] .title')).toHaveText(titles);
 });
 
-test('a card and its page say the same ratio, and which way is better', async ({ page }) => {
-	test.skip(!pairs.length, 'no comparison');
-	await page.goto('');
-	const card = page.locator('[data-comparison]').first();
-	const ratio = await card.locator('.ratio').innerText();
-	await expect(card).toContainText(`${pairs[0].source.name} uses more; fewer is better.`);
-	await card.click();
-	await expect(page.getByTestId('ratio-geomean')).toHaveText(ratio);
-	await expect(page.getByTestId('ratio-text')).toContainText(`${ratio} the instructions: ${pairs[0].source.name} uses more; fewer is better.`);
+// The card's ratios are the collector's, the page's its own: they must agree.
+for (const c of comparisons) {
+	test(`${c.id}: its page has each side's ratio as its card does, the lowest first`, async ({ page }) => {
+		await page.goto('ratio/');
+		const card = page.locator(`[data-comparison="${c.id}"] [data-side]`);
+		await expect(card).toHaveCount(c.sources.length);
+		await expect(card.first().locator('.ratio')).toHaveText(/\d×$/);
+		const said = await card.evaluateAll((xs) => xs.map((x) => [x.getAttribute('data-side'), x.querySelector('.ratio')?.textContent?.trim()]));
+		expect(said.map(([, r]) => number(r!))).toEqual(said.map(([, r]) => number(r!)).sort((a, b) => a - b));
+
+		await page.goto(`ratio/${c.id}/`);
+		const rows = sides(page).locator('tbody tr:not(.ref)');
+		await expect(rows).toHaveCount(c.sources.length);
+		expect(await rows.evaluateAll((xs) => xs.map((x) => [x.getAttribute('data-side'), x.querySelector('td.num')?.textContent?.trim()]))).toEqual(said);
+		await expect(sides(page).locator('tr.ref')).toContainText(`${c.against.name} compared with`);
+		// A column per side after the benchmark's name, and a version per source.
+		await expect(table(page).locator('thead th')).toHaveCount(c.sources.length + 2);
+		await expect(page.locator('[data-picker]')).toHaveCount(sourcesOf(c).length);
+	});
+}
+
+test('a part of the benchmarks, and another side as the reference', async ({ page }) => {
+	// The synthetic dataset's: suites 0 to 5 of two sources, each a side; the parts are their benches.
+	const c = comparisons.find((c) => c.id === 'suites');
+	test.skip(!c, 'not the synthetic dataset');
+	await page.goto('ratio/suites/');
+	await expect(table(page).locator('tbody th')).toHaveCount(18);
+
+	await sides(page).getByRole('button', { name: '3 3', exact: true }).click();
+	await expect(page).toHaveURL(/[?&]part=3(&|$)/);
+	await expect(table(page).locator('tbody th')).toHaveCount(3);
+	expect(await listed(page)).toEqual(['3/16', '3/256', '3/4096']);
+
+	await sides(page).getByRole('button', { name: 'all 18', exact: true }).click();
+	await expect(table(page).locator('tbody th')).toHaveCount(18);
+
+	// The other way round, a ratio is its inverse.
+	const other = c!.sources[c!.sources.length - 1].name;
+	const ratio = async (side: string) => number(await sides(page).locator(`[data-side="${side}"] td.num`).first().innerText());
+	const before = await ratio(other);
+	await page.getByLabel('compared with').selectOption(other);
+	await expect(sides(page).locator('tr.ref')).toContainText(other);
+	expect(before * (await ratio(c!.against.name))).toBeCloseTo(1, 1);
 });
 
-test('a pair nobody declared is not compared', async ({ page }) => {
-	test.skip(!pairs.length, 'no comparison');
-	// The declared pair, the other way round.
-	await page.goto(`ratio/?other=${pairs[0].against.source}&ref=${pairs[0].source.source}`);
-	await expect(page.getByTestId('ratio-undeclared')).toBeVisible();
-	await expect(page.getByTestId('ratio-table')).toHaveCount(0);
-	await page.getByLabel('comparison').selectOption({ label: label(pairs[0]) });
-	await expect(page.getByTestId('ratio-table')).toBeVisible();
+test('with many parts, a menu picks one instead of a column each', async ({ page }) => {
+	test.skip(!comparisons.some((c) => c.id === 'runtime'), 'not the synthetic dataset');
+	await page.goto('ratio/runtime/');
+	await page.locator('label', { hasText: /^part/ }).locator('select').selectOption('suite3');
+	await expect(page).toHaveURL(/[?&]part=suite3(&|$)/);
+	await expect(sides(page).locator('thead th').last()).toHaveText(/^suite3 \d+$/);
+	expect((await listed(page)).filter((b) => !b.startsWith('suite3/'))).toEqual([]);
+});
+
+test("a comparison within one source matches what its patterns' wildcards stand for, at one version", async ({ page }) => {
+	const within = comparisons.find((c) => c.id === 'route');
+	test.skip(!within, 'not the synthetic dataset');
+	await page.goto('ratio/route/');
+	// `suite0/bench0/**` against `suite0/bench1/**`, at three payload sizes.
+	await expect(table(page).locator('tbody th')).toHaveCount(3);
+	expect(await listed(page)).toEqual(['16', '256', '4096']);
+	await expect(page.getByText('version', { exact: true })).toBeVisible();
+
+	const newest = await page.locator('[data-picker]').innerText();
+	await page.locator('[data-picker]').click();
+	await page.locator('[role="listbox"] [role="option"]').last().click();
+	await expect(page).toHaveURL(/[?&]v=syn-bench:/);
+	await expect(page.locator('[data-picker]')).not.toHaveText(newest);
+	await expect(page.locator('[data-picker]')).toHaveCount(1);
+});
+
+test('pointing at a ratio, or focusing it, says what it is of', async ({ page }) => {
+	test.skip(!comparisons.length, 'no comparison');
+	await page.setViewportSize({ width: 1280, height: 1600 }); // nothing to scroll: that hides it
+	await page.goto(`ratio/${comparisons[0].id}/`);
+	const cell = table(page).locator('td[data-tip]').first();
+	const tip = (await cell.getAttribute('data-tip'))!.split('\n');
+	expect(tip[2]).toMatch(/: [\d,.]+ instructions$/);
+	const lines = page.getByRole('tooltip').locator('div');
+	await cell.hover();
+	await expect(lines).toHaveText(tip);
+	await page.mouse.move(0, 0);
+	await expect(lines).toHaveCount(0);
+	await cell.locator('a, button').focus();
+	await expect(lines).toHaveText(tip);
+});
+
+test('with many sides a cell has the ratio or the instructions: a click switches it, the header all of them', async ({ page }) => {
+	test.skip(!comparisons.some((c) => c.id === 'suites'), 'not the synthetic dataset');
+	await page.goto('ratio/suites/');
+	const cells = table(page).locator('td[data-tip]');
+	const cell = cells.first();
+	const [ratio, , own] = (await cell.getAttribute('data-tip'))!.split('\n');
+	const instructions = /: ([\d,]+) instructions$/.exec(own)![1];
+	const all = () => cells.allInnerTexts();
+
+	await expect(cell).toHaveText(ratio);
+	await cell.getByRole('button').click();
+	await expect(cell).toHaveText(instructions);
+	expect((await all()).filter((x) => !x.includes('×'))).toHaveLength(1);
+	await cell.getByRole('button').click();
+	await expect(cell).toHaveText(ratio);
+
+	await page.getByRole('button', { name: 'instructions', exact: true }).click();
+	await expect(page).toHaveURL(/[?&]show=values(&|$)/);
+	await expect(cell).toHaveText(instructions);
+	expect((await all()).filter((x) => x.includes('×'))).toEqual([]);
+
+	// A column is sorted by what it has: the first compared side's, after the benchmark's name and the reference.
+	await table(page).locator('thead button').nth(2).click();
+	await expect(table(page).locator('thead th').nth(2)).toHaveAttribute('aria-sort', 'descending');
+	const column = (await table(page).locator('tbody td:nth-child(3)').allInnerTexts()).map(number);
+	expect(column).toEqual([...column].sort((a, b) => b - a));
+
+	await page.getByRole('button', { name: 'ratio', exact: true }).click();
+	await expect(page).not.toHaveURL(/show=/);
+	expect((await all()).filter((x) => !x.includes('×'))).toEqual([]);
+});
+
+test("with few sides a cell has both, and its instructions link to the benchmark's history", async ({ page }) => {
+	test.skip(!comparisons.some((c) => c.id === 'runtime'), 'not the synthetic dataset');
+	await page.goto('ratio/runtime/');
+	const cell = table(page).locator('td[data-tip]').first();
+	const [ratio, , own] = (await cell.getAttribute('data-tip'))!.split('\n');
+	await expect(cell).toHaveText(`${/: ([\d,]+) instructions$/.exec(own)![1]} ${ratio}`);
+	await expect(page.getByRole('button', { name: 'ratio', exact: true })).toHaveCount(0);
+	await cell.getByRole('link').click();
+	await expect(page).toHaveURL(/\/bench\/syn-bench-ts\/\?s=/);
 });

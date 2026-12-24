@@ -26,7 +26,7 @@ use publish::{Meta, manifest_entry, publish_source, reset_out, write_manifest};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
-pub const FORMAT: i64 = 9;
+pub const FORMAT: i64 = 10;
 pub const KINDS: [&str; 7] = ["bench", "fuzz", "conformance", "size", "compile", "coverage", "ci"];
 pub const UNRELEASED: &str = "unreleased";
 

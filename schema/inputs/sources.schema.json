@@ -77,17 +77,18 @@
                 "title"
             ]
         },
-        "ComparedSource": {
+        "Comparison": {
             "type": "object",
+            "description": "Benchmarks of the same work, compared (DATA.md \"Comparisons\").",
             "additionalProperties": false,
             "properties": {
-                "metric": {
-                    "description": "Default: \"instructions\".",
-                    "$ref": "#/$defs/Text"
+                "against": {
+                    "description": "The reference: the ratios are over its numbers.",
+                    "$ref": "#/$defs/Side"
                 },
-                "name": {
-                    "description": "What to call it; default: the source's title.",
-                    "$ref": "#/$defs/Text"
+                "id": {
+                    "description": "Its page's address, `/ratio/<id>/`.",
+                    "$ref": "#/$defs/Id"
                 },
                 "note": {
                     "description": "What to know when reading its ratios.",
@@ -100,66 +101,27 @@
                         }
                     ]
                 },
-                "source": {
-                    "type": "string",
-                    "description": "A bench source."
-                }
-            },
-            "required": [
-                "source"
-            ]
-        },
-        "Comparison": {
-            "type": "object",
-            "description": "Benchmarks of the same work, compared (DATA.md \"Comparisons\").",
-            "additionalProperties": false,
-            "properties": {
-                "against": {
-                    "description": "The reference: the ratios are over its numbers.",
-                    "$ref": "#/$defs/ComparisonSide"
-                },
                 "sources": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/$defs/ComparedSource"
+                        "$ref": "#/$defs/Side"
                     },
                     "prefixItems": [
                         {
-                            "$ref": "#/$defs/ComparedSource"
+                            "$ref": "#/$defs/Side"
                         }
                     ],
                     "minItems": 1
                 },
                 "title": {
-                    "description": "What is compared: \"Runtime\" gives \"Runtime: TypeScript vs Rust\".",
                     "$ref": "#/$defs/Text"
                 }
             },
             "required": [
                 "against",
+                "id",
                 "sources",
                 "title"
-            ]
-        },
-        "ComparisonSide": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-                "metric": {
-                    "description": "Default: \"instructions\".",
-                    "$ref": "#/$defs/Text"
-                },
-                "name": {
-                    "description": "What to call it; default: the source's title.",
-                    "$ref": "#/$defs/Text"
-                },
-                "source": {
-                    "type": "string",
-                    "description": "A bench source."
-                }
-            },
-            "required": [
-                "source"
             ]
         },
         "Component": {
@@ -430,6 +392,40 @@
                 "path",
                 "repo",
                 "title"
+            ]
+        },
+        "Side": {
+            "type": "object",
+            "description": "One side of a comparison. No two have the same name, or the same benchmarks.",
+            "additionalProperties": false,
+            "properties": {
+                "keys": {
+                    "description": "Which of its keys; default: every one. `*` stands for text within a\n`/` segment, at most one to each, and `**` for one or more whole ones,\nonce: the sides are matched by what they stand for.",
+                    "allOf": [
+                        {
+                            "pattern": "^([^*/]*(\\*[^*/]*)?/)*([^*/]*(\\*[^*/]*)?|\\*\\*)(/[^*/]*(\\*[^*/]*)?)*$"
+                        },
+                        {
+                            "type": "string",
+                            "pattern": "\\*"
+                        }
+                    ]
+                },
+                "metric": {
+                    "description": "Default: \"instructions\".",
+                    "$ref": "#/$defs/Text"
+                },
+                "name": {
+                    "description": "What to call it; default: the source's title.",
+                    "$ref": "#/$defs/Text"
+                },
+                "source": {
+                    "type": "string",
+                    "description": "A bench source."
+                }
+            },
+            "required": [
+                "source"
             ]
         },
         "Source": {
