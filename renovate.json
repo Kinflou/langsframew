@@ -63,13 +63,14 @@
     },
     {
       "description": [
-        "npm dependencies: one weekly pull request, the lockfile only"
+        "npm dependencies: one weekly pull request, the lockfile only; versions wait as long as `npmMinimalAgeGate` in site/.yarnrc.yml"
       ],
       "matchManagers": [
         "npm"
       ],
       "groupName": "npm dependencies",
-      "rangeStrategy": "update-lockfile"
+      "rangeStrategy": "update-lockfile",
+      "minimumReleaseAge": "7 days"
     }
   ]
 }

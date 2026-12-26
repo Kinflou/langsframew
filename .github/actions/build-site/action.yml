@@ -56,8 +56,10 @@ runs:
         BASE_PATH: ${{ inputs.base-path }}
         OUTPUT: ${{ inputs.output }}
       run: |
-        npm ci --no-audit --no-fund
-        npm run build
+        # The Yarn version `package.json` names.
+        corepack enable
+        yarn install --immutable
+        yarn build
         rm -rf "${GITHUB_WORKSPACE:?}/$OUTPUT"
         mkdir -p "$(dirname "$GITHUB_WORKSPACE/$OUTPUT")"
         cp -r build "$GITHUB_WORKSPACE/$OUTPUT"

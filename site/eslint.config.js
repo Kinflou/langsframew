@@ -17,7 +17,7 @@ export default defineConfig(
 			}
 		},
 		rules: {
-			// `npm run check` reports undefined names, and knows the DOM's and Svelte's.
+			// `yarn check` reports undefined names, and knows the DOM's and Svelte's.
 			'no-undef': 'off',
 			// Maps and Sets here are filled once inside a `$derived`, or followed through `Source.rev`.
 			'svelte/prefer-svelte-reactivity': 'off',
@@ -32,7 +32,7 @@ export default defineConfig(
 		languageOptions: { parserOptions: { parser: ts.parser } }
 	},
 	{
-		// ESLint can't resolve a type imported from a `.svelte` file, so these take it for `any`; `npm run check` can.
+		// ESLint can't resolve a type imported from a `.svelte` file, so these take it for `any`; `yarn check` can.
 		files: ['**/*.svelte'],
 		rules: {
 			'@typescript-eslint/no-redundant-type-constituents': 'off',

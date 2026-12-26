@@ -4,7 +4,7 @@
 //!
 //! `langsframew synthetic --scale N --out <dir>` writes it at N times today's
 //! size, in versions and metrics. The site's workflow writes it at ×10 into
-//! `site/static/data`, and `npm run test:budget` (site/tests/budget.spec.ts)
+//! `site/static/data`, and `yarn test:budget` (site/tests/budget.spec.ts)
 //! holds the production build to its budget against it: first paint, the
 //! initial data's gzipped size, and switching what a comparison compares.
 //!
