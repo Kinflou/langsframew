@@ -7,15 +7,17 @@
 	import { locationsAt } from '#lib/locations.svelte.ts';
 	import Tracking from './Tracking.svelte';
 	import AckLink from './AckLink.svelte';
-	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import Code from '#lib/components/shared/Code.svelte';
+	import PageTitle from '#lib/components/shared/PageTitle.svelte';
 	import LoadState from '#lib/components/shared/LoadState.svelte';
-	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
+	import Axes from './Axes.svelte';
+	import Missing from './Missing.svelte';
 	import Tests from './Tests.svelte';
 	import Flags from './Flags.svelte';
 	import FeatureGroup from './FeatureGroup.svelte';
 	import Verdict from './Verdict.svelte';
+	import VerdictChange from './VerdictChange.svelte';
 	import VerdictStrip from '#lib/components/chart/VerdictStrip.svelte';
 	import type {
 		Claim, ComponentInfo, ConformanceShard, Feature, Locations, Unpublished, Value
@@ -71,7 +73,8 @@
 	let catalog = $derived(catalogOf(srcs));
 	let info = $derived<Feature | undefined>(catalog[feature]);
 	let title = $derived(titleIn(catalog, feature));
-	let group = $derived(feature.includes('/') ? feature.slice(0, feature.indexOf('/')) : null);
+	/** The feature it is a part of, or else its group. */
+	let above = $derived(info?.parent ?? (feature.includes('/') ? feature.slice(0, feature.indexOf('/')) : null));
 	/** Its parts (DATA.md "Composition"), in catalog order. */
 	let parts = $derived(Object.entries(catalog).filter(([, f]) => f.parent === feature));
 	/** The features of the group it names, when it isn't a feature itself. */
@@ -208,25 +211,21 @@
 	);
 </script>
 
-<svelte:head><title>{title} · {matrix} conformance · {page.data.site.title}</title></svelte:head>
-
-<p class="muted crumbs">
-	<a href={under('/conformance/')}>Conformance</a> /
-	<a href={under(`/conformance/${matrix}/`)}>{matrix}</a>{#if info?.parent}{' '}/
-		<a href={featureHref(matrix, info.parent)}>{titleOf(info.parent)}</a>{:else if group}{' '}/
-		<a href={featureHref(matrix, group)}>{group}</a>{/if}
-</p>
-<h1>{title}</h1>
+<PageTitle
+	{title}
+	tab="{title} · {matrix} conformance"
+	crumbs={[
+		{ label: 'Conformance', href: under('/conformance/') },
+		{ label: matrix, href: under(`/conformance/${matrix}/`) },
+		...(above ? [{ label: titleOf(above), href: featureHref(matrix, above) }] : [])
+	]}
+/>
 {#if !members.length}<p class="muted mono">
 		{feature}{#if info?.optional}{' '}· optional: an implementation may leave it out{/if}{#if info?.retired}{' '}·
 			retired: no longer in the catalog{/if}
 	</p>{/if}
 {#if info?.description}<p class="secondary">{info.description}</p>{/if}
-{#each unpublished as u (u.id)}
-	<p class="muted">{u.title}: not published yet ({u.reason})</p>
-{/each}
-{#each failed as f (f)}<p class="error">{f}</p>{/each}
-<LoadErrors srcs={[...srcs, ...Object.values(evSrcs)]} />
+<Missing {unpublished} {failed} srcs={[...srcs, ...Object.values(evSrcs)]} />
 
 {#if !loading.value}
 	<LoadState of={loading} />
@@ -288,7 +287,7 @@
 		<h2>Support</h2>
 		{#if live.length}
 			<div class="scroll">
-				<table class="claims">
+				<table class="table claims">
 					<thead>
 						<tr><th>column</th><th>verdict</th><th>since</th><th>level</th><th>tests</th><th>note</th></tr>
 					</thead>
@@ -300,9 +299,7 @@
 							{const acked = $derived(acks.some((x) => x.col === c))}
 							<tr>
 								<th>
-									{c.name}{#each c.axes as [k, v] (k)}{' '}<span class="axis" title={k}>
-											{v}
-										</span>{/each}
+									{c.name}<Axes axes={c.axes} />
 									<div class="muted small">
 										{c.s.index.title}
 										{c.s.index.versions[c.s.latest()].label}
@@ -372,7 +369,7 @@
 				A key opens its file; its values, its chart.
 			</p>
 			<div class="scroll">
-				<table class="claims">
+				<table class="table claims">
 					<thead>
 						<tr><th>column</th><th>kind</th><th>key</th><th>values</th><th>check</th></tr>
 					</thead>
@@ -421,8 +418,7 @@
 						<span class="muted">{shortDate(v.date)}</span>
 						<a href={hrefAt(t.c, t.vi)}>{v.label}</a>
 						<span>{t.c.title}</span>
-						{#if t.from !== undefined}<span class="state"><Verdict v={t.from} /></span> →{/if}
-						<span class="state"><Verdict v={t.to} /></span>
+						<VerdictChange from={t.from} to={t.to} />
 					</li>
 				{/each}
 			</ol>
@@ -466,7 +462,7 @@
 {/if}
 
 <style>
-	h1 + .mono {
+	:global(h1) + .mono {
 		margin-top: -8px;
 	}
 	.ladder {

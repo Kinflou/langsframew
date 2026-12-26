@@ -26,7 +26,7 @@
 </script>
 
 <div class="vt" style:max-height="{height}px" onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
-	<table>
+	<table class="table">
 		<thead>{@render header()}</thead>
 		<tbody>
 			{#if rows.length === 0}
@@ -51,32 +51,20 @@
 		background: var(--surface-1);
 	}
 	table {
-		width: 100%;
-		border-collapse: collapse;
 		font-variant-numeric: tabular-nums;
 	}
 	:global(.vt thead th) {
 		position: sticky;
 		top: 0;
-		background: var(--surface-2);
-		text-align: left;
-		font-weight: 600;
-		padding: 4px 8px;
-		border-bottom: 1px solid var(--grid);
-		white-space: nowrap;
 		z-index: 1;
 	}
 	:global(.vt tbody td) {
 		padding: 0 8px;
 		height: 27px;
-		border-bottom: 1px solid var(--grid);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		max-width: 520px;
-	}
-	:global(.vt td.num, .vt th.num) {
-		text-align: right;
 	}
 	.count {
 		margin: 4px 0 0;

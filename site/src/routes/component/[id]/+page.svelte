@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import ComponentPage from '#lib/components/component/ComponentPage.svelte';
-	let id = $derived(page.params.id ?? '');
+	import type { PageProps } from './$types';
+
+	let { params }: PageProps = $props();
 </script>
 
-{#key id}
-	<ComponentPage {id} />
+{#key params.id}
+	<ComponentPage id={params.id} />
 {/key}

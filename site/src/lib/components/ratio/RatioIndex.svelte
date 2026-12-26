@@ -1,6 +1,6 @@
 <script lang="ts">
 	// /ratio/<kind>/: every declared comparison of a kind as a card that links to its page.
-	import { page } from '$app/state';
+	import PageTitle from '#lib/components/shared/PageTitle.svelte';
 	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import RatioCards from './RatioCards.svelte';
 	import type { RatioKind } from '#lib/dataset.ts';
@@ -14,10 +14,7 @@
 	let comparisons = $derived(manifest.value?.comparisons.filter((c) => c.kind === kind));
 </script>
 
-<svelte:head><title>{RATIOS[kind].label} · {page.data.site.title}</title></svelte:head>
-
-<p class="muted crumbs"><a href={under('/ratio/')}>Ratios</a></p>
-<h1>{RATIOS[kind].label}</h1>
+<PageTitle title={RATIOS[kind].label} crumbs={[{ label: 'Ratios', href: under('/ratio/') }]} />
 {#if !comparisons}
 	<LoadState of={manifest} />
 {:else if !comparisons.length}

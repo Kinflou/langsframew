@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { shortCommit, shortDate } from '#lib/format.ts';
+	import { commitHref } from '#lib/links.ts';
 	import { mark } from '#lib/perf.ts';
 	import type { PickItem } from '#lib/pick.ts';
 
@@ -70,7 +71,7 @@
 								{#if i.note}<span class="muted">{i.note}</span>{/if}
 								<span class="muted">{shortDate(i.date)}</span>
 							</button>
-							<a class="commit" href="{i.repoUrl}/commit/{i.commit}" target="_blank" rel="noreferrer">
+							<a class="commit" href={commitHref(i.repoUrl, i.commit)} target="_blank" rel="noreferrer">
 								{shortCommit(i.commit)}
 							</a>
 						</div>

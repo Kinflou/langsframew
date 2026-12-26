@@ -1,7 +1,7 @@
 <script lang="ts">
 	// /component/: every declared library and binary as a card, by type.
-	import { page } from '$app/state';
 	import ComponentCards from '#lib/components/component/ComponentCards.svelte';
+	import PageTitle from '#lib/components/shared/PageTitle.svelte';
 	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import { byType } from '#lib/kinds.ts';
 	import { loadManifest } from '#lib/load.ts';
@@ -16,9 +16,7 @@
 	});
 </script>
 
-<svelte:head><title>Components · {page.data.site.title}</title></svelte:head>
-
-<h1>Components</h1>
+<PageTitle title="Components" />
 <p class="secondary">
 	Each binary and library, with the features, tests, benchmarks, fuzz targets and measurements that are its own.
 </p>

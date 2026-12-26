@@ -33,7 +33,7 @@
 <LoadState of={manifest} />
 
 {#if components.length}
-	<h2 class="kind-h"><a href={under('/component/')}>Components</a></h2>
+	<h2><a class="flink" href={under('/component/')}>Components</a></h2>
 	<ComponentCards {components} {sources} />
 {/if}
 
@@ -41,12 +41,12 @@
 	{const beside = $derived(g.area !== null && g.ratios.length > 0)}
 	<div class={{ beside }}>
 		<section>
-			<h2 class="kind-h"><a href={under(`/${g.kind}/`)}>{g.label}</a></h2>
+			<h2><a class="flink" href={under(`/${g.kind}/`)}>{g.label}</a></h2>
 			<SourceCards sources={g.list} />
 		</section>
 		{#if g.area && beside}
 			<section>
-				<h2 class="kind-h"><a href={under(g.area.path)}>{g.area.label}</a></h2>
+				<h2><a class="flink" href={under(g.area.path)}>{g.area.label}</a></h2>
 				<RatioCards comparisons={g.ratios} />
 			</section>
 		{/if}
@@ -54,16 +54,6 @@
 {/each}
 
 <style>
-	.kind-h {
-		margin-top: 24px;
-	}
-	.kind-h a {
-		color: inherit;
-		text-decoration: none;
-	}
-	.kind-h a:hover {
-		text-decoration: underline;
-	}
 	/* A kind's sources and their ratios, side by side with a line between; stacked when narrow. */
 	@media (min-width: 860px) {
 		.beside {
@@ -72,7 +62,7 @@
 			column-gap: 25px;
 			margin-top: 24px;
 		}
-		.beside .kind-h {
+		.beside h2 {
 			margin-top: 0;
 		}
 		.beside > section + section {

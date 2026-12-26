@@ -13,6 +13,8 @@ export const KINDS: { kind: Kind; label: string }[] = [
 ];
 export const kindLabel = (k: string) => KINDS.find((x) => x.kind === k)?.label ?? k;
 
+export const isSourceKind = (k: string): k is Kind => KINDS.some((x) => x.kind === k);
+
 /** The kinds of comparison, each an area of its own under `/ratio/`: a list at `path`, and a page per comparison below it. */
 export const RATIOS: Record<RatioKind, { label: string; path: `/${string}` }> = {
 	bench: { label: 'Benchmark ratios', path: '/ratio/bench/' },

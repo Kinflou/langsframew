@@ -223,7 +223,7 @@
 </div>
 
 {#if pins.length && selected.length}
-	<table class="at-pins" data-testid="pin-values">
+	<table class="table at-pins" data-testid="pin-values">
 		<thead>
 			<tr>
 				<th>series at the chosen versions</th>
@@ -392,33 +392,20 @@
 		border-color: var(--good);
 	}
 	.at-pins {
-		width: 100%;
-		border-collapse: collapse;
 		margin: 0 0 12px;
 		font-size: 13px;
 		table-layout: fixed;
 	}
 	.at-pins th,
 	.at-pins td {
-		padding: 3px 8px;
-		border-bottom: 1px solid var(--border);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		text-align: left;
 	}
 	.at-pins .swatch {
 		margin-right: 6px;
 	}
 	.at-pins th:first-child {
 		width: 40%;
-	}
-	.at-pins .num {
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-	}
-	.at-pins th {
-		color: var(--text-secondary);
-		font-weight: 600;
 	}
 </style>

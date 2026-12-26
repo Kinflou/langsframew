@@ -11,6 +11,7 @@
 </script>
 
 <script lang="ts">
+	import Axes from './Axes.svelte';
 	import { provenOf, totalOf } from '#lib/conformance.ts';
 
 	// One column's verdict counts over its versions, stacked; a click picks the nearest version.
@@ -92,7 +93,7 @@
 <figure>
 	<figcaption>
 		<span>
-			{title}{#each axes as [k, v] (k)}{' '}<span class="axis" title="{k}: {v}">{v}</span>{/each}
+			{title}<Axes {axes} />
 		</span>
 		<span class="muted">
 			{#if shown !== null && shownCounts}{provenOf(shownCounts)}/{totalOf(shownCounts)} proven at {versions[shown]

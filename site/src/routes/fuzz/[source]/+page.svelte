@@ -1,17 +1,17 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import SourcePage from '#lib/components/source/SourcePage.svelte';
 	import FuzzChart from '#lib/components/source/FuzzChart.svelte';
 	import Shard from '#lib/components/source/Shard.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import type { FuzzShard, FuzzTarget } from '#lib/dataset.ts';
 	import { fmtNum } from '#lib/format.ts';
+	import type { PageProps } from './$types';
 
-	let id = $derived(page.params.source ?? '');
+	let { params }: PageProps = $props();
 </script>
 
-{#key id}
-	<SourcePage {id} kind="fuzz">
+{#key params.source}
+	<SourcePage id={params.source} kind="fuzz">
 		{#snippet chart(src, ctx)}
 			<FuzzChart {src} {ctx} />
 		{/snippet}

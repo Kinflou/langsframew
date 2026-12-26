@@ -1,6 +1,6 @@
 <script lang="ts">
 	// /ratio/: every declared comparison, a section per kind that has any.
-	import { page } from '$app/state';
+	import PageTitle from '#lib/components/shared/PageTitle.svelte';
 	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import RatioCards from '#lib/components/ratio/RatioCards.svelte';
 	import { RATIO_KINDS, RATIOS } from '#lib/kinds.ts';
@@ -18,9 +18,7 @@
 	);
 </script>
 
-<svelte:head><title>Ratios · {page.data.site.title}</title></svelte:head>
-
-<h1>Ratios</h1>
+<PageTitle title="Ratios" />
 {#if !manifest.value}
 	<LoadState of={manifest} />
 {:else if !areas.length}
@@ -28,20 +26,7 @@
 {/if}
 {#each areas as a (a.kind)}
 	<section>
-		<h2><a href={under(a.path)}>{a.label}</a></h2>
+		<h2><a class="flink" href={under(a.path)}>{a.label}</a></h2>
 		<RatioCards comparisons={a.own} />
 	</section>
 {/each}
-
-<style>
-	h2 {
-		margin-top: 24px;
-	}
-	h2 a {
-		color: inherit;
-		text-decoration: none;
-	}
-	h2 a:hover {
-		text-decoration: underline;
-	}
-</style>
