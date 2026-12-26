@@ -1,7 +1,8 @@
 <script lang="ts">
 	// One card per component: its type, title, description and the kinds it has rows of.
 	import Card from '#lib/components/shared/Card.svelte';
-	import { KINDS, type ComponentInfo, type ManifestSource } from '#lib/data.svelte.ts';
+	import type { ComponentInfo, ManifestSource } from '#lib/dataset.ts';
+	import { KINDS } from '#lib/kinds.ts';
 
 	let { components, sources }: { components: ComponentInfo[]; sources: ManifestSource[] } = $props();
 

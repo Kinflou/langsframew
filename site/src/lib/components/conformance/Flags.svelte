@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The marks of a claim's flags (DATA.md "Verdicts"), each titled with what it says.
-	import { FLAGS, isFlag } from '#lib/data.svelte.ts';
+	import { FLAGS, isFlag } from '#lib/conformance.ts';
 
 	let { flags }: { flags: string[] } = $props();
 </script>

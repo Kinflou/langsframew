@@ -2,7 +2,7 @@
 	// A card that links to a page: what it is, its title, then its content. In a `.cards` grid.
 	import type { Snippet } from 'svelte';
 	import type { HTMLAnchorAttributes } from 'svelte/elements';
-	import { under } from '#lib/data.svelte.ts';
+	import { under } from '#lib/links.ts';
 
 	let {
 		href,

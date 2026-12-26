@@ -5,18 +5,21 @@
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import FileLink from '#lib/components/shared/FileLink.svelte';
 	import VersionPicker from '#lib/components/shared/VersionPicker.svelte';
-	import {
-		fetchData, fmtAxis, fmtPct, fmtUnit, inGroup, unitLabel, type LedgerEntry, type Source, type Step as IndexStep
-	} from '#lib/data.svelte.ts';
-	import { MAX_SERIES, SERIES, freeSlot, pickItems } from '#lib/pick.ts';
+	import type { BenchIndex, LedgerEntry, Step as IndexStep } from '#lib/dataset.ts';
+	import { errText, fetchData } from '#lib/load.ts';
+	import type { Source } from '#lib/source.svelte.ts';
+	import { fmtAxis, fmtPct, fmtUnit, unitLabel } from '#lib/format.ts';
+	import { inGroup, MAX_SERIES, SERIES, freeSlot, pickItems } from '#lib/pick.ts';
 	import type { Ctx } from './SourcePage.svelte';
 	import { UrlState } from '#lib/url.svelte.ts';
 
 	import { untrack } from 'svelte';
 
-	let { src, ctx }: { src: Source; ctx: Ctx } = $props();
+	let { src, ctx }: { src: Source<'bench' | 'size' | 'compile' | 'coverage'>; ctx: Ctx } = $props();
 	// The source is fixed for this component's lifetime (its parent is keyed by id).
 	const S = untrack(() => src);
+	/** A benchmark source's index, for its ledger and steps. */
+	const bench: BenchIndex | null = S.index.kind === 'bench' ? S.index : null;
 	const versions = S.index.versions;
 	const metrics = S.index.metrics;
 	const xs = versions.map((_, i) => i);
@@ -154,17 +157,17 @@
 		entry: LedgerEntry | undefined;
 	}
 	let byMetric = $state.raw(new Map<number, Step[]>());
+	let stepsErr = $state('');
 	function loadSteps() {
-		if (!S.index.steps) return;
+		if (!bench?.steps) return;
 		const metricOf = new Map(metrics.map((m, i) => [`${m.key}\u0000${m.metric}`, i]));
-		const ledger = (S.index.ledger ?? []) as LedgerEntry[];
-		fetchData<{ steps: IndexStep[] }>(S.index.steps).then(
+		fetchData<{ steps: IndexStep[] }>(bench.steps).then(
 			(f) => {
 				const by = new Map<number, Step[]>();
 				for (const s of f.steps) {
 					const i = metricOf.get(`${s.bench}\u0000${s.metric}`);
 					if (i === undefined) continue;
-					const entry = s.entry === null ? undefined : ledger[s.entry];
+					const entry = s.entry === null ? undefined : bench.ledger?.[s.entry];
 					const step = {
 						i,
 						v: s.version,
@@ -181,7 +184,7 @@
 				}
 				byMetric = by;
 			},
-			() => {}
+			(e) => (stepsErr = errText(e))
 		);
 	}
 	const stepsOf = (i: number, lo: number, hi: number) =>
@@ -327,9 +330,11 @@
 	{/snippet}
 </VirtualTable>
 
-{#if S.index.kind === 'bench'}
+{#if bench}
 	<h2>Steps</h2>
-	{#if S.index.steps}
+	{#if stepsErr}
+		<p class="error">{stepsErr}</p>
+	{:else if bench.steps}
 		<p class="secondary">
 			Moves beyond the ledger's limits from the previous version, in the shown range:
 			{counts.unexplained} unexplained rises, {counts.accepted} accepted by the ledger,
@@ -340,7 +345,7 @@
 		</p>
 	{:else}
 		<p class="secondary">
-			A step is a move beyond a limit the benchmark ledger names; {#if S.index.ledger}this source's ledger names
+			A step is a move beyond a limit the benchmark ledger names; {#if bench.ledger}this source's ledger names
 				none{:else}this source has no ledger{/if}, so nothing is marked.
 		</p>
 	{/if}

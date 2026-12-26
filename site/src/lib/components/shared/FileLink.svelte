@@ -1,6 +1,7 @@
 <script lang="ts">
 	// A small link to a key's file (DATA.md "Locations"), beside the key's own link or name.
-	import { locTitle, type Location } from '#lib/data.svelte.ts';
+	import type { Location } from '#lib/dataset.ts';
+	import { locTitle } from '#lib/format.ts';
 
 	let { loc }: { loc?: Location | null } = $props();
 </script>

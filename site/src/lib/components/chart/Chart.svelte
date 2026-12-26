@@ -26,7 +26,7 @@
 	import uPlot from 'uplot';
 	import 'uplot/dist/uPlot.min.css';
 	import { onMount, untrack } from 'svelte';
-	import { mark } from '#lib/data.svelte.ts';
+	import { mark } from '#lib/perf.ts';
 
 	let {
 		xs,

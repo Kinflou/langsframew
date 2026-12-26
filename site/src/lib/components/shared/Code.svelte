@@ -1,6 +1,7 @@
 <script lang="ts">
 	// A key or a test id, linked to its file when its shard says where it is (DATA.md "Locations").
-	import { locTitle, type Location } from '#lib/data.svelte.ts';
+	import type { Location } from '#lib/dataset.ts';
+	import { locTitle } from '#lib/format.ts';
 
 	let { text, loc, cls = '' }: { text: string; loc?: Location | null; cls?: string } = $props();
 </script>

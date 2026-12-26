@@ -8,13 +8,16 @@
 	import { page } from '$app/state';
 	import Tip from '#lib/components/shared/Tip.svelte';
 	import { UrlState } from '#lib/url.svelte.ts';
+	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
 	import VersionPicker from '#lib/components/shared/VersionPicker.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
+	import type { Comparison, RatioKind } from '#lib/dataset.ts';
+	import { RATIOS } from '#lib/kinds.ts';
+	import { under } from '#lib/links.ts';
+	import { errText, loadManifest } from '#lib/load.ts';
+	import { openSource, type Source } from '#lib/source.svelte.ts';
+	import { fmtNum, fmtUnit } from '#lib/format.ts';
 	import { pickItems } from '#lib/pick.ts';
-	import {
-		betterOf, errText, fmtNum, fmtUnit, loadManifest, openSource, RATIOS, type Comparison, type RatioKind,
-		type Source, under
-	} from '#lib/data.svelte.ts';
 	import {
 		fmtRatio, fmtTick, hue, numbersOf, overall, partOf, ratiosTo, sidesOf, ticks, WHOLE, type Numbers
 	} from '#lib/ratio.ts';
@@ -32,7 +35,7 @@
 
 	let comparison = $state<Comparison | null>(null);
 	/** Its published sources, by id. */
-	let srcs = $state<Record<string, Source>>({});
+	let srcs = $state<Record<string, Source<RatioKind>>>({});
 	let loaded = $state(false);
 	let err = $state('');
 	onMount(async () => {
@@ -43,7 +46,9 @@
 			comparison = c;
 			const ids = new Set(sidesOf(c).map((s) => s.source));
 			const ok = m.sources.filter((s) => ids.has(s.id) && s.status === 'ok');
-			srcs = Object.fromEntries(await Promise.all(ok.map(async (s) => [s.id, await openSource(s.id)] as const)));
+			srcs = Object.fromEntries(
+				await Promise.all(ok.map(async (s) => [s.id, await openSource(s.id, kind)] as const))
+			);
 			loaded = true;
 		} catch (e) {
 			err = errText(e);
@@ -134,7 +139,7 @@
 	/** Which way the reference's metric improves. */
 	let better = $derived.by(() => {
 		const m = srcs[sides[ref]?.source]?.index.metrics.find((m) => m.metric === sides[ref].metric);
-		return m ? betterOf(m, kind) : null;
+		return m?.better ?? null;
 	});
 	/** Whether the ratios over all are the whole build's rather than means. */
 	let byWhole = $derived(whole !== undefined && benchmarks.includes(whole));
@@ -303,8 +308,9 @@
 		{/each}
 	</div>
 
+	<LoadErrors srcs={Object.values(srcs)} />
 	{#if !ready}
-		<p class="muted">loading…</p>
+		{#if !Object.values(srcs).some((s) => s.errors.size)}<p class="muted">loading…</p>{/if}
 	{:else}
 		{#if leftOut.length}<p class="secondary small" data-testid="ratio-left-out">
 				Left out: {leftOut.join(', ')}.

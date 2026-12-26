@@ -4,9 +4,9 @@
 	import BenchChart from '#lib/components/source/BenchChart.svelte';
 	import Shard from '#lib/components/source/Shard.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
-	import { fmtNum } from '#lib/data.svelte.ts';
+	import type { BenchShard } from '#lib/dataset.ts';
+	import { fmtNum } from '#lib/format.ts';
 
-	type BenchShard = { benches: Record<string, Record<string, number | null>> };
 	let id = $derived(page.params.source ?? '');
 	function flat(s: BenchShard) {
 		return Object.entries(s.benches).flatMap(([k, ms]) => Object.entries(ms).map(([m, v]) => ({ k, m, v })));
@@ -14,7 +14,7 @@
 </script>
 
 {#key id}
-	<SourcePage {id} heading="Benchmarks">
+	<SourcePage {id} kind="bench">
 		{#snippet chart(src, ctx)}
 			<BenchChart {src} {ctx} />
 		{/snippet}

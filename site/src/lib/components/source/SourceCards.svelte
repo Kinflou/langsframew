@@ -4,7 +4,9 @@
 	import Card from '#lib/components/shared/Card.svelte';
 	import Sparkline from '#lib/components/chart/Sparkline.svelte';
 	import { onMount } from 'svelte';
-	import { errText, loadSummary, shortDate, type CardSummary, type ManifestSource } from '#lib/data.svelte.ts';
+	import type { CardSummary, ManifestSource } from '#lib/dataset.ts';
+	import { errText, loadSummary } from '#lib/load.ts';
+	import { shortDate } from '#lib/format.ts';
 
 	let { sources }: { sources: ManifestSource[] } = $props();
 

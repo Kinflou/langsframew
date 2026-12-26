@@ -5,11 +5,12 @@
 	import Chart, { type SeriesSpec } from '#lib/components/chart/Chart.svelte';
 	import VerdictStrip from '#lib/components/chart/VerdictStrip.svelte';
 	import FileLink from '#lib/components/shared/FileLink.svelte';
-	import { fmtNum, type Source } from '#lib/data.svelte.ts';
+	import type { Source } from '#lib/source.svelte.ts';
+	import { fmtNum } from '#lib/format.ts';
 	import { MAX_SERIES, SERIES, freeSlot } from '#lib/pick.ts';
 	import type { Ctx } from './SourcePage.svelte';
 
-	let { src, ctx }: { src: Source; ctx: Ctx } = $props();
+	let { src, ctx }: { src: Source<'fuzz'>; ctx: Ctx } = $props();
 	const S = untrack(() => src);
 	const versions = S.index.versions;
 	const metrics = S.index.metrics;

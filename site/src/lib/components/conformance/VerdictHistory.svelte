@@ -1,8 +1,7 @@
 <script lang="ts" module>
-	/** Verdicts (and states, for a dataset without verdicts) in stacking order, with their fill. */
+	/** Verdicts in stacking order, with their fill. */
 	export const VERDICT_FILL: Record<string, string> = {
 		proven: 'var(--good)',
-		supported: 'var(--good)',
 		unproven: 'var(--text-muted)',
 		regressed: 'var(--critical)',
 		partial: 'var(--warning)',

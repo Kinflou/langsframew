@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import type { Value } from '#lib/data.svelte.ts';
+	import type { Value } from '#lib/dataset.ts';
 	export interface StripCell {
 		v: Value | undefined;
 		/** e.g. the version label */

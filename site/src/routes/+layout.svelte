@@ -3,9 +3,10 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import {
-		byType, type ComponentInfo, isRatioKind, type Kind, kindLabel, loadManifest, type Manifest, RATIOS, under
-	} from '#lib/data.svelte.ts';
+	import type { ComponentInfo, Kind, Manifest } from '#lib/dataset.ts';
+	import { byType, isRatioKind, kindLabel, RATIOS } from '#lib/kinds.ts';
+	import { under } from '#lib/links.ts';
+	import { loadManifest } from '#lib/load.ts';
 
 	let { children } = $props();
 	let manifest = $state<Manifest | null>(null);

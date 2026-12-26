@@ -3,14 +3,20 @@
 	// each column's newest verdict on each, their counts, and how they moved.
 	import Flags from './Flags.svelte';
 	import Verdict from './Verdict.svelte';
+	import { featureHref } from '#lib/links.ts';
+	import type { Source } from '#lib/source.svelte.ts';
+	import { shortDate } from '#lib/format.ts';
 	import {
 		changesOf, columnId, columnsOf, countable, flagsAt, listedAt, matrixHref, parentsIn, provenOf, tally, titleIn,
-		totalOf, valueAt, type Catalog, type Column
+		totalOf, valueAt, VERDICTS, type Catalog, type Column
 	} from '#lib/conformance.ts';
-	import { VERDICTS, featureHref, shortDate, type Source } from '#lib/data.svelte.ts';
 
-	let { matrix, catalog, members, srcs }: { matrix: string; catalog: Catalog; members: string[]; srcs: Source[] } =
-		$props();
+	let {
+		matrix,
+		catalog,
+		members,
+		srcs
+	}: { matrix: string; catalog: Catalog; members: string[]; srcs: Source<'conformance'>[] } = $props();
 
 	// Named as on the matrix, then those with a claim about any of them.
 	let columns = $derived(columnsOf(srcs).filter((c) => members.some((id) => c.rows.has(id))));
@@ -48,7 +54,7 @@
 	const FIRST = 50;
 	let all = $state(false);
 	// Until every version is loaded, a change may be dated late or missing.
-	let complete = $derived(srcs.every((s) => (void s.rev, s.index.cycles.every((_, ci) => s.cycleLoaded(ci)))));
+	let complete = $derived(srcs.every((s) => (void s.rev, s.allSettled())));
 </script>
 
 <section>
@@ -128,7 +134,7 @@
 					show all {changes.length}
 				</button>{/if}
 		{:else}
-			<p class="muted">No verdict has changed.</p>
+			<p class="muted">No verdict has changed{srcs.some((s) => s.errors.size) ? ' in what loaded' : ''}.</p>
 		{/if}
 	</section>
 {/if}

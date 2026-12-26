@@ -4,24 +4,14 @@
 	import FuzzChart from '#lib/components/source/FuzzChart.svelte';
 	import Shard from '#lib/components/source/Shard.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
-	import { fmtNum } from '#lib/data.svelte.ts';
+	import type { FuzzShard, FuzzTarget } from '#lib/dataset.ts';
+	import { fmtNum } from '#lib/format.ts';
 
-	interface Target {
-		seconds?: number | null;
-		executions?: number | null;
-		corpus?: number | null;
-		findings?: number | null;
-		error?: string;
-	}
-	interface FuzzShard {
-		targets?: Record<string, Target>;
-		proptest?: { cases?: number; properties?: Record<string, string>; error?: string } | null;
-	}
 	let id = $derived(page.params.source ?? '');
 </script>
 
 {#key id}
-	<SourcePage {id} heading="Fuzzing">
+	<SourcePage {id} kind="fuzz">
 		{#snippet chart(src, ctx)}
 			<FuzzChart {src} {ctx} />
 		{/snippet}
@@ -38,7 +28,7 @@
 								</th><th class="num"> seconds </th><th>error</th>
 							</tr>
 						{/snippet}
-						{#snippet row([name, t]: [string, Target])}
+						{#snippet row([name, t]: [string, FuzzTarget])}
 							<tr>
 								<td>{name}</td>
 								<td class="num">{fmtNum(t.executions)}</td>

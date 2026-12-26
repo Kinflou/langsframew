@@ -3,7 +3,10 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import RatioCards from './RatioCards.svelte';
-	import { errText, loadManifest, RATIOS, under, type Comparison, type RatioKind } from '#lib/data.svelte.ts';
+	import type { Comparison, RatioKind } from '#lib/dataset.ts';
+	import { RATIOS } from '#lib/kinds.ts';
+	import { under } from '#lib/links.ts';
+	import { errText, loadManifest } from '#lib/load.ts';
 
 	let { kind }: { kind: RatioKind } = $props();
 	let comparisons = $state<Comparison[] | null>(null);

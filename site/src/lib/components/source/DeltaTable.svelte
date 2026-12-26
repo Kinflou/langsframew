@@ -1,11 +1,13 @@
 <script lang="ts">
 	// A against B: one array lookup per metric over already-loaded chunks.
-	import { Locations } from '#lib/locations.svelte.ts';
+	import { Locations, type LocatedKind } from '#lib/locations.svelte.ts';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import FileLink from '#lib/components/shared/FileLink.svelte';
-	import {
-		fmtUnit, fmtPct, fmtSpread, inGroup, markCompared, type Metric, type Source, type Value
-	} from '#lib/data.svelte.ts';
+	import type { Metric, Value } from '#lib/dataset.ts';
+	import type { Source } from '#lib/source.svelte.ts';
+	import { fmtUnit, fmtPct, fmtSpread } from '#lib/format.ts';
+	import { markCompared } from '#lib/perf.ts';
+	import { inGroup } from '#lib/pick.ts';
 
 	let {
 		src,
@@ -16,7 +18,7 @@
 		text = '',
 		direction = () => 1
 	}: {
-		src: Source;
+		src: Source<LocatedKind>;
 		a: number;
 		b: number;
 		group: string;

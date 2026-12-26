@@ -1,6 +1,8 @@
 // What the ratio pages compute (DATA.md "Comparisons"): each side's numbers by the work they measure, its ratios to
 // the reference, and how those are written and drawn.
-import { fmtNum, type Comparison, type Side, type Source } from './data.svelte';
+import type { Better, Comparison, Side } from './dataset.ts';
+import { fmtNum } from './format.ts';
+import type { Source } from './source.svelte.ts';
 
 /** A comparison's sides, the reference it is declared with first. */
 export const sidesOf = (c: Comparison): Side[] => [c.against, ...c.sources];
@@ -18,6 +20,7 @@ function work(keys: string | null): (key: string) => string | null {
 
 /** A side's numbers at one version, by the work they measure; `i` is the metric's index in its source. */
 export type Numbers = Map<string, { value: number; i: number }>;
+
 export function numbersOf(s: Source, side: Side, version: number): Numbers {
 	void s.rev; // again when a chunk lands
 	const of = work(side.keys);
@@ -51,6 +54,7 @@ export interface Overall {
 	low: [string, number];
 	high: [string, number];
 }
+
 export function overall(ratios: [string, number][], whole?: string): Overall | null {
 	const all = ratios.find(([name]) => name === whole);
 	if (all) {
@@ -72,17 +76,19 @@ export function overall(ratios: [string, number][], whole?: string): Overall | n
 export const partOf = (name: string) => name.split('/')[0];
 
 const digits = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 3, maximumSignificantDigits: 3 });
+
 /** A ratio to three digits, or whole when it has more: `0.944×`, `1.41×`, `35.3×`, `22,113×`. */
 export const fmtRatio = (r: number) => `${r < 1000 ? digits.format(r) : fmtNum(Math.round(r))}×`;
 
 /** A ratio's colour: one for the better side of 1×, one for the worse, grey for what reads as 1.00×. */
-export function hue(r: number, better: 'higher' | 'lower' | null): string {
+export function hue(r: number, better: Better): string {
 	if (fmtRatio(r) === fmtRatio(1)) return 'var(--text-muted)';
 	return r < 1 === (better !== 'higher') ? 'var(--series-1)' : 'var(--series-8)';
 }
 
 const short = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 });
 export const fmtTick = (t: number) => `${short.format(t)}×`;
+
 /** Round ratios to label from `lo` to `hi` on a logarithmic scale: decades, 1-2-5 or even steps, by how far it reaches. */
 export function ticks(lo: number, hi: number): number[] {
 	const out: number[] = [];

@@ -10,39 +10,45 @@
 	}
 </script>
 
-<script lang="ts">
+<script lang="ts" generics="K extends LocatedKind">
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import type { LocatedKind } from '#lib/locations.svelte.ts';
+	import { kindLabel } from '#lib/kinds.ts';
 	import { UrlState } from '#lib/url.svelte.ts';
-	import { directionOf, errText, openSource, shortCommit, shortDate, type Source } from '#lib/data.svelte.ts';
+	import { errText } from '#lib/load.ts';
+	import { openSource, type Source } from '#lib/source.svelte.ts';
+	import { shortCommit, shortDate } from '#lib/format.ts';
+	import { directionOf, pickItems } from '#lib/pick.ts';
+	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
 	import VersionPicker from '#lib/components/shared/VersionPicker.svelte';
 	import DeltaTable from './DeltaTable.svelte';
 	import MultiGrid from './MultiGrid.svelte';
 	import TargetGrid from './TargetGrid.svelte';
-	import { pickItems } from '#lib/pick.ts';
 
 	let {
 		id,
-		heading,
+		kind,
 		chart,
 		detail
 	}: {
 		id: string;
-		heading: string;
-		chart: Snippet<[Source, Ctx]>;
-		detail: Snippet<[Source, number]>;
+		kind: K;
+		chart: Snippet<[Source<K>, Ctx]>;
+		detail: Snippet<[Source<K>, number]>;
 	} = $props();
 
 	const url = new UrlState(['a', 'b', 'v', 'at', 'targets', 'of']);
-	let src = $state<Source | null>(null);
+	let src = $state<Source<K> | null>(null);
 	let err = $state('');
+	let heading = $derived(kindLabel(kind));
 	let group = $state('');
 	let text = $state('');
 	let threshold = $state(0);
 
 	onMount(() => {
-		openSource(id).then(
+		openSource(id, kind).then(
 			(s) => (src = s),
 			(e) => (err = errText(e))
 		);
@@ -155,6 +161,7 @@
 	</p>
 {/if}
 {#if err}<p class="error">{err}</p>{/if}
+{#if src}<LoadErrors srcs={[src]} />{/if}
 
 <div class="row" role="tablist">
 	<button
@@ -218,7 +225,7 @@
 		<VersionPicker name="b" {items} value={url.get('b')} onpick={(k) => url.set({ b: k })} />
 	</div>
 	{#if a !== null && b !== null}
-		<DeltaTable {src} {a} {b} {group} {threshold} {text} direction={(m) => directionOf(m, src!.index.kind)} />
+		<DeltaTable {src} {a} {b} {group} {threshold} {text} direction={directionOf} />
 	{:else}
 		<p class="muted">Pick two versions.</p>
 	{/if}

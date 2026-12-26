@@ -229,7 +229,6 @@ button.link {
 	border-radius: 2px;
 	flex: none;
 }
-.s-supported,
 .s-pass {
 	background: var(--good);
 }

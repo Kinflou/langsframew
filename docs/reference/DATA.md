@@ -327,8 +327,8 @@ byte-identical output and the same names. Paths inside files are relative to
 ```
 
 `site`, `projects` and `matrices` are `site`, `project` and `matrix` as
-configured, with the defaults filled in (a missing `description` is `null`; a project's `catalog` is left out). The site reads them at build time, and falls back to the
-defaults for a manifest that doesn't have them.
+configured, with the defaults filled in (a missing `description` is `null`; a project's `catalog` is left out). The site reads them at build time, and uses the
+defaults only when there is no dataset.
 
 A source that fails for any reason (unreachable, no versions, a report that
 doesn't parse) is `"unpublished"` with a `reason`; the run still succeeds. The
