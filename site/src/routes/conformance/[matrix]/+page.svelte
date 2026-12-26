@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import Matrix from '#lib/components/conformance/Matrix.svelte';
-	let matrix = $derived(page.params.matrix ?? '');
+	import type { PageProps } from './$types';
+
+	let { params }: PageProps = $props();
 </script>
 
-{#key matrix}
-	<Matrix {matrix} />
+{#key params.matrix}
+	<Matrix matrix={params.matrix} />
 {/key}

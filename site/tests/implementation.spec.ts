@@ -60,7 +60,7 @@ test('the feature column stays over the scrolled columns', async ({ page }) => {
 		return {
 			tile: Math.round(left()),
 			header: Math.round(
-				box.querySelector('.feat')!.getBoundingClientRect().left - box.getBoundingClientRect().left
+				box.querySelector('thead .pin')!.getBoundingClientRect().left - box.getBoundingClientRect().left
 			),
 			nameOnTop: el.closest('tr')!.querySelector('th')!.contains(top)
 		};

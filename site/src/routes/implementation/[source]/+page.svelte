@@ -5,10 +5,11 @@
 	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import { loadManifest } from '#lib/load.ts';
 	import { Loading } from '#lib/loading.svelte.ts';
+	import type { PageProps } from './$types';
 
-	let id = $derived(page.params.source ?? '');
+	let { params }: PageProps = $props();
 	const manifest = new Loading(loadManifest);
-	let source = $derived(manifest.value?.sources.find((s) => s.kind === 'conformance' && s.id === id));
+	let source = $derived(manifest.value?.sources.find((s) => s.kind === 'conformance' && s.id === params.source));
 </script>
 
 <!-- until the source is known, which Matrix's own title then replaces -->
@@ -17,11 +18,11 @@
 </svelte:head>
 
 {#if source?.matrix}
-	{#key id}
-		<Matrix matrix={source.matrix} source={id} />
+	{#key params.source}
+		<Matrix matrix={source.matrix} source={params.source} />
 	{/key}
 {:else if manifest.value}
-	<p class="error">No conformance source "{id}" in the manifest.</p>
+	<p class="error">No conformance source "{params.source}" in the manifest.</p>
 {:else}
 	<LoadState of={manifest} />
 {/if}

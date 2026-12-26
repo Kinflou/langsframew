@@ -3,6 +3,7 @@
 	// each column's newest verdict on each, their counts, and how they moved.
 	import Flags from './Flags.svelte';
 	import Verdict from './Verdict.svelte';
+	import VerdictChange from './VerdictChange.svelte';
 	import { featureHref } from '#lib/links.ts';
 	import type { Source } from '#lib/source.svelte.ts';
 	import { shortDate } from '#lib/format.ts';
@@ -52,7 +53,7 @@
 	<h2>Support</h2>
 	{#if live.length}
 		<div class="scroll">
-			<table class="claims" data-testid="group-support">
+			<table class="table claims" data-testid="group-support">
 				<thead>
 					<tr>
 						<th>feature</th>{#each live as c (columnId(c))}<th>
@@ -116,8 +117,7 @@
 						<a href={matrixHref(matrix, t.c, t.feat, t.vi)}>{t.c.s.index.versions[t.vi].label}</a>
 						<span>{titleOf(t.feat)}</span>
 						<span class="muted">{t.c.title}</span>
-						<span class="state"><Verdict v={t.from} /></span> →
-						<span class="state"><Verdict v={t.to} /></span>
+						<VerdictChange from={t.from} to={t.to} />
 					</li>
 				{/each}
 			</ol>

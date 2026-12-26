@@ -12,16 +12,17 @@
 
 <script lang="ts" generics="K extends LocatedKind">
 	import type { Snippet } from 'svelte';
-	import { page } from '$app/state';
 	import type { LocatedKind } from '#lib/locations.svelte.ts';
 	import { kindLabel } from '#lib/kinds.ts';
 	import { UrlState } from '#lib/url.svelte.ts';
 	import { Loading } from '#lib/loading.svelte.ts';
 	import { openSource, type Source } from '#lib/source.svelte.ts';
-	import { shortCommit, shortDate } from '#lib/format.ts';
+	import { shortDate } from '#lib/format.ts';
 	import { directionOf, firstList, firstPair, pickItems } from '#lib/pick.ts';
+	import PageTitle from '#lib/components/shared/PageTitle.svelte';
 	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
+	import Commit from '#lib/components/shared/Commit.svelte';
 	import PickList from '#lib/components/shared/PickList.svelte';
 	import PickPair from '#lib/components/shared/PickPair.svelte';
 	import Tabs from '#lib/components/shared/Tabs.svelte';
@@ -45,7 +46,6 @@
 	const url = new UrlState(['a', 'b', 'v', 'at', 'targets', 'of']);
 	const source = new Loading(() => openSource(id, kind));
 	let src = $derived(source.value);
-	let heading = $derived(kindLabel(kind));
 	let group = $state('');
 	let text = $state('');
 	let threshold = $state(0);
@@ -122,9 +122,7 @@
 	});
 </script>
 
-<svelte:head><title>{heading}{src ? `: ${src.index.title}` : ''} · {page.data.site.title}</title></svelte:head>
-
-<h1>{heading}{src ? `: ${src.index.title}` : ''}</h1>
+<PageTitle title="{kindLabel(kind)}{src ? `: ${src.index.title}` : ''}" />
 {#if src}
 	<p class="secondary">
 		<a href={src.index.repo_url}>{src.index.repo}</a> ·
@@ -196,10 +194,8 @@
 		</div>
 		<p class="secondary">
 			{shortDate(v.date)} · measured
-			<a class="mono" href="{src.index.repo_url}/commit/{v.commit}">{shortCommit(v.commit)}</a>
-			{#if v.id !== v.commit}· published <a class="mono" href="{src.index.repo_url}/commit/{v.id}">
-					{shortCommit(v.id)}
-				</a>{/if}
+			<Commit repo={src.index.repo_url} commit={v.commit} />
+			{#if v.id !== v.commit}· published <Commit repo={src.index.repo_url} commit={v.id} />{/if}
 			{#if v.run}· <a href={v.run}>run</a>{/if}
 			{#if v.toolchain}· <span class="mono">{v.toolchain}</span>{/if}
 		</p>

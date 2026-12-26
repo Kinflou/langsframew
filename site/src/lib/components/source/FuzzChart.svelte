@@ -3,6 +3,7 @@
 	import { Locations } from '#lib/locations.svelte.ts';
 	import { untrack } from 'svelte';
 	import Chart, { type SeriesSpec } from '#lib/components/chart/Chart.svelte';
+	import PassLegend from '#lib/components/chart/PassLegend.svelte';
 	import VerdictStrip from '#lib/components/chart/VerdictStrip.svelte';
 	import FileLink from '#lib/components/shared/FileLink.svelte';
 	import type { Source } from '#lib/source.svelte.ts';
@@ -127,12 +128,7 @@
 
 {#if properties.length}
 	<h2>Property tests</h2>
-	<p class="muted small">
-		<span class="state"><span class="swatch s-pass"></span>pass</span>
-		<span class="state"><span class="swatch s-fail"></span>fail</span>
-		<span class="state"><span class="swatch s-none"></span>no verdict</span>
-		· {strip.vs.length} versions in the chart's range
-	</p>
+	<PassLegend>· {strip.vs.length} versions in the chart's range</PassLegend>
 	<VerdictStrip
 		rows={strip.rows.map((r) => ({
 			name: r.name,

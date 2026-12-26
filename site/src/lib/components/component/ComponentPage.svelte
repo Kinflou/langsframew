@@ -4,9 +4,11 @@
 	// prove it; then, per source, the newest value of each of its benchmarks, fuzz
 	// targets, artifacts, crates and workflows. Every row links to its source's page.
 	import { page } from '$app/state';
+	import PageTitle from '#lib/components/shared/PageTitle.svelte';
 	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
+	import Axes from '#lib/components/conformance/Axes.svelte';
 	import Tests from '#lib/components/conformance/Tests.svelte';
 	import Flags from '#lib/components/conformance/Flags.svelte';
 	import Verdict from '#lib/components/conformance/Verdict.svelte';
@@ -170,12 +172,13 @@
 	}
 </script>
 
-<svelte:head><title>{info?.title ?? id} · {page.data.site.title}</title></svelte:head>
-
-<p class="muted crumbs">
-	<a href={under('/component/')}>Components</a> / {info?.type ?? ''}{#if project}{' · '}part of {project.title}{/if}
-</p>
-<h1>{info?.title ?? id}</h1>
+<PageTitle
+	title={info?.title ?? id}
+	crumbs={[
+		{ label: 'Components', href: under('/component/') },
+		...(info ? [{ label: info.type + (project ? ` · part of ${project.title}` : '') }] : [])
+	]}
+/>
 {#if info?.description}<p class="secondary">{info.description}</p>{/if}
 {#each problems as p (p)}<p class="error">{p}</p>{/each}
 <LoadErrors {srcs} />
@@ -194,15 +197,13 @@
 					.join(', ')}).
 			</p>
 			<div class="scroll">
-				<table class="claims">
+				<table class="table claims">
 					<thead>
 						<tr>
 							<th>feature</th>
 							{#each sec.cols as c (columnId(c))}
 								<th title={c.s.index.title}>
-									{c.name}{#each c.axes as [k, v] (k)}{' '}<span class="axis" title={k}>
-											{v}
-										</span>{/each}
+									{c.name}<Axes axes={c.axes} />
 								</th>
 							{/each}
 						</tr>

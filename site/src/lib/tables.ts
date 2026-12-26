@@ -44,3 +44,5 @@ export const TABLES: { [K in 'size' | 'compile' | 'coverage']: (s: Shards[K]) =>
 		note: ''
 	})
 };
+
+export const isTableKind = (k: string): k is keyof typeof TABLES => Object.hasOwn(TABLES, k);

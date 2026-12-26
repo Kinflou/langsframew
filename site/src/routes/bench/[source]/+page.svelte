@@ -1,20 +1,20 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import SourcePage from '#lib/components/source/SourcePage.svelte';
 	import BenchChart from '#lib/components/source/BenchChart.svelte';
 	import Shard from '#lib/components/source/Shard.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import type { BenchShard } from '#lib/dataset.ts';
 	import { fmtNum } from '#lib/format.ts';
+	import type { PageProps } from './$types';
 
-	let id = $derived(page.params.source ?? '');
+	let { params }: PageProps = $props();
 	function flat(s: BenchShard) {
 		return Object.entries(s.benches).flatMap(([k, ms]) => Object.entries(ms).map(([m, v]) => ({ k, m, v })));
 	}
 </script>
 
-{#key id}
-	<SourcePage {id} kind="bench">
+{#key params.source}
+	<SourcePage id={params.source} kind="bench">
 		{#snippet chart(src, ctx)}
 			<BenchChart {src} {ctx} />
 		{/snippet}

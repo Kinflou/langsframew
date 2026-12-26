@@ -90,8 +90,12 @@
 		return entries;
 	});
 
-	// The route, without the base path: `/bench/[source]` → `/bench/[source]/`.
-	let path = $derived(!page.route.id || page.route.id === '/' ? '/' : `${page.route.id}/`);
+	// The route, without the base path, its kind filled in: `/[kind=table]/[source]` → `/size/[source]/`.
+	let path = $derived(
+		!page.route.id || page.route.id === '/'
+			? '/'
+			: `${page.route.id.replace(/\[kind=\w+\]/, page.params.kind ?? '')}/`
+	);
 	const active = (e: Entry) => (e.href === '/' ? path === '/' : e.prefixes.some((p) => path.startsWith(p)));
 
 	// The open menu: hover opens it where there is hover, the caret toggles it, Escape,

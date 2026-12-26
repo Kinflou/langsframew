@@ -1,9 +1,10 @@
 <script lang="ts">
 	// CI (DATA.md `ci`): one version per workflow run. Per workflow: pass rate,
 	// a verdict strip with reruns ringed, and duration over time.
-	import { page } from '$app/state';
 	import Chart, { type SeriesSpec } from '#lib/components/chart/Chart.svelte';
+	import PassLegend from '#lib/components/chart/PassLegend.svelte';
 	import VerdictStrip from '#lib/components/chart/VerdictStrip.svelte';
+	import PageTitle from '#lib/components/shared/PageTitle.svelte';
 	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
 	import { Loading } from '#lib/loading.svelte.ts';
@@ -140,9 +141,7 @@
 	}
 </script>
 
-<svelte:head><title>CI{src ? `: ${src.index.title}` : ''} · {page.data.site.title}</title></svelte:head>
-
-<h1>CI{src ? `: ${src.index.title}` : ''}</h1>
+<PageTitle title="CI{src ? `: ${src.index.title}` : ''}" />
 {#if src}
 	<p class="secondary">
 		<a href={src.index.repo_url}>{src.index.repo}</a> · workflow runs on the default branch · {src.index.versions
@@ -173,42 +172,39 @@
 {#if !src}
 	<LoadState of={source} />
 {:else}
-	<table class="wf panel" data-testid="ci-workflows">
-		<thead>
-			<tr>
-				<th>workflow</th><th class="num">runs</th><th class="num">pass rate</th><th class="num">failed</th><th
-					class="num"
-				>
-					reruns
-				</th><th class="num"> median duration </th>
-			</tr>
-		</thead>
-		<tbody>
-			{#each rows as r (r.w.name)}
-				{const p = $derived(rate(r))}
+	<div class="scroll">
+		<table class="table" data-testid="ci-workflows">
+			<thead>
 				<tr>
-					<td>{r.w.name}</td>
-					<td class="num">{r.runs.length}</td>
-					<td class="num">{p === null ? '–' : `${p.toFixed(1)}%`}</td>
-					<td class="num">{r.fail}</td>
-					<td class="num">{r.reruns}</td>
-					<td class="num">{fmtUnit(r.medianS, 's')}</td>
+					<th>workflow</th><th class="num">runs</th><th class="num">pass rate</th><th class="num">
+						failed
+					</th><th class="num"> reruns </th><th class="num"> median duration </th>
 				</tr>
-			{/each}
-		</tbody>
-	</table>
+			</thead>
+			<tbody>
+				{#each rows as r (r.w.name)}
+					{const p = $derived(rate(r))}
+					<tr>
+						<td>{r.w.name}</td>
+						<td class="num">{r.runs.length}</td>
+						<td class="num">{p === null ? '–' : `${p.toFixed(1)}%`}</td>
+						<td class="num">{r.fail}</td>
+						<td class="num">{r.reruns}</td>
+						<td class="num">{fmtUnit(r.medianS, 's')}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
 	<p class="muted small">
 		Pass rate counts runs that passed or failed; cancelled and skipped runs have no verdict and are left out.
 	</p>
 
 	<h2>Runs</h2>
-	<p class="muted small">
-		<span class="state"><span class="swatch s-pass"></span>pass</span>
-		<span class="state"><span class="swatch s-fail"></span>fail</span>
-		<span class="state"><span class="swatch s-none"></span>no verdict</span>
+	<PassLegend>
 		<span class="state"><span class="swatch ring"></span>rerun (attempt &gt; 1)</span>
 		· oldest left; click a run to open it on GitHub
-	</p>
+	</PassLegend>
 	<VerdictStrip rows={rows.map((r) => ({ name: r.w.name, cells: cells(r) }))} onpick={openRun} ringLabel="rerun" />
 
 	<h2>Duration</h2>
@@ -231,18 +227,6 @@
 {/if}
 
 <style>
-	.wf {
-		width: 100%;
-		border-collapse: collapse;
-	}
-	.wf th,
-	.wf td {
-		padding: 4px 8px;
-		text-align: left;
-	}
-	.wf .num {
-		text-align: right;
-	}
 	.swatch.ring {
 		outline: 2px solid var(--text-primary);
 		outline-offset: -2px;

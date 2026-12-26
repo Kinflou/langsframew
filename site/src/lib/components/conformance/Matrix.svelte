@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { UrlState } from '#lib/url.svelte.ts';
 	import type { Claim, ConformanceShard, Locations, Parts, Unpublished, Value } from '#lib/dataset.ts';
-	import { featureHref, sourceHref, under } from '#lib/links.ts';
+	import { commitHref, featureHref, sourceHref, under } from '#lib/links.ts';
 	import { errText } from '#lib/load.ts';
 	import { Loading } from '#lib/loading.svelte.ts';
 	import { firstList, firstPair, itemLabel, pickItems } from '#lib/pick.ts';
@@ -14,6 +14,7 @@
 		FLAGS, FLAG_NAMES, VERDICTS, testMatches, whyText, catalogOf, changesOf, columnId, columnsOf, countable,
 		flagsAt, groupsOf, listedAt, loadMatrix, measuredAt, provenOf, tally, titleIn, totalOf, valueAt, type Column
 	} from '#lib/conformance.ts';
+	import PageTitle from '#lib/components/shared/PageTitle.svelte';
 	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
 	import PickList from '#lib/components/shared/PickList.svelte';
@@ -25,8 +26,12 @@
 	import CodeList from '#lib/components/shared/CodeList.svelte';
 	import Tracking from './Tracking.svelte';
 	import { locationsAt } from '#lib/locations.svelte.ts';
+	import Axes from './Axes.svelte';
+	import Commit from '#lib/components/shared/Commit.svelte';
+	import Missing from './Missing.svelte';
 	import Flags from './Flags.svelte';
 	import Verdict from './Verdict.svelte';
+	import VerdictChange from './VerdictChange.svelte';
 	import VerdictHistory, { VERDICT_FILL } from './VerdictHistory.svelte';
 
 	// A matrix (/conformance/<matrix>/), or with `source` one implementation on it
@@ -354,14 +359,18 @@
 	}
 </script>
 
-<svelte:head><title>{source ? heading : matrix} conformance · {page.data.site.title}</title></svelte:head>
-
-{#if source}
-	<p class="muted crumbs">
-		<a href={under('/conformance/')}>Conformance</a> / <a href={under(`/conformance/${matrix}/`)}>{matrix}</a>
-	</p>
-{:else if project}<p class="muted crumbs">{project.title}</p>{/if}
-<h1>{heading}</h1>
+<PageTitle
+	title={heading}
+	tab="{source ? heading : matrix} conformance"
+	crumbs={source
+		? [
+				{ label: 'Conformance', href: under('/conformance/') },
+				{ label: matrix, href: under(`/conformance/${matrix}/`) }
+			]
+		: project
+			? [{ label: project.title }]
+			: []}
+/>
 <p class="secondary">
 	{#if source}
 		This implementation alone, a column per target it was measured on. <a href={under(`/conformance/${matrix}/`)}>
@@ -372,11 +381,7 @@
 	{/if}
 	Each cell is a verdict: what the implementation claims, checked against the evidence its own run reached.
 </p>
-{#each unpublished as u (u.id)}
-	<p class="muted">{u.title}: not published yet ({u.reason})</p>
-{/each}
-{#each failed as f (f)}<p class="error">{f}</p>{/each}
-<LoadErrors {srcs} />
+<Missing {unpublished} {failed} {srcs} />
 
 <Tabs tabs={TABS} value={mode} onpick={setMode} />
 
@@ -428,7 +433,7 @@
 	{#if commit}<a
 			class="kept mono"
 			data-testid="kept"
-			href="{c.s.index.repo_url}/commit/{commit}"
+			href={commitHref(c.s.index.repo_url, commit)}
 			title="Measured at an earlier commit: this version has no newer result for this column"
 		>
 			at {shortCommit(commit)}
@@ -449,7 +454,7 @@
 					{const v = $derived(s.index.versions[atVs[k]])}
 					<span class="muted">
 						{s.index.title}: {v.label} ·
-						<a class="mono" href="{s.index.repo_url}/commit/{v.commit}">{shortCommit(v.commit)}</a>
+						<Commit repo={s.index.repo_url} commit={v.commit} />
 					</span>
 				{:else}
 					<span class="muted">{s.index.title}: nothing published yet</span>
@@ -499,11 +504,11 @@
 		{/each}
 	</div>
 	<div class="scroll">
-		<table class="matrix">
+		<table class="table matrix">
 			<thead>
 				{#if hasAxes}
 					<tr>
-						<th class="feat" rowspan="2">feature</th>
+						<th class="pin" rowspan="2">feature</th>
 						{#each spans as sp, j (j)}<th class="span" colspan={sp.n}>
 								{@render impl(sp.name, sp.s)}
 							</th>{/each}
@@ -512,7 +517,7 @@
 						{#each columns as c (columnId(c))}
 							<th>
 								<span class="colhead">
-									{#each c.axes as [k, v] (k)}<span class="axis" title="{k}: {v}">{v}</span>{/each}
+									<Axes axes={c.axes} />
 									{@render kept(c)}
 									{@render rollup(tally(c, countable(atFeatures), atVs[c.k]))}
 								</span>
@@ -521,7 +526,7 @@
 					</tr>
 				{:else}
 					<tr>
-						<th class="feat">feature</th>
+						<th class="pin">feature</th>
 						{#each columns as c (columnId(c))}<th>
 								<span class="colhead">
 									{@render impl(c.name, c.s)}{@render kept(c)}{@render rollup(
@@ -537,7 +542,7 @@
 					{const open = $derived(!folded.has(g.name))}
 					{#if g.heading}
 						<tr class="grp">
-							<th>
+							<th class="pin">
 								<button
 									class="fold"
 									aria-expanded={open}
@@ -561,6 +566,7 @@
 							{const shut = $derived(folded.has(`f:${f.id}`))}
 							<tr class={{ retired: f.retired, grp: f.id === g.name }}>
 								<th
+									class="pin"
 									style:padding-left="{8 + 16 * (f.depth + Number(g.heading)) + (f.parts ? 0 : 16)}px"
 									title={f.description}
 								>
@@ -754,8 +760,7 @@
 							{v.label}
 						</button>
 						<span class="muted">{shortDate(v.date)}</span>
-						{#if t.from !== undefined}<span class="state"><Verdict v={t.from} /></span> →{/if}
-						<span class="state"><Verdict v={t.to} /></span>
+						<VerdictChange from={t.from} to={t.to} />
 					</li>
 				{/each}
 			</ol>
@@ -790,17 +795,17 @@
 {:else}
 	<PickList {items} keys={multiKeys} {url} />
 	<div class="scroll">
-		<table class="matrix">
+		<table class="table matrix">
 			<thead>
 				<tr>
-					<th class="feat">feature</th><th>column</th>{#each multiKeys as k (k)}<th>{labelOf(k)}</th>{/each}
+					<th class="pin">feature</th><th>column</th>{#each multiKeys as k (k)}<th>{labelOf(k)}</th>{/each}
 				</tr>
 			</thead>
 			<tbody>
 				{#each features as f (f.id)}
 					{#each columns.filter((c) => c.rows.has(f.id)) as c (columnId(c))}
 						<tr>
-							<th>{f.title}</th>
+							<th class="pin">{f.title}</th>
 							<td>{c.title}</td>
 							{#each multiVs as { key, vs } (key)}
 								{const st = $derived(valueAt(c, f.id, vs[c.k]))}
@@ -821,43 +826,20 @@
 		gap: 4px 14px;
 		font-size: 12px;
 	}
-	.matrix {
-		border-collapse: collapse;
-		width: 100%;
-	}
 	.matrix th,
 	.matrix td {
 		padding: 2px 8px;
-		border-bottom: 1px solid var(--grid);
-		text-align: left;
 		white-space: nowrap;
-		font-weight: normal;
-	}
-	.matrix thead th {
-		position: sticky;
-		top: 0;
-		background: var(--surface-2);
-		font-weight: 600;
 	}
 	.matrix thead th {
 		vertical-align: bottom;
 	}
-	.matrix thead th:not(.feat) {
+	.matrix thead th:not(.pin) {
 		text-align: center;
 	}
 	.matrix thead th.span {
 		border-bottom: 1px solid var(--axis);
 		padding-top: 6px;
-	}
-	.matrix tbody th {
-		position: sticky;
-		background: var(--surface-1);
-	}
-	/* The feature column stays put, and over the tiles that scroll under it. */
-	.matrix .feat,
-	.matrix tbody th {
-		left: 0;
-		z-index: 1;
 	}
 	.matrix tbody td {
 		text-align: center;

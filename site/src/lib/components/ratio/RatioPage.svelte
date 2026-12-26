@@ -4,9 +4,9 @@
 	// `part` the benchmarks shown, `v` the versions, `<source>:<label>` each, and `show=values` has the benchmarks' numbers
 	// in place of their ratios.
 	import { SvelteSet } from 'svelte/reactivity';
-	import { page } from '$app/state';
 	import Tip from '#lib/components/shared/Tip.svelte';
 	import { UrlState } from '#lib/url.svelte.ts';
+	import PageTitle from '#lib/components/shared/PageTitle.svelte';
 	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
 	import VersionPicker from '#lib/components/shared/VersionPicker.svelte';
@@ -246,12 +246,14 @@
 	const count = (n: number) => `${fmtNum(n)} ${things}${n === 1 ? '' : 's'}`;
 </script>
 
-<svelte:head><title>{comparison?.title ?? id} · {RATIOS[kind].label} · {page.data.site.title}</title></svelte:head>
-
-<p class="muted crumbs">
-	<a href={under('/ratio/')}>Ratios</a> / <a href={under(RATIOS[kind].path)}>{RATIOS[kind].label}</a>
-</p>
-<h1>{comparison?.title ?? id}</h1>
+<PageTitle
+	title={comparison?.title ?? id}
+	tab="{comparison?.title ?? id} · {RATIOS[kind].label}"
+	crumbs={[
+		{ label: 'Ratios', href: under('/ratio/') },
+		{ label: RATIOS[kind].label, href: under(RATIOS[kind].path) }
+	]}
+/>
 {#if !loading.value}
 	<LoadState of={loading} />
 {:else}
@@ -315,10 +317,10 @@
 		{:else}
 			<Tip>
 				<div class="scroll">
-					<table class="sides" data-testid="ratio-sides">
+					<table class="table sides" data-testid="ratio-sides">
 						<thead>
 							<tr>
-								<th scope="col" aria-label="side"></th>
+								<th class="pin" scope="col" aria-label="side"></th>
 								<th class="plot" scope="col" aria-label="lowest, mean and highest">
 									<div class="ticks" aria-hidden="true" bind:clientWidth={width}>
 										{#each scale.marks as t (t)}<span
@@ -363,7 +365,7 @@
 											].join('\n')
 										: undefined}
 								>
-									<th scope="row">
+									<th class="pin" scope="row">
 										{r.name}
 										{#if r.i === ref}<span class="tag muted">
 												compared with
@@ -440,7 +442,7 @@
 					<VirtualTable rows={listed} height={560} empty="No {things}'s name contains that.">
 						{#snippet header()}
 							<tr>
-								<th class="corner" scope="col" aria-sort={ariaSort('name')}>
+								<th class="pin corner" scope="col" aria-sort={ariaSort('name')}>
 									<button type="button" class="link sort" onclick={() => sortBy('name')}>
 										{things}{arrow('name')}
 									</button>
@@ -464,7 +466,7 @@
 						{#snippet row(b: string)}
 							{const base = $derived(cell(ref, b))}
 							<tr>
-								<th class="name" scope="row" title={b}>{b}</th>
+								<th class="pin name" scope="row" title={b}>{b}</th>
 								<td class="num">
 									{#if base}<a class="whole muted" href={base.href}>{base.value}</a>{/if}
 								</td>
@@ -562,11 +564,6 @@
 		font-weight: 400;
 		color: var(--text-muted);
 	}
-	.num {
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
-	}
 	/* The farther from 1×, the deeper. */
 	.tinted {
 		background: color-mix(in oklab, var(--hue) var(--tint), transparent);
@@ -574,33 +571,19 @@
 
 	/* The sides, a row each; their names stay in sight while the rest scrolls sideways. */
 	.sides {
-		width: 100%;
 		border-collapse: separate;
 		border-spacing: 0;
 	}
 	.sides th,
 	.sides td {
 		padding: 5px 10px;
-		border-bottom: 1px solid var(--grid);
+		white-space: nowrap;
 	}
 	.sides tbody tr:last-child > * {
 		border-bottom: 0;
 	}
 	.sides thead th {
-		font-weight: 600;
 		vertical-align: bottom;
-		background: var(--surface-2);
-	}
-	.sides tbody th {
-		font-weight: 400;
-		text-align: left;
-		white-space: nowrap;
-		background: var(--surface-1);
-	}
-	.sides th:first-child {
-		position: sticky;
-		left: 0;
-		z-index: 1;
 	}
 	.sides .ref > * {
 		background: var(--surface-2);
@@ -729,8 +712,6 @@
 		);
 	}
 	.corner {
-		left: 0;
-		z-index: 2;
 		vertical-align: bottom;
 	}
 	.side {
@@ -745,15 +726,9 @@
 		text-decoration: none;
 	}
 	.name {
-		position: sticky;
-		left: 0;
 		height: 27px;
 		padding: 0 8px;
-		font-weight: 400;
-		text-align: left;
 		white-space: nowrap;
-		background: var(--surface-1);
-		border-bottom: 1px solid var(--grid);
 	}
 	/* A link or a button that is its whole cell. */
 	.whole {
@@ -809,7 +784,7 @@
 	}
 
 	@media (max-width: 640px) {
-		.sides th:first-child {
+		.sides .pin {
 			min-width: 32vw;
 			max-width: 40vw;
 			white-space: normal;
