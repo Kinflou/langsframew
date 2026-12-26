@@ -3,23 +3,24 @@
 	// "Components"). Its features by group, each column's verdict with the tests that
 	// prove it; then, per source, the newest value of each of its benchmarks, fuzz
 	// targets, artifacts, crates and workflows. Every row links to its source's page.
-	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
+	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import Tests from '#lib/components/conformance/Tests.svelte';
 	import Flags from '#lib/components/conformance/Flags.svelte';
 	import Verdict from '#lib/components/conformance/Verdict.svelte';
 	import FileLink from '#lib/components/shared/FileLink.svelte';
-	import type { ComponentInfo, ConformanceShard, Kind, Locations, Metric, Value } from '#lib/dataset.ts';
+	import type { ComponentInfo, ConformanceShard, Kind, Locations } from '#lib/dataset.ts';
 	import { KINDS, kindLabel } from '#lib/kinds.ts';
-	import { featureHref, under } from '#lib/links.ts';
+	import { featureHref, seriesHref, sourceHref, under } from '#lib/links.ts';
 	import { loadManifest, loadMembers, errText } from '#lib/load.ts';
+	import { Loading } from '#lib/loading.svelte.ts';
 	import { isKind, openSource, type Source } from '#lib/source.svelte.ts';
 	import { fmtUnit, shortDate } from '#lib/format.ts';
 	import {
-		catalogOf, columnId, columnsOf, countable, groupOf, listedAt, matrixHref, parentsIn, provenOf, tally, titleIn,
-		totalOf, valueAt, type Column
+		catalogOf, columnId, columnsOf, countable, groupsOf, listedAt, matrixHref, provenOf, tally, titleIn, totalOf,
+		valueAt, type Column
 	} from '#lib/conformance.ts';
 
 	interface Row {
@@ -33,7 +34,7 @@
 	interface Table {
 		label: string;
 		metrics: string[];
-		rows: { key: string; at: (number | undefined)[] }[];
+		rows: { key: string; at: number[] }[];
 	}
 	type Section =
 		| {
@@ -54,35 +55,27 @@
 	let claims = $state<Record<string, ConformanceShard['subjects']>>({});
 	let locs = $state<Record<string, Locations>>({});
 	let problems = $state<string[]>([]);
-	let err = $state('');
-	let loaded = $state(false);
-
-	onMount(() => {
-		const want = untrack(() => id);
-		loadManifest()
-			.then(async (m) => {
-				const c = m.components.find((x) => x.id === want);
-				if (!c) throw new Error(`no component "${want}" in the manifest`);
-				info = c;
-				members = await loadMembers(c);
-				const ok = await Promise.all(
-					c.sources.map((sid) =>
-						openSource(sid).then(
-							(s) => {
-								void s.tryShard(s.latest()).then((x) => {
-									if (x && 'subjects' in x) claims[sid] = x.subjects;
-									if (x && 'locations' in x) locs[sid] = x.locations;
-								});
-								return s;
-							},
-							(e) => (problems.push(errText(e)), null)
-						)
-					)
-				);
-				srcs = ok.filter((x): x is Source => !!x);
-				loaded = true;
-			})
-			.catch((e) => (err = errText(e)));
+	const loading = new Loading(async () => {
+		const m = await loadManifest();
+		const c = m.components.find((x) => x.id === id);
+		if (!c) throw new Error(`no component "${id}" in the manifest`);
+		info = c;
+		members = await loadMembers(c);
+		const open = async (sid: string) => {
+			try {
+				const s = await openSource(sid);
+				void s.tryShard(s.latest()).then((x) => {
+					if (x && 'subjects' in x) claims[sid] = x.subjects;
+					if (x && 'locations' in x) locs[sid] = x.locations;
+				});
+				return s;
+			} catch (e) {
+				problems.push(errText(e));
+				return null;
+			}
+		};
+		srcs = (await Promise.all(c.sources.map(open))).filter((s) => s !== null);
+		return true;
 	});
 
 	const ROW_LABEL: Record<string, string> = {
@@ -93,7 +86,6 @@
 		coverage: 'unit',
 		ci: 'workflow'
 	};
-	const CHARTED = new Set(['bench', 'size', 'compile', 'coverage']); // pages with a `?s=` series selection
 
 	/** Per key, the metric index of each of its metrics. */
 	function rowsOf(s: Source, keys: string[]) {
@@ -126,19 +118,12 @@
 			}))
 			.sort((a, b) => Number(a.retired) - Number(b.retired));
 		// Grouped as on the matrix.
-		const parents = parentsIn(catalog);
-		const groups = new Map<string, Row[]>();
-		for (const f of feats) {
-			const g = groupOf(catalog, parents, f.id);
-			if (!groups.has(g)) groups.set(g, []);
-			groups.get(g)!.push(f);
-		}
 		return {
 			kind: 'conformance',
 			id: `conformance:${matrix}`,
 			matrix,
 			cols,
-			groups: [...groups].map(([name, feats]) => ({ name, feats }))
+			groups: groupsOf(catalog, feats)
 		};
 	}
 
@@ -152,7 +137,7 @@
 				const prop = s.index.kind === 'fuzz' && key.startsWith('proptest');
 				by.set(sig, { label: prop ? 'property test' : (ROW_LABEL[s.index.kind] ?? 'key'), metrics, rows: [] });
 			}
-			by.get(sig)!.rows.push({ key, at: metrics.map((m) => ms.get(m)) });
+			by.get(sig)!.rows.push({ key, at: [...ms.values()] });
 		}
 		const prop = (t: Table) => (t.label === 'property test' ? 1 : 0);
 		return [...by.values()].sort((a, b) => prop(a) - prop(b));
@@ -183,24 +168,6 @@
 		const sum = (f: (t: Map<string, number>) => number) => ts.reduce((n, t) => n + f(t), 0);
 		return `${sum(provenOf)} of ${sum((t) => totalOf(t) - (t.get('none') ?? 0))} proven`;
 	}
-
-	/** A metric's newest loaded value, and the version it's from. */
-	function newest(s: Source, i: number | undefined): { v: Value; vi: number } | null {
-		if (i === undefined) return null;
-		void s.rev;
-		const col = s.columns[i];
-		for (let vi = col.length - 1; vi >= 0; vi--)
-			if (col[vi] !== undefined && col[vi] !== null) return { v: col[vi] as Value, vi };
-		return null;
-	}
-	function rowHref(s: Source, key: string, ms: string[]) {
-		const base = under(`/${s.index.kind}/${s.index.id}/`);
-		if (!CHARTED.has(s.index.kind)) return base;
-		const series = s.multiMetric ? ms.map((m) => `${key}~${m}`) : [key];
-		return `${base}?s=${series.map(encodeURIComponent).join(',')}`;
-	}
-	const metricOf = (s: Source, i: number | undefined): Metric | undefined =>
-		i === undefined ? undefined : s.index.metrics[i];
 </script>
 
 <svelte:head><title>{info?.title ?? id} · {page.data.site.title}</title></svelte:head>
@@ -210,11 +177,10 @@
 </p>
 <h1>{info?.title ?? id}</h1>
 {#if info?.description}<p class="secondary">{info.description}</p>{/if}
-{#if err}<p class="error">{err}</p>{/if}
 {#each problems as p (p)}<p class="error">{p}</p>{/each}
 <LoadErrors {srcs} />
-{#if !loaded && !err}<p class="muted">loading…</p>{/if}
-{#if loaded && !sections.length && !problems.length}<p class="muted">Nothing of it is published yet.</p>{/if}
+<LoadState of={loading} />
+{#if loading.value && !sections.length && !problems.length}<p class="muted">Nothing of it is published yet.</p>{/if}
 
 {#each sections as sec (sec.id)}
 	<section data-section={sec.id}>
@@ -287,7 +253,7 @@
 		{:else}
 			{const s = $derived(sec.src)}
 			{const last = $derived(s.index.versions[s.latest()])}
-			<h2>{kindLabel(sec.kind)} · <a href={under(`/${s.index.kind}/${s.index.id}/`)}>{s.index.title}</a></h2>
+			<h2>{kindLabel(sec.kind)} · <a href={sourceHref(s.index)}>{s.index.title}</a></h2>
 			<p class="muted">Newest values; the newest version is {last.label} ({shortDate(last.date)}).</p>
 			{#each sec.tables as t (t.metrics.join(','))}
 				<VirtualTable rows={t.rows} height={Math.min(420, 28 * (t.rows.length + 1) + 4)}>
@@ -297,19 +263,19 @@
 						</tr>
 					{/snippet}
 					{#snippet row(r: Table['rows'][number])}
-						{const vals = $derived(r.at.map((i) => newest(s, i)))}
+						{const vals = $derived(r.at.map((i) => s.newest(i)))}
 						{const vi = $derived(Math.max(-1, ...vals.map((x) => x?.vi ?? -1)))}
 						{const loc = $derived(locs[s.index.id]?.[r.key])}
 						<tr>
 							<td title={r.key}>
-								<a href={rowHref(s, r.key, t.metrics)}>{r.key}</a>{' '}<FileLink {loc} />
+								<a href={seriesHref(s, r.at)}>{r.key}</a>{' '}<FileLink {loc} />
 							</td>
 							{#each vals as x, k (k)}
-								{const m = $derived(metricOf(s, r.at[k]))}
+								{const m = $derived(s.index.metrics[r.at[k]])}
 								<td class="num">
-									{#if x && m?.type === 'verdict'}<span class="state">
+									{#if x && m.type === 'verdict'}<span class="state">
 											<Verdict v={x.v} />
-										</span>{:else}{fmtUnit(x?.v, m?.unit ?? null)}{/if}
+										</span>{:else}{fmtUnit(x?.v, m.unit)}{/if}
 								</td>
 							{/each}
 							<td class="muted">{vi >= 0 ? s.index.versions[vi].label : '–'}</td>

@@ -1,21 +1,14 @@
 <script lang="ts">
 	// /implementation/<source>/: one conformance source's columns, without the others on its matrix.
-	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import Matrix from '#lib/components/conformance/Matrix.svelte';
-	import type { ManifestSource } from '#lib/dataset.ts';
-	import { errText, loadManifest } from '#lib/load.ts';
+	import LoadState from '#lib/components/shared/LoadState.svelte';
+	import { loadManifest } from '#lib/load.ts';
+	import { Loading } from '#lib/loading.svelte.ts';
 
 	let id = $derived(page.params.source ?? '');
-	let sources = $state<ManifestSource[] | null>(null);
-	let err = $state('');
-	onMount(() => {
-		loadManifest().then(
-			(m) => (sources = m.sources.filter((s) => s.kind === 'conformance')),
-			(e) => (err = errText(e))
-		);
-	});
-	let source = $derived(sources?.find((s) => s.id === id));
+	const manifest = new Loading(loadManifest);
+	let source = $derived(manifest.value?.sources.find((s) => s.kind === 'conformance' && s.id === id));
 </script>
 
 <!-- until the source is known, which Matrix's own title then replaces -->
@@ -23,14 +16,12 @@
 	{#if !source}<title>Conformance · {page.data.site.title}</title>{/if}
 </svelte:head>
 
-{#if err}
-	<p class="error">{err}</p>
-{:else if source?.matrix}
+{#if source?.matrix}
 	{#key id}
 		<Matrix matrix={source.matrix} source={id} />
 	{/key}
-{:else if sources}
+{:else if manifest.value}
 	<p class="error">No conformance source "{id}" in the manifest.</p>
 {:else}
-	<p class="muted">loading…</p>
+	<LoadState of={manifest} />
 {/if}

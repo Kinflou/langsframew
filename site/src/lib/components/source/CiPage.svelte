@@ -1,12 +1,12 @@
 <script lang="ts">
 	// CI (DATA.md `ci`): one version per workflow run. Per workflow: pass rate,
 	// a verdict strip with reruns ringed, and duration over time.
-	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import Chart, { type SeriesSpec } from '#lib/components/chart/Chart.svelte';
 	import VerdictStrip from '#lib/components/chart/VerdictStrip.svelte';
+	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
-	import { errText } from '#lib/load.ts';
+	import { Loading } from '#lib/loading.svelte.ts';
 	import { openSource, type Source } from '#lib/source.svelte.ts';
 	import { fmtAxis, fmtUnit, shortCommit, shortDate } from '#lib/format.ts';
 	import { SERIES } from '#lib/pick.ts';
@@ -14,14 +14,8 @@
 
 	let { id }: { id: string } = $props();
 	const url = new UrlState(['range']);
-	let src = $state<Source<'ci'> | null>(null);
-	let err = $state('');
-	onMount(() => {
-		openSource(id, 'ci').then(
-			(s) => (src = s),
-			(e) => (err = errText(e))
-		);
-	});
+	const source = new Loading(() => openSource(id, 'ci'));
+	let src = $derived(source.value);
 
 	const RANGES = [
 		['30', 'last 30 days'],
@@ -47,21 +41,23 @@
 
 	interface Wf {
 		name: string;
-		conclusion: number;
-		duration: number;
-		attempts: number;
+		conclusion?: number;
+		duration?: number;
+		attempts?: number;
 	}
+	/** Metric `i`'s value at version `vi`; none when the workflow has no such metric. */
+	const at = (s: Source, i: number | undefined, vi: number) => (i === undefined ? null : s.columns[i][vi]);
 	let workflows = $derived.by<Wf[]>(() => {
 		if (!src) return [];
-		const by = new Map<string, Wf>();
-		src.index.metrics.forEach((m, i) => {
-			const w = by.get(m.key) ?? { name: m.key, conclusion: -1, duration: -1, attempts: -1 };
-			if (m.metric === 'conclusion') w.conclusion = i;
-			else if (m.metric === 'duration_s') w.duration = i;
-			else if (m.metric === 'attempts') w.attempts = i;
-			by.set(m.key, w);
-		});
-		return [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
+		const s = src;
+		return [...new Set(s.index.metrics.map((m) => m.key))]
+			.sort((a, b) => a.localeCompare(b))
+			.map((name) => ({
+				name,
+				conclusion: s.find(name, 'conclusion'),
+				duration: s.find(name, 'duration_s'),
+				attempts: s.find(name, 'attempts')
+			}));
 	});
 
 	interface Row {
@@ -83,9 +79,9 @@
 				reruns = 0;
 			const ds: number[] = [];
 			for (let v = span[0]; v <= span[1]; v++) {
-				const c = w.conclusion >= 0 ? s.columns[w.conclusion][v] : undefined;
-				const d = w.duration >= 0 ? s.columns[w.duration][v] : undefined;
-				const a = w.attempts >= 0 ? s.columns[w.attempts][v] : undefined;
+				const c = at(s, w.conclusion, v);
+				const d = at(s, w.duration, v);
+				const a = at(s, w.attempts, v);
 				// A version belongs to this workflow when any of its rows has a value.
 				if (c == null && d == null && a == null) continue;
 				runs.push(v);
@@ -114,13 +110,15 @@
 		(void src?.rev,
 		src
 			? shown.map((r) =>
-					r.w.duration >= 0 ? (src!.columns[r.w.duration].slice() as (number | null)[]) : xs.map(() => null)
+					r.w.duration !== undefined
+						? (src.columns[r.w.duration].slice() as (number | null)[])
+						: xs.map(() => null)
 				)
 			: [])
 	);
 	let series = $derived<SeriesSpec[]>(shown.map((r, k) => ({ label: r.w.name, color: SERIES[k] })));
 	const xLabel = (x: number) => shortDate(src?.index.versions[Math.round(x)]?.date ?? null);
-	let marks = $derived(src ? src.releaseIdx.map((i) => ({ x: i, label: src!.index.versions[i].release! })) : []);
+	let marks = $derived(src ? src.releaseIdx.map((i) => ({ x: i, label: src.index.versions[i].release! })) : []);
 
 	function openRun(vi: number) {
 		const r = src?.index.versions[vi]?.run;
@@ -130,10 +128,10 @@
 		const s = src!;
 		return r.runs.map((v) => {
 			const ver = s.index.versions[v];
-			const a = r.w.attempts >= 0 ? s.columns[r.w.attempts][v] : null;
-			const d = r.w.duration >= 0 ? s.columns[r.w.duration][v] : null;
+			const a = at(s, r.w.attempts, v);
+			const d = at(s, r.w.duration, v);
 			return {
-				v: r.w.conclusion >= 0 ? s.columns[r.w.conclusion][v] : null,
+				v: at(s, r.w.conclusion, v),
 				vi: v,
 				label: `${shortDate(ver.date)} ${shortCommit(ver.commit)}, ${fmtUnit(d, 's')}${typeof a === 'number' && a > 1 ? `, attempt ${a}` : ''}`,
 				ring: typeof a === 'number' && a > 1
@@ -151,7 +149,6 @@
 			.length} runs, {workflows.length} workflows
 	</p>
 {/if}
-{#if err}<p class="error">{err}</p>{/if}
 {#if src}<LoadErrors srcs={[src]} />{/if}
 
 <div class="row">
@@ -174,7 +171,7 @@
 </div>
 
 {#if !src}
-	{#if !err}<p class="muted">loading…</p>{/if}
+	<LoadState of={source} />
 {:else}
 	<table class="wf panel" data-testid="ci-workflows">
 		<thead>

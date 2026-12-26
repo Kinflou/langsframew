@@ -12,16 +12,19 @@
 
 <script lang="ts" generics="K extends LocatedKind">
 	import type { Snippet } from 'svelte';
-	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import type { LocatedKind } from '#lib/locations.svelte.ts';
 	import { kindLabel } from '#lib/kinds.ts';
 	import { UrlState } from '#lib/url.svelte.ts';
-	import { errText } from '#lib/load.ts';
+	import { Loading } from '#lib/loading.svelte.ts';
 	import { openSource, type Source } from '#lib/source.svelte.ts';
 	import { shortCommit, shortDate } from '#lib/format.ts';
-	import { directionOf, pickItems } from '#lib/pick.ts';
+	import { directionOf, firstList, firstPair, pickItems } from '#lib/pick.ts';
+	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
+	import PickList from '#lib/components/shared/PickList.svelte';
+	import PickPair from '#lib/components/shared/PickPair.svelte';
+	import Tabs from '#lib/components/shared/Tabs.svelte';
 	import VersionPicker from '#lib/components/shared/VersionPicker.svelte';
 	import DeltaTable from './DeltaTable.svelte';
 	import MultiGrid from './MultiGrid.svelte';
@@ -40,19 +43,12 @@
 	} = $props();
 
 	const url = new UrlState(['a', 'b', 'v', 'at', 'targets', 'of']);
-	let src = $state<Source<K> | null>(null);
-	let err = $state('');
+	const source = new Loading(() => openSource(id, kind));
+	let src = $derived(source.value);
 	let heading = $derived(kindLabel(kind));
 	let group = $state('');
 	let text = $state('');
 	let threshold = $state(0);
-
-	onMount(() => {
-		openSource(id, kind).then(
-			(s) => (src = s),
-			(e) => (err = errText(e))
-		);
-	});
 
 	const idx = (l: string | null) => (l && src ? (src.byLabel.get(l) ?? null) : null);
 	let a = $derived(idx(url.get('a')));
@@ -72,7 +68,14 @@
 	]);
 	let shown = $derived(perTarget.find((m) => m === url.get('targets')) ?? perTarget[0]);
 	let of = $derived(idx(url.get('of')) ?? src?.latest() ?? 0);
-	let mode = $derived(
+	type Mode = 'chart' | 'compare' | 'multi' | 'targets';
+	let tabs = $derived<{ id: Mode; label: string }[]>([
+		{ id: 'chart', label: 'History' },
+		{ id: 'compare', label: 'Compare A / B' },
+		{ id: 'multi', label: 'N versions' },
+		...(perTarget.length ? [{ id: 'targets', label: 'Targets' } as const] : [])
+	]);
+	let mode = $derived<Mode>(
 		url.get('a') !== null || url.get('b') !== null
 			? 'compare'
 			: url.get('v') !== null
@@ -99,43 +102,15 @@
 	function label(v: number) {
 		return src!.index.versions[v].label;
 	}
-	function setMode(m: string) {
-		if (!src) return;
-		const last = src.latest();
-		if (m === 'chart') url.set({ a: null, b: null, v: null, targets: null, of: null });
+	const NONE = { a: null, b: null, v: null, targets: null, of: null };
+	function setMode(m: Mode) {
+		if (m === 'chart') url.set(NONE);
 		else if (m === 'targets') url.set({ a: null, b: null, v: null, targets: shown });
-		else if (m === 'compare') {
-			const rel = src.releaseIdx.filter((r) => r < last);
-			const aa = a ?? (rel.length ? rel.at(-1)! : Math.max(0, last - 1));
-			url.set({ a: label(aa), b: label(b ?? last), v: null, targets: null, of: null });
-		} else {
-			const pick = vs.length
-				? vs
-				: src.releaseIdx.length
-					? [...src.releaseIdx, last]
-					: [Math.max(0, last - 4), last];
-			url.set({ a: null, b: null, v: [...new Set(pick)].map(label).join(','), targets: null, of: null });
+		else if (m === 'multi') url.set({ ...NONE, v: firstList(items) });
+		else {
+			const first = firstPair(items);
+			url.set({ ...NONE, a: a === null ? first.a : label(a), b: b === null ? first.b : label(b) });
 		}
-	}
-	function allReleases() {
-		if (!src) return;
-		const r = src.releaseIdx.length ? src.releaseIdx : [src.latest()];
-		url.set({ v: r.map(label).join(',') });
-	}
-	function addVersion(l: string) {
-		const cur = (url.get('v') ?? '').split(',').filter(Boolean);
-		if (!cur.includes(l)) cur.push(l);
-		cur.sort((x, y) => (idx(x) ?? 0) - (idx(y) ?? 0));
-		url.set({ v: cur.join(',') });
-	}
-	function removeVersion(l: string) {
-		url.set({
-			v:
-				(url.get('v') ?? '')
-					.split(',')
-					.filter((x) => x && x !== l)
-					.join(',') || null
-		});
 	}
 
 	let ctx = $derived<Ctx>({
@@ -160,46 +135,9 @@
 		{src.index.versions.length} versions, {src.index.metrics.length} series
 	</p>
 {/if}
-{#if err}<p class="error">{err}</p>{/if}
 {#if src}<LoadErrors srcs={[src]} />{/if}
 
-<div class="row" role="tablist">
-	<button
-		role="tab"
-		class={{ on: mode === 'chart' }}
-		aria-selected={mode === 'chart'}
-		onclick={() => setMode('chart')}
-	>
-		History
-	</button>
-	<button
-		role="tab"
-		class={{ on: mode === 'compare' }}
-		aria-selected={mode === 'compare'}
-		onclick={() => setMode('compare')}
-		data-testid="tab-compare"
-	>
-		Compare A / B
-	</button>
-	<button
-		role="tab"
-		class={{ on: mode === 'multi' }}
-		aria-selected={mode === 'multi'}
-		onclick={() => setMode('multi')}
-	>
-		N versions
-	</button>
-	{#if perTarget.length}
-		<button
-			role="tab"
-			class={{ on: mode === 'targets' }}
-			aria-selected={mode === 'targets'}
-			onclick={() => setMode('targets')}
-		>
-			Targets
-		</button>
-	{/if}
-</div>
+<Tabs {tabs} value={mode} onpick={setMode} />
 
 <div class="row">
 	<label>
@@ -216,14 +154,9 @@
 </div>
 
 {#if !src}
-	{#if !err}<p class="muted">loading…</p>{/if}
+	<LoadState of={source} />
 {:else if mode === 'compare'}
-	<div class="row">
-		<span>A</span>
-		<VersionPicker name="a" {items} value={url.get('a')} onpick={(k) => url.set({ a: k })} />
-		<span>B</span>
-		<VersionPicker name="b" {items} value={url.get('b')} onpick={(k) => url.set({ b: k })} />
-	</div>
+	<PickPair {items} {url} />
 	{#if a !== null && b !== null}
 		<DeltaTable {src} {a} {b} {group} {threshold} {text} direction={directionOf} />
 	{:else}
@@ -245,16 +178,7 @@
 	<TargetGrid {src} vi={of} metric={shown} {group} {text} />
 {:else}
 	{#if mode === 'multi'}
-		<div class="row">
-			<button onclick={allReleases}>all releases</button>
-			<span>add</span>
-			<VersionPicker name="add" {items} value={null} onpick={addVersion} />
-			{#each vs as v (v)}
-				<span class="chip">
-					{label(v)} <button aria-label="remove {label(v)}" onclick={() => removeVersion(label(v))}>×</button>
-				</span>
-			{/each}
-		</div>
+		<PickList {items} keys={vs.map(label)} {url} />
 	{/if}
 	{@render chart(src, ctx)}
 	{#if mode === 'multi'}
@@ -282,20 +206,3 @@
 		{@render detail(src, at)}
 	</section>
 {/if}
-
-<style>
-	.chip {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		padding: 0 0 0 8px;
-		border: 1px solid var(--border);
-		border-radius: 12px;
-		font-size: 12px;
-	}
-	.chip button {
-		border: 0;
-		padding: 0 6px;
-		background: transparent;
-	}
-</style>

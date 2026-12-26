@@ -1,32 +1,25 @@
 <script lang="ts">
 	// /ratio/<kind>/: every declared comparison of a kind as a card that links to its page.
-	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import RatioCards from './RatioCards.svelte';
-	import type { Comparison, RatioKind } from '#lib/dataset.ts';
+	import type { RatioKind } from '#lib/dataset.ts';
 	import { RATIOS } from '#lib/kinds.ts';
 	import { under } from '#lib/links.ts';
-	import { errText, loadManifest } from '#lib/load.ts';
+	import { loadManifest } from '#lib/load.ts';
+	import { Loading } from '#lib/loading.svelte.ts';
 
 	let { kind }: { kind: RatioKind } = $props();
-	let comparisons = $state<Comparison[] | null>(null);
-	let err = $state('');
-	onMount(() => {
-		loadManifest().then(
-			(m) => (comparisons = m.comparisons.filter((c) => c.kind === kind)),
-			(e) => (err = errText(e))
-		);
-	});
+	const manifest = new Loading(loadManifest);
+	let comparisons = $derived(manifest.value?.comparisons.filter((c) => c.kind === kind));
 </script>
 
 <svelte:head><title>{RATIOS[kind].label} · {page.data.site.title}</title></svelte:head>
 
 <p class="muted crumbs"><a href={under('/ratio/')}>Ratios</a></p>
 <h1>{RATIOS[kind].label}</h1>
-{#if err}
-	<p class="error">{err}</p>
-{:else if !comparisons}
-	<p class="muted">loading…</p>
+{#if !comparisons}
+	<LoadState of={manifest} />
 {:else if !comparisons.length}
 	<p class="secondary" data-testid="ratio-none">
 		No comparisons of {{ bench: 'benchmarks', size: 'sizes', compile: 'compile times' }[kind]} are declared.

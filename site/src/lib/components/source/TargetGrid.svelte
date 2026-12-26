@@ -5,7 +5,6 @@
 	import FileLink from '#lib/components/shared/FileLink.svelte';
 	import type { Source } from '#lib/source.svelte.ts';
 	import { fmtUnit } from '#lib/format.ts';
-	import { inGroup } from '#lib/pick.ts';
 
 	let {
 		src,
@@ -25,18 +24,17 @@
 	/** The metric's rows at this version: one per key, with the targets it has a number for. */
 	let rows = $derived.by(() => {
 		void src.rev;
-		const t = text.toLowerCase();
 		const by = new Map<string, Row>();
-		src.index.metrics.forEach((m, i) => {
-			if (!m.target || m.metric !== `${metric}@${m.target}` || typeof src.columns[i][vi] !== 'number') return;
-			if (!inGroup(m.group, group) || (t && !m.key.toLowerCase().includes(t))) return;
+		for (const i of src.matching(group, text, (m) => m.key)) {
+			const m = src.index.metrics[i];
+			if (!m.target || m.metric !== `${metric}@${m.target}` || typeof src.columns[i][vi] !== 'number') continue;
 			if (!by.has(m.key)) by.set(m.key, { key: m.key, at: new Map() });
 			by.get(m.key)!.at.set(m.target, i);
-		});
-		src.index.metrics.forEach((m, i) => {
-			const row = !m.target && m.metric === metric ? by.get(m.key) : undefined;
-			if (row && typeof src.columns[i][vi] === 'number') row.plain = i;
-		});
+		}
+		for (const row of by.values()) {
+			const i = src.find(row.key, metric);
+			if (i !== undefined && typeof src.columns[i][vi] === 'number') row.plain = i;
+		}
 		return [...by.values()];
 	});
 	let targets = $derived([...new Set(rows.flatMap((r) => [...r.at.keys()]))].sort());

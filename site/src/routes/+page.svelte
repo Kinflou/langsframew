@@ -1,30 +1,24 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { onMount } from 'svelte';
 	import ComponentCards from '#lib/components/component/ComponentCards.svelte';
+	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import RatioCards from '#lib/components/ratio/RatioCards.svelte';
 	import SourceCards from '#lib/components/source/SourceCards.svelte';
-	import type { Comparison, ComponentInfo, ManifestSource } from '#lib/dataset.ts';
 	import { isRatioKind, KINDS, RATIOS } from '#lib/kinds.ts';
 	import { under } from '#lib/links.ts';
-	import { errText, loadManifest } from '#lib/load.ts';
+	import { loadManifest } from '#lib/load.ts';
+	import { Loading } from '#lib/loading.svelte.ts';
 
-	let sources = $state<ManifestSource[]>([]);
-	let components = $state<ComponentInfo[]>([]);
-	let ratios = $state<Comparison[]>([]);
-	let err = $state('');
-	onMount(() => {
-		loadManifest().then(
-			(m) => ((sources = m.sources), (components = m.components), (ratios = m.comparisons)),
-			(e) => (err = errText(e))
-		);
-	});
+	const manifest = new Loading(loadManifest);
+	let { sources, components, comparisons } = $derived(
+		manifest.value ?? { sources: [], components: [], comparisons: [] }
+	);
 	let groups = $derived(
 		KINDS.map((k) => ({
 			...k,
 			list: sources.filter((s) => s.kind === k.kind),
 			// Its comparisons, and their own area.
-			ratios: ratios.filter((c) => c.kind === k.kind),
+			ratios: comparisons.filter((c) => c.kind === k.kind),
 			area: isRatioKind(k.kind) ? RATIOS[k.kind] : null
 		})).filter((g) => g.list.length)
 	);
@@ -36,7 +30,7 @@
 <p class="secondary">
 	Benchmarks, fuzzing, conformance, size, coverage, compile times and CI over every published version.
 </p>
-{#if err}<p class="error">{err}</p>{/if}
+<LoadState of={manifest} />
 
 {#if components.length}
 	<h2 class="kind-h"><a href={under('/component/')}>Components</a></h2>

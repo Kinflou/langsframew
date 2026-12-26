@@ -8,6 +8,7 @@
 	import type { Source } from '#lib/source.svelte.ts';
 	import { fmtNum } from '#lib/format.ts';
 	import { MAX_SERIES, SERIES, freeSlot } from '#lib/pick.ts';
+	import { ChartRange } from '#lib/range.svelte.ts';
 	import type { Ctx } from './SourcePage.svelte';
 
 	let { src, ctx }: { src: Source<'fuzz'>; ctx: Ctx } = $props();
@@ -21,8 +22,6 @@
 		...new Set(metrics.filter((m) => m.type === 'number' && m.key !== 'proptest').map((m) => m.key))
 	].sort();
 	const kinds = ['executions', 'corpus', 'findings', 'seconds'].filter((k) => metrics.some((m) => m.metric === k));
-	const properties = metrics.map((m, i) => [m, i] as const).filter(([m]) => m.type === 'verdict');
-	const rowOf = new Map(metrics.map((m, i) => [`${m.key}\u0000${m.metric}`, i]));
 
 	let kind = $state(kinds[0] ?? 'executions');
 	let slots = $state<Record<string, number>>({});
@@ -34,50 +33,37 @@
 		}
 	}
 	targets.slice(0, 4).forEach(toggle);
-	let shownTargets = $derived(targets.filter((t) => !ctx.text || t.toLowerCase().includes(ctx.text.toLowerCase())));
+	/** What the page's group and filter leave. */
+	let matching = $derived(S.matching(ctx.group, ctx.text, (m) => m.key));
+	let shownTargets = $derived.by(() => {
+		const keys = new Set(matching.map((i) => metrics[i].key));
+		return targets.filter((t) => keys.has(t));
+	});
+	let properties = $derived(matching.filter((i) => metrics[i].type === 'verdict'));
 	let selected = $derived(Object.entries(slots).sort((x, y) => x[1] - y[1]));
 
-	let range = $state<[number, number]>(S.chartRange(S.index.cycles.length - 1));
-	let rangeSel = $state(String(S.index.cycles.length - 1));
-	function setRange(v: string) {
-		rangeSel = v;
-		if (v === 'all') {
-			range = [0, Math.max(1, versions.length - 1)];
-			void src.loadAll();
-		} else {
-			range = src.chartRange(Number(v));
-			void src.loadCycle(Number(v));
-		}
-	}
-	function onrange(lo: number, hi: number) {
-		if (lo === range[0] && hi === range[1]) return;
-		range = [Math.max(0, lo), Math.min(versions.length - 1, hi)];
-		rangeSel = 'zoom';
-		void src.loadRange(range[0], range[1]);
-	}
+	const range = new ChartRange(S, () => ctx.marked);
 
 	// Nulls stay null: a night that didn't run is a gap, never a zero.
 	let ys = $derived(
 		(void src.rev,
 		selected.map(([t]) => {
-			const i = rowOf.get(`${t}\u0000${kind}`);
+			const i = S.find(t, kind);
 			return i === undefined ? xs.map(() => null) : (src.columns[i].slice() as (number | null)[]);
 		}))
 	);
 	let series = $derived<SeriesSpec[]>(selected.map(([t, s]) => ({ label: t, color: SERIES[s] })));
-	let marks = $derived([
-		...src.releaseIdx.map((i) => ({ x: i, label: versions[i].release! })),
-		...ctx.marked.filter((i) => !versions[i].release).map((i) => ({ x: i, label: versions[i].label }))
-	]);
+	let marks = $derived(src.releaseIdx.map((i) => ({ x: i, label: versions[i].release! })));
+	let pins = $derived(ctx.marked.map((i) => ({ x: i, label: versions[i].label })));
 	let strip = $derived.by(() => {
 		void src.rev;
-		const lo = Math.max(0, Math.floor(range[0])),
-			hi = Math.min(versions.length - 1, Math.ceil(range[1]));
+		const [lo, last] = range.shown;
+		const hi = Math.min(versions.length - 1, last);
 		const vs = Array.from({ length: hi - lo + 1 }, (_, k) => lo + k);
 		return {
 			vs,
-			rows: properties.map(([m, i]) => ({
-				name: m.key.replace(/^proptest\//, ''),
+			rows: properties.map((i) => ({
+				name: metrics[i].key.replace(/^proptest\//, ''),
 				vals: vs.map((v) => src.columns[i][v])
 			}))
 		};
@@ -98,8 +84,11 @@
 			{#each kinds as k (k)}<option value={k}>{k}</option>{/each}
 		</select>
 	</label>
-	<RangeSelect cycles={src.index.cycles} value={rangeSel} onpick={setRange} />
-	<span class="muted">Gaps are runs where the target didn't run. Click a point to open that version.</span>
+	<RangeSelect cycles={src.index.cycles} value={range.selected} onpick={range.pick} />
+	<span class="muted">
+		{#if pins.length}Solid lines: the chosen versions, their points ringed.{' '}{/if}Gaps are runs where the target
+		didn't run. Click a point to open that version.
+	</span>
 </div>
 
 <div class="panel">
@@ -109,8 +98,9 @@
 		{series}
 		{xLabel}
 		{marks}
-		xRange={range}
-		{onrange}
+		{pins}
+		xRange={range.shown}
+		onrange={range.zoom}
 		yLabel={unit(kind)}
 		onpick={(x) => ctx.open(x)}
 	/>
@@ -153,7 +143,7 @@
 {/if}
 {#if ctx.at !== null}
 	<p class="muted small">
-		cases at {versions[ctx.at].label}: {fmtNum(src.columns[rowOf.get('proptest\u0000cases') ?? -1]?.[ctx.at])}
+		cases at {versions[ctx.at].label}: {fmtNum(src.columns[S.find('proptest', 'cases') ?? -1]?.[ctx.at])}
 	</p>
 {/if}
 

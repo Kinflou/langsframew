@@ -3,30 +3,28 @@
 	// Everything comes from the one summary file, never from a source's own data.
 	import Card from '#lib/components/shared/Card.svelte';
 	import Sparkline from '#lib/components/chart/Sparkline.svelte';
-	import { onMount } from 'svelte';
-	import type { CardSummary, ManifestSource } from '#lib/dataset.ts';
-	import { errText, loadSummary } from '#lib/load.ts';
+	import type { ManifestSource } from '#lib/dataset.ts';
+	import { sourcePath } from '#lib/kinds.ts';
+	import { loadSummary } from '#lib/load.ts';
+	import { Loading } from '#lib/loading.svelte.ts';
 	import { shortDate } from '#lib/format.ts';
 
 	let { sources }: { sources: ManifestSource[] } = $props();
 
-	const href = (m: ManifestSource) => (m.kind === 'conformance' ? `/implementation/${m.id}/` : `/${m.kind}/${m.id}/`);
-
-	let summary = $state<Record<string, CardSummary>>({});
-	let err = $state('');
-	onMount(() => {
-		loadSummary().then(
-			(x) => (summary = x.sources),
-			(e) => (err = errText(e))
-		);
-	});
+	const summary = new Loading(loadSummary);
 </script>
 
-{#if err}<p class="error">{err}</p>{/if}
+{#if summary.err}<p class="error">{summary.err}</p>{/if}
 <div class="cards">
 	{#each sources as m (m.id)}
-		{const c = $derived(summary[m.id])}
-		<Card href={href(m)} kind="{m.kind}{m.matrix ? ` · ${m.matrix}` : ''}" title={m.title} tall data-source={m.id}>
+		{const c = $derived(summary.value?.sources[m.id])}
+		<Card
+			href={sourcePath(m)}
+			kind="{m.kind}{m.matrix ? ` · ${m.matrix}` : ''}"
+			title={m.title}
+			tall
+			data-source={m.id}
+		>
 			{#if m.status !== 'ok'}
 				<div class="muted">Not published yet: {m.reason}</div>
 			{:else if c}
@@ -39,7 +37,7 @@
 				{#if c.badge}<div class="state small">
 						{#if c.badge.cls}<span class="swatch {c.badge.cls}"></span>{/if}{c.badge.text}
 					</div>{/if}
-			{:else if !err}
+			{:else if !summary.err}
 				<div class="muted">loading…</div>
 			{/if}
 		</Card>

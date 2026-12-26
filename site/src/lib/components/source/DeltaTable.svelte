@@ -7,7 +7,6 @@
 	import type { Source } from '#lib/source.svelte.ts';
 	import { fmtUnit, fmtPct, fmtSpread } from '#lib/format.ts';
 	import { markCompared } from '#lib/perf.ts';
-	import { inGroup } from '#lib/pick.ts';
 
 	let {
 		src,
@@ -47,13 +46,9 @@
 	let rows = $derived.by(() => {
 		void src.rev;
 		const out: Row[] = [];
-		const ms = src.index.metrics;
-		const t = text.toLowerCase();
-		for (let i = 0; i < ms.length; i++) {
-			const m = ms[i];
-			if (!inGroup(m.group, group)) continue;
+		for (const i of src.matching(group, text)) {
+			const m = src.index.metrics[i];
 			const name = src.nameOf(m);
-			if (t && !name.toLowerCase().includes(t)) continue;
 			const col = src.columns[i];
 			const va = col[a],
 				vb = col[b];
