@@ -5,8 +5,9 @@ printWidth: 120
 singleQuote: true
 trailingComma: none
 
+# As paths, which are found from any directory: an editor runs Prettier from the repository's root.
 plugins:
-  - prettier-plugin-svelte
+  - ./node_modules/prettier-plugin-svelte/plugin.js
   - ./prettier-imports.js
 
 overrides:
