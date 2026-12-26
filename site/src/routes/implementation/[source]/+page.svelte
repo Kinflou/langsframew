@@ -2,7 +2,7 @@
 	// /implementation/<source>/: one conformance source's columns, without the others on its matrix.
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import Matrix from '#lib/Matrix.svelte';
+	import Matrix from '#lib/components/conformance/Matrix.svelte';
 	import { errText, loadManifest, type ManifestSource } from '#lib/data.svelte.ts';
 
 	let id = $derived(page.params.source ?? '');

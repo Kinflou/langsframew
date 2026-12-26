@@ -2,7 +2,7 @@
 	// /ratio/: every declared comparison, a section per kind that has any.
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import RatioCards from '#lib/RatioCards.svelte';
+	import RatioCards from '#lib/components/ratio/RatioCards.svelte';
 	import { errText, loadManifest, RATIO_KINDS, RATIOS, type Comparison, under } from '#lib/data.svelte.ts';
 
 	let comparisons = $state<Comparison[] | null>(null);

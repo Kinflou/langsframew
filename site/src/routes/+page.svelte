@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import ComponentCards from '#lib/ComponentCards.svelte';
-	import RatioCards from '#lib/RatioCards.svelte';
-	import SourceCards from '#lib/SourceCards.svelte';
+	import ComponentCards from '#lib/components/component/ComponentCards.svelte';
+	import RatioCards from '#lib/components/ratio/RatioCards.svelte';
+	import SourceCards from '#lib/components/source/SourceCards.svelte';
 	import { errText, isRatioKind, KINDS, loadManifest, RATIOS, type Comparison, type ComponentInfo, type ManifestSource, under } from '#lib/data.svelte.ts';
 
 	let sources = $state<ManifestSource[]>([]);

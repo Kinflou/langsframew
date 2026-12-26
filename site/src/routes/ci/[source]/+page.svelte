@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import CiPage from '#lib/CiPage.svelte';
+	import CiPage from '#lib/components/source/CiPage.svelte';
 	let id = $derived(page.params.source ?? '');
 </script>
 

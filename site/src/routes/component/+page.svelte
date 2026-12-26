@@ -2,7 +2,7 @@
 	// /component/: every declared library and binary as a card, by type.
 	import { onMount, tick } from 'svelte';
 	import { page } from '$app/state';
-	import ComponentCards from '#lib/ComponentCards.svelte';
+	import ComponentCards from '#lib/components/component/ComponentCards.svelte';
 	import { byType, errText, loadManifest, type ComponentInfo, type ManifestSource } from '#lib/data.svelte.ts';
 
 	let components = $state<ComponentInfo[] | null>(null);
