@@ -11,28 +11,34 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import Code from '#lib/components/shared/Code.svelte';
+	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
 	import Tests from './Tests.svelte';
 	import Flags from './Flags.svelte';
 	import FeatureGroup from './FeatureGroup.svelte';
 	import Verdict from './Verdict.svelte';
 	import VerdictStrip from '#lib/components/chart/VerdictStrip.svelte';
+	import type {
+		Claim, ComponentInfo, ConformanceShard, Feature, Locations, Unpublished, Value
+	} from '#lib/dataset.ts';
+	import { featureHref, under } from '#lib/links.ts';
+	import { errText, loadMembers } from '#lib/load.ts';
+	import { openSource, type Source } from '#lib/source.svelte.ts';
+	import { fmtNum, shortDate } from '#lib/format.ts';
 	import {
-		featureHref, errText, fmtNum, loadMembers, openSource, shortDate, under, whyText, type AckEntry, type Claim,
-		type ComponentInfo, type ConfShard, type Feature, type Location, type ManifestSource, type Source, type Value
-	} from '#lib/data.svelte.ts';
-	import {
-		catalogOf, changesOf, columnId, columnsOf, listedAt, loadMatrix, matrixHref, membersOf, titleIn, valueAt,
-		type Column
+		whyText, catalogOf, changesOf, columnId, columnsOf, listedAt, loadMatrix, matrixHref, membersOf, titleIn,
+		valueAt, type Column
 	} from '#lib/conformance.ts';
 
 	let { matrix, feature }: { matrix: string; feature: string } = $props();
-	let srcs = $state<Source[]>([]);
-	let unpublished = $state<ManifestSource[]>([]);
-	let shards = $state<Record<string, ConfShard>>({});
+	let srcs = $state<Source<'conformance'>[]>([]);
+	let unpublished = $state<Unpublished[]>([]);
+	let shards = $state<Record<string, ConformanceShard>>({});
 	let components = $state<{ info: ComponentInfo; members: Record<string, string[]> }[]>([]);
 	/** The sources the claims' evidence is in, by id. */
-	let evSrcs = $state<Record<string, Source>>({});
+	let evSrcs = $state<Record<string, Source<'fuzz' | 'bench'>>>({});
 	let err = $state('');
+	/** What didn't load of the rest, and why. */
+	let failed = $state<string[]>([]);
 	let loaded = $state(false);
 
 	onMount(() => {
@@ -40,25 +46,18 @@
 			untrack(() => matrix),
 			(s) => {
 				void s.loadAll(); // the history needs every version
-				s.shard<ConfShard>(s.latest()).then(
-					(sh) => {
-						shards[s.index.id] = sh;
-					},
-					() => {}
-				);
+				void s.tryShard(s.latest()).then((sh) => {
+					if (sh) shards[s.index.id] = sh;
+				});
 			}
 		)
 			.then((x) => {
-				({ srcs, unpublished } = x);
+				({ srcs, unpublished, failed } = x);
 				loaded = true;
-				const evIds = new Set(
-					srcs.flatMap((s) => [s.index.evidence?.fuzz, s.index.evidence?.bench]).filter((x) => !!x)
-				);
-				for (const id of evIds)
-					openSource(id!).then(
-						(x) => (evSrcs[id!] = x),
-						() => {}
-					);
+				const fail = (e: unknown) => failed.push(errText(e));
+				for (const kind of ['fuzz', 'bench'] as const)
+					for (const id of new Set(srcs.map((s) => s.index.evidence[kind])))
+						if (id && x.published.has(id)) openSource(id, kind).then((s) => (evSrcs[id] = s), fail);
 				const all = x.manifest.components;
 				const order = (c: { info: ComponentInfo }) => all.findIndex((y) => y.id === c.info.id);
 				const ids = new Set(srcs.map((s) => s.index.id));
@@ -66,7 +65,7 @@
 					loadMembers(c).then(
 						(members) =>
 							(components = [...components, { info: c, members }].sort((a, b) => order(a) - order(b))),
-						() => {}
+						fail
 					);
 			})
 			.catch((e) => (err = errText(e)));
@@ -98,10 +97,10 @@
 		return { v, since: since > 0 && verdictAt(c, since - 1) === undefined ? null : since };
 	}
 	const hrefAt = (c: Column, vi?: number) => matrixHref(matrix, c, feature, vi);
-	const claimOf = (c: Column): Claim | undefined => shards[c.s.index.id]?.subjects?.[c.subject]?.[feature];
+	const claimOf = (c: Column): Claim | undefined => shards[c.s.index.id]?.subjects[c.subject]?.[feature];
 	/** The column's role, when this feature is outside it. */
 	const outsideRole = (c: Column) => {
-		const role = c.s.index.roles?.[shards[c.s.index.id]?.roles?.[c.subject] ?? ''];
+		const role = c.s.index.roles[shards[c.s.index.id]?.roles[c.subject] ?? ''];
 		return role && !info?.retired && !role.features.includes(feature) ? role : null;
 	};
 	const partsOf = (c: Column) => shards[c.s.index.id]?.parts?.[c.subject]?.[feature];
@@ -112,7 +111,7 @@
 		c: Column;
 		kind: 'fuzz' | 'bench';
 		key: string;
-		src: Source | undefined;
+		src: Source<'fuzz' | 'bench'> | undefined;
 		vi: number | null;
 		/** The reason the check gave for it, or null; undefined when no check read it. */
 		reason: string | null | undefined;
@@ -123,8 +122,8 @@
 			const claim = claimOf(c);
 			const ev = c.s.index.evidence;
 			if (!claim) continue;
-			const fsrc = ev?.fuzz ? evSrcs[ev.fuzz] : undefined;
-			const fid = shards[c.s.index.id]?.evidence?.fuzz;
+			const fsrc = ev.fuzz ? evSrcs[ev.fuzz] : undefined;
+			const fid = shards[c.s.index.id]?.evidence.fuzz;
 			const fvi = fsrc && fid ? fsrc.index.versions.findIndex((v) => v.id === fid) : -1;
 			// The check read these keys when the reported level reached a checked one.
 			const levels = info?.levels ?? [];
@@ -143,14 +142,14 @@
 					reason: why ? why.reason : checked ? null : undefined
 				});
 			}
-			const bsrc = ev?.bench ? evSrcs[ev.bench] : undefined;
+			const bsrc = ev.bench ? evSrcs[ev.bench] : undefined;
 			for (const key of claim.benched_by ?? [])
 				out.push({ c, kind: 'bench', key, src: bsrc, vi: null, reason: undefined });
 		}
 		return out;
 	});
 	// Each evidence source's locations, at the version its row shows: `<source id>:<version>`.
-	let evLocs = $state<Record<string, Record<string, Location>>>({});
+	let evLocs = $state<Record<string, Locations>>({});
 	const evAt = (r: EvRow) => `${r.src?.index.id}:${r.vi ?? r.src?.latest()}`;
 	$effect(() => {
 		for (const r of evidence) {
@@ -218,13 +217,9 @@
 	);
 	let acks = $derived(
 		srcs.flatMap((s) =>
-			(
-				(s.index.ledger ?? []).filter((e) => e.kind === 'acknowledged' && e.feature === feature) as AckEntry[]
-			).map((a) => ({
-				a,
-				s,
-				col: columns.find((c) => c.s === s && c.subject === a.subject)
-			}))
+			(s.index.ledger ?? [])
+				.filter((e) => e.feature === feature)
+				.map((a) => ({ a, s, col: columns.find((c) => c.s === s && c.subject === a.subject) }))
 		)
 	);
 </script>
@@ -247,13 +242,15 @@
 {#each unpublished as u (u.id)}
 	<p class="muted">{u.title}: not published yet ({u.reason})</p>
 {/each}
+{#each failed as f (f)}<p class="error">{f}</p>{/each}
+<LoadErrors srcs={[...srcs, ...Object.values(evSrcs)]} />
 
 {#if !loaded}
 	{#if !err}<p class="muted">loading…</p>{/if}
 {:else if members.length}
 	<FeatureGroup {matrix} {catalog} {members} {srcs} />
 {:else if !columns.length && !info}
-	<p class="muted">No feature "{feature}" on the {matrix} matrix.</p>
+	{#if !failed.length}<p class="muted">No feature "{feature}" on the {matrix} matrix.</p>{/if}
 {:else}
 	<section>
 		<h2>What proves it</h2>

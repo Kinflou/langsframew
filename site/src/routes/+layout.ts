@@ -1,19 +1,17 @@
 import { resolve } from '$app/paths';
-import type { Manifest, Site } from '#lib/data.svelte.ts';
+import type { Manifest } from '#lib/dataset.ts';
 import type { LayoutLoadEvent } from './$types';
 
 export const prerender = true;
 export const trailingSlash = 'always';
 
-const DEFAULT: Site = { title: 'Observatory' };
-
 // The site's title, projects and matrices, read from the dataset at build time so
-// every page's title is in its HTML. A dataset older than them gets the defaults.
+// every page's title is in its HTML; the defaults when there is none.
 export async function load({ fetch }: LayoutLoadEvent) {
 	try {
-		const m = (await (await fetch(`${resolve('/')}data/manifest.json`)).json()) as Partial<Manifest>;
-		return { site: m.site ?? DEFAULT, projects: m.projects ?? [], matrices: m.matrices ?? [] };
+		const m = (await (await fetch(`${resolve('/')}data/manifest.json`)).json()) as Manifest;
+		return { site: m.site, projects: m.projects, matrices: m.matrices };
 	} catch {
-		return { site: DEFAULT, projects: [], matrices: [] };
+		return { site: { title: 'Observatory' }, projects: [], matrices: [] };
 	}
 }

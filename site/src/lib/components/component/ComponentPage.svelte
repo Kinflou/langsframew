@@ -5,25 +5,24 @@
 	// targets, artifacts, crates and workflows. Every row links to its source's page.
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
+	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import Tests from '#lib/components/conformance/Tests.svelte';
 	import Flags from '#lib/components/conformance/Flags.svelte';
 	import Verdict from '#lib/components/conformance/Verdict.svelte';
 	import FileLink from '#lib/components/shared/FileLink.svelte';
-	import {
-		KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, openSource, errText, shortDate, under,
-		type Claim, type ComponentInfo, type Kind, type Location, type Metric, type Source, type Value
-	} from '#lib/data.svelte.ts';
+	import type { ComponentInfo, ConformanceShard, Kind, Locations, Metric, Value } from '#lib/dataset.ts';
+	import { KINDS, kindLabel } from '#lib/kinds.ts';
+	import { featureHref, under } from '#lib/links.ts';
+	import { loadManifest, loadMembers, errText } from '#lib/load.ts';
+	import { isKind, openSource, type Source } from '#lib/source.svelte.ts';
+	import { fmtUnit, shortDate } from '#lib/format.ts';
 	import {
 		catalogOf, columnId, columnsOf, countable, groupOf, listedAt, matrixHref, parentsIn, provenOf, tally, titleIn,
 		totalOf, valueAt, type Column
 	} from '#lib/conformance.ts';
 
-	type ConfShard = {
-		subjects: Record<string, Record<string, Pick<Claim, 'proven_by' | 'failing' | 'absent' | 'flags'>>>;
-		locations?: Record<string, Location>;
-	};
-	interface Feature {
+	interface Row {
 		id: string;
 		title: string;
 		description: string | null;
@@ -42,7 +41,7 @@
 				id: string;
 				matrix: string;
 				cols: Column[];
-				groups: { name: string; feats: Feature[] }[];
+				groups: { name: string; feats: Row[] }[];
 		  }
 		| { kind: Exclude<Kind, 'conformance'>; id: string; src: Source; tables: Table[] };
 
@@ -51,7 +50,9 @@
 	let members = $state<Record<string, string[]>>({});
 	const project = $derived(page.data.projects.find((p) => p.id === info?.project));
 	let srcs = $state<Source[]>([]);
-	let shards = $state<Record<string, ConfShard>>({});
+	/** Each source's newest shard: a conformance source's claims, and every source's locations but ci's, which has none. */
+	let claims = $state<Record<string, ConformanceShard['subjects']>>({});
+	let locs = $state<Record<string, Locations>>({});
 	let problems = $state<string[]>([]);
 	let err = $state('');
 	let loaded = $state(false);
@@ -68,14 +69,10 @@
 					c.sources.map((sid) =>
 						openSource(sid).then(
 							(s) => {
-								// The newest shard: a conformance source's claims, and every source's locations.
-								if (s.index.kind !== 'ci')
-									s.shard<ConfShard>(s.latest()).then(
-										(x) => {
-											shards[sid] = x;
-										},
-										(e) => problems.push(`${s.index.title}: ${e}`)
-									);
+								void s.tryShard(s.latest()).then((x) => {
+									if (x && 'subjects' in x) claims[sid] = x.subjects;
+									if (x && 'locations' in x) locs[sid] = x.locations;
+								});
 								return s;
 							},
 							(e) => (problems.push(errText(e)), null)
@@ -111,7 +108,7 @@
 	}
 
 	/** Conformance: one section per matrix, its columns the component's subjects in each source on it. */
-	function conformance(matrix: string, sl: Source[]): Section {
+	function conformance(matrix: string, sl: Source<'conformance'>[]): Section {
 		const mine = new Map(sl.map((s) => [s, new Set(members[s.index.id])]));
 		const cols = columnsOf(sl, (s, key) => mine.get(s)!.has(key)).filter((c) => listedAt(c, c.s.latest()));
 		// The catalogs' features, in their order, that a column has a claim for; then the retired ones it has.
@@ -120,7 +117,7 @@
 		const shownParents = new Set([...have].map((id) => catalog[id]?.parent));
 		const feats = [...new Set([...Object.keys(catalog), ...have])]
 			.filter((id) => have.has(id))
-			.map((id): Feature => ({
+			.map((id): Row => ({
 				id,
 				title: titleIn(catalog, id),
 				description: catalog[id]?.description ?? null,
@@ -130,7 +127,7 @@
 			.sort((a, b) => Number(a.retired) - Number(b.retired));
 		// Grouped as on the matrix.
 		const parents = parentsIn(catalog);
-		const groups = new Map<string, Feature[]>();
+		const groups = new Map<string, Row[]>();
 		for (const f of feats) {
 			const g = groupOf(catalog, parents, f.id);
 			if (!groups.has(g)) groups.set(g, []);
@@ -164,14 +161,12 @@
 	// Features first, then the kinds in navigation order; sources in the manifest's order.
 	let sections = $derived.by(() => {
 		const out: Section[] = [];
-		const matrices = [
-			...new Set(srcs.filter((s) => s.index.kind === 'conformance').map((s) => s.index.matrix ?? ''))
-		];
-		for (const m of matrices)
+		const onMatrix = srcs.filter((s) => isKind(s, 'conformance'));
+		for (const m of new Set(onMatrix.map((s) => s.index.matrix)))
 			out.push(
 				conformance(
 					m,
-					srcs.filter((s) => s.index.kind === 'conformance' && s.index.matrix === m)
+					onMatrix.filter((s) => s.index.matrix === m)
 				)
 			);
 		for (const k of KINDS)
@@ -182,7 +177,7 @@
 	});
 
 	/** Counted as on the matrix, over the claims listed. */
-	function provenText(cols: Column[], feats: Feature[]) {
+	function provenText(cols: Column[], feats: Row[]) {
 		const ids = countable(feats);
 		const ts = cols.map((c) => tally(c, ids, c.s.latest()));
 		const sum = (f: (t: Map<string, number>) => number) => ts.reduce((n, t) => n + f(t), 0);
@@ -217,8 +212,9 @@
 {#if info?.description}<p class="secondary">{info.description}</p>{/if}
 {#if err}<p class="error">{err}</p>{/if}
 {#each problems as p (p)}<p class="error">{p}</p>{/each}
+<LoadErrors {srcs} />
 {#if !loaded && !err}<p class="muted">loading…</p>{/if}
-{#if loaded && !sections.length}<p class="muted">Nothing of it is published yet.</p>{/if}
+{#if loaded && !sections.length && !problems.length}<p class="muted">Nothing of it is published yet.</p>{/if}
 
 {#each sections as sec (sec.id)}
 	<section data-section={sec.id}>
@@ -270,7 +266,7 @@
 										{const v = $derived(
 											c.rows.has(f.id) ? valueAt(c, f.id, c.s.latest()) : undefined
 										)}
-										{const claim = $derived(shards[c.s.index.id]?.subjects?.[c.subject]?.[f.id])}
+										{const claim = $derived(claims[c.s.index.id]?.[c.subject]?.[f.id])}
 										<td>
 											{#if v === undefined}
 												<span class="muted">–</span>
@@ -278,7 +274,7 @@
 												<a class="state" href={matrixHref(sec.matrix, c, f.id)}>
 													<Verdict {v} /><Flags flags={Object.keys(claim?.flags ?? {})} />
 												</a>
-												<Tests {claim} locs={shards[c.s.index.id]?.locations} />
+												<Tests {claim} locs={locs[c.s.index.id]} />
 											{/if}
 										</td>
 									{/each}
@@ -303,7 +299,7 @@
 					{#snippet row(r: Table['rows'][number])}
 						{const vals = $derived(r.at.map((i) => newest(s, i)))}
 						{const vi = $derived(Math.max(-1, ...vals.map((x) => x?.vi ?? -1)))}
-						{const loc = $derived(shards[s.index.id]?.locations?.[r.key])}
+						{const loc = $derived(locs[s.index.id]?.[r.key])}
 						<tr>
 							<td title={r.key}>
 								<a href={rowHref(s, r.key, t.metrics)}>{r.key}</a>{' '}<FileLink {loc} />

@@ -4,10 +4,10 @@
 	import ComponentCards from '#lib/components/component/ComponentCards.svelte';
 	import RatioCards from '#lib/components/ratio/RatioCards.svelte';
 	import SourceCards from '#lib/components/source/SourceCards.svelte';
-	import {
-		errText, isRatioKind, KINDS, loadManifest, RATIOS, type Comparison, type ComponentInfo, type ManifestSource,
-		under
-	} from '#lib/data.svelte.ts';
+	import type { Comparison, ComponentInfo, ManifestSource } from '#lib/dataset.ts';
+	import { isRatioKind, KINDS, RATIOS } from '#lib/kinds.ts';
+	import { under } from '#lib/links.ts';
+	import { errText, loadManifest } from '#lib/load.ts';
 
 	let sources = $state<ManifestSource[]>([]);
 	let components = $state<ComponentInfo[]>([]);

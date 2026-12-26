@@ -1,12 +1,20 @@
 <script lang="ts">
 	// N versions side by side: one column per chosen version.
-	import { Locations } from '#lib/locations.svelte.ts';
+	import { Locations, type LocatedKind } from '#lib/locations.svelte.ts';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import Verdict from '#lib/components/conformance/Verdict.svelte';
 	import FileLink from '#lib/components/shared/FileLink.svelte';
-	import { fmtUnit, inGroup, type Source, type Value } from '#lib/data.svelte.ts';
+	import type { Value } from '#lib/dataset.ts';
+	import type { Source } from '#lib/source.svelte.ts';
+	import { fmtUnit } from '#lib/format.ts';
+	import { inGroup } from '#lib/pick.ts';
 
-	let { src, vs, group = '', text = '' }: { src: Source; vs: number[]; group?: string; text?: string } = $props();
+	let {
+		src,
+		vs,
+		group = '',
+		text = ''
+	}: { src: Source<LocatedKind>; vs: number[]; group?: string; text?: string } = $props();
 
 	interface Row {
 		key: string;

@@ -2,7 +2,9 @@
 	// One card per comparison of one kind: a bar per side, its ratio to the reference. Each links to its page.
 	import Card from '#lib/components/shared/Card.svelte';
 	import { onMount } from 'svelte';
-	import { errText, loadSummary, RATIOS, type Comparison, type Summary } from '#lib/data.svelte.ts';
+	import type { Comparison, Summary } from '#lib/dataset.ts';
+	import { RATIOS } from '#lib/kinds.ts';
+	import { errText, loadSummary } from '#lib/load.ts';
 	import { fmtRatio, hue } from '#lib/ratio.ts';
 
 	const MAX = 12;

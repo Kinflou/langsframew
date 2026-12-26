@@ -1,9 +1,11 @@
 <script lang="ts">
 	// One version's numbers per target: a column for each (DATA.md "Targets").
-	import { Locations } from '#lib/locations.svelte.ts';
+	import { Locations, type LocatedKind } from '#lib/locations.svelte.ts';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import FileLink from '#lib/components/shared/FileLink.svelte';
-	import { fmtUnit, inGroup, type Source } from '#lib/data.svelte.ts';
+	import type { Source } from '#lib/source.svelte.ts';
+	import { fmtUnit } from '#lib/format.ts';
+	import { inGroup } from '#lib/pick.ts';
 
 	let {
 		src,
@@ -11,7 +13,7 @@
 		metric,
 		group = '',
 		text = ''
-	}: { src: Source; vi: number; metric: string; group?: string; text?: string } = $props();
+	}: { src: Source<LocatedKind>; vi: number; metric: string; group?: string; text?: string } = $props();
 
 	interface Row {
 		key: string;

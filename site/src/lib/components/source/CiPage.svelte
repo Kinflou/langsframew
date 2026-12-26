@@ -5,16 +5,19 @@
 	import { page } from '$app/state';
 	import Chart, { type SeriesSpec } from '#lib/components/chart/Chart.svelte';
 	import VerdictStrip from '#lib/components/chart/VerdictStrip.svelte';
-	import { fmtAxis, fmtUnit, errText, openSource, shortCommit, shortDate, type Source } from '#lib/data.svelte.ts';
+	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
+	import { errText } from '#lib/load.ts';
+	import { openSource, type Source } from '#lib/source.svelte.ts';
+	import { fmtAxis, fmtUnit, shortCommit, shortDate } from '#lib/format.ts';
 	import { SERIES } from '#lib/pick.ts';
 	import { UrlState } from '#lib/url.svelte.ts';
 
 	let { id }: { id: string } = $props();
 	const url = new UrlState(['range']);
-	let src = $state<Source | null>(null);
+	let src = $state<Source<'ci'> | null>(null);
 	let err = $state('');
 	onMount(() => {
-		openSource(id).then(
+		openSource(id, 'ci').then(
 			(s) => (src = s),
 			(e) => (err = errText(e))
 		);
@@ -95,7 +98,9 @@
 			return { w, runs, pass, fail, reruns, medianS: ds.length ? ds[Math.floor(ds.length / 2)] : null };
 		});
 	});
-	let loading = $derived((void src?.rev, !!src && !(src.hasVersion(span[0]) && src.hasVersion(span[1]))));
+	let loading = $derived(
+		(void src?.rev, !!src && !src.errors.size && !(src.hasVersion(span[0]) && src.hasVersion(span[1])))
+	);
 
 	function rate(r: Row) {
 		const n = r.pass + r.fail;
@@ -147,6 +152,7 @@
 	</p>
 {/if}
 {#if err}<p class="error">{err}</p>{/if}
+{#if src}<LoadErrors srcs={[src]} />{/if}
 
 <div class="row">
 	<label>

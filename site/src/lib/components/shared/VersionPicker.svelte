@@ -14,7 +14,8 @@
 </script>
 
 <script lang="ts">
-	import { mark, shortCommit, shortDate } from '#lib/data.svelte.ts';
+	import { shortCommit, shortDate } from '#lib/format.ts';
+	import { mark } from '#lib/perf.ts';
 
 	let {
 		items,

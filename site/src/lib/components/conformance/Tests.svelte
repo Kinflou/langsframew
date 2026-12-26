@@ -2,7 +2,7 @@
 	// A claim's tests, comma-separated: those that ran, ✕ those that failed, and ∅ the catalog's
 	// it didn't run (DATA.md "Verdicts"); each linked to its file when its shard says where it is.
 	import Code from '#lib/components/shared/Code.svelte';
-	import type { Claim, Location } from '#lib/data.svelte.ts';
+	import type { Claim, Location } from '#lib/dataset.ts';
 
 	let {
 		claim,

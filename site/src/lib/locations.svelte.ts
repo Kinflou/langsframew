@@ -1,17 +1,18 @@
-import type { Location, Source } from './data.svelte';
+import type { Kind, Locations as Files, Shards } from '#lib/dataset.ts';
+import type { Source } from '#lib/source.svelte.ts';
+
+/** The kinds whose shards have locations. */
+export type LocatedKind = { [K in Kind]: Shards[K] extends { locations: Files } ? K : never }[Kind];
 
 /** Each key's file at a version (DATA.md "Locations"); none when its shard doesn't load. */
-export const locationsAt = (s: Source, vi: number): Promise<Record<string, Location>> =>
-	s.shard<{ locations?: Record<string, Location> }>(vi).then(
-		(sh) => sh.locations ?? {},
-		() => ({})
-	);
+export const locationsAt = async (s: Source<LocatedKind>, vi: number): Promise<Files> =>
+	(await s.tryShard(vi))?.locations ?? {};
 
 /** The same, following `at` as it changes. */
 export class Locations {
-	of = $state.raw<Record<string, Location>>({});
+	of = $state.raw<Files>({});
 
-	constructor(src: () => Source, at: () => number | null) {
+	constructor(src: () => Source<LocatedKind>, at: () => number | null) {
 		$effect(() => {
 			const vi = at();
 			if (vi === null) return;

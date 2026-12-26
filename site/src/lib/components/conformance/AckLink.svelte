@@ -1,6 +1,8 @@
 <script lang="ts">
 	// The pull request or commit that acknowledged a regression.
-	import { shortCommit, type AckEntry, type Source } from '#lib/data.svelte.ts';
+	import type { AckEntry } from '#lib/dataset.ts';
+	import type { Source } from '#lib/source.svelte.ts';
+	import { shortCommit } from '#lib/format.ts';
 
 	let { ack, src }: { ack: AckEntry; src: Source } = $props();
 </script>

@@ -3,7 +3,9 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import SourceCards from './SourceCards.svelte';
-	import { errText, kindLabel, loadManifest, type Kind, type ManifestSource } from '#lib/data.svelte.ts';
+	import type { Kind, ManifestSource } from '#lib/dataset.ts';
+	import { kindLabel } from '#lib/kinds.ts';
+	import { errText, loadManifest } from '#lib/load.ts';
 
 	let { kind }: { kind: Kind } = $props();
 	let sources = $state<ManifestSource[] | null>(null);

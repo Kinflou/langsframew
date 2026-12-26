@@ -1,12 +1,69 @@
-// What the conformance pages share: a matrix's sources, their columns, and the verdicts in them.
-import {
-	errText, FLAG_NAMES, loadManifest, loadSource, parseSubject, under, type Feature, type Manifest,
-	type ManifestSource, type Source, type Value
-} from './data.svelte';
+// What the conformance pages share: a matrix's sources, their columns, the claims in them and their verdicts.
+import type { Feature, Flag, Lowered, Value } from './dataset.ts';
+import { under } from './links.ts';
+import { errText, loadManifest } from './load.ts';
+import { loadSource, type Source } from './source.svelte.ts';
+
+/** A claim's verdict (DATA.md "Verdicts"), in legend order. */
+export const VERDICTS = ['proven', 'unproven', 'regressed', 'partial', 'ignored', 'unsupported', 'n/a'] as const;
+
+/** A claim's flags (DATA.md "Verdicts"), in legend order: the mark beside its verdict, and what it says. */
+export const FLAGS = {
+	contradicted: {
+		glyph: '!',
+		text: 'the claim and its evidence disagree: claimed supported with failing tests, or against its parts'
+	},
+	weakened: { glyph: '−', text: 'still proven, by fewer tests than the version before' },
+	premature: { glyph: '»', text: 'claimed for a feature newer than the version it was checked against' },
+	'out-of-role': { glyph: '/', text: "claimed for a feature outside the column's role" }
+} satisfies Record<Flag, { glyph: string; text: string }>;
+export const FLAG_NAMES = Object.keys(FLAGS) as Flag[];
+export const isFlag = (f: string): f is Flag => f in FLAGS;
+
+/** `why` as a line: `t2: missing, proptest/p: failing`. */
+export const whyText = (l: Lowered) => l.why.map((w) => (w.key ? `${w.key}: ${w.reason}` : w.reason)).join(', ');
+
+/** Whether test `id` is one a catalog's `tests` entry names (DATA.md "Catalogs"): an exact id, or a
+ * glob whose `*`, `?` and `[…]` stay within a `/` segment and whose `**` crosses them. */
+export function testMatches(pattern: string, id: string): boolean {
+	if (!/[*?[]/.test(pattern)) return pattern === id;
+	let re = '';
+	for (let i = 0; i < pattern.length; i++) {
+		const ch = pattern[i];
+		if (pattern.startsWith('**/', i)) {
+			re += '(?:.*/)?';
+			i += 2;
+		} else if (pattern.startsWith('**', i)) {
+			re += '.*';
+			i++;
+		} else if (ch === '*') re += '[^/]*';
+		else if (ch === '?') re += '[^/]';
+		else if (ch === '[') {
+			const end = pattern.indexOf(']', i + 2);
+			if (end < 0) return false;
+			const body = pattern.slice(i + 1, end).replaceAll('\\', '\\\\');
+			re += body.startsWith('!') ? `[^/${body.slice(1)}]` : `(?!/)[${body}]`;
+			i = end;
+		} else re += ch.replace(/[.+^${}()|\\\]]/g, '\\$&');
+	}
+	return new RegExp(`^${re}$`).test(id);
+}
+
+/** `clox[target=x86_64-unknown-linux-gnu]` → its name and axes (DATA.md "conformance"). */
+export function parseSubject(subject: string) {
+	const m = /^(.*)\[(.*)\]$/.exec(subject);
+	if (!m) return { name: subject, axes: [] as [string, string][] };
+	return {
+		name: m[1],
+		axes: m[2]
+			.split(',')
+			.map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)] as [string, string])
+	};
+}
 
 /** One subject of one source on a matrix. */
 export interface Column {
-	s: Source;
+	s: Source<'conformance'>;
 	/** Its source's index among the matrix's. */
 	k: number;
 	subject: string;
@@ -18,28 +75,42 @@ export interface Column {
 	rows: Map<string, Record<string, number>>;
 }
 
-/** The sources on `matrix`, or `only` one of them, each after `init`; one that isn't published or didn't load is in `unpublished`, with why. */
-export async function loadMatrix(matrix: string, init: (s: Source) => unknown, only?: string) {
-	const manifest: Manifest = await loadManifest();
+/** The sources on `matrix`, or `only` one of them, each after `init`; those not published yet; and why each of the
+ * others didn't load. `published` is every published source's id, on the matrix or not. */
+export async function loadMatrix(matrix: string, init: (s: Source<'conformance'>) => unknown, only?: string) {
+	const manifest = await loadManifest();
 	const mine = manifest.sources.filter(
 		(s) => s.kind === 'conformance' && s.matrix === matrix && (only === undefined || s.id === only)
 	);
-	const unpublished: ManifestSource[] = mine.filter((s) => s.status !== 'ok');
-	const loaded = await Promise.all(
+	const srcs: Source<'conformance'>[] = [];
+	const failed: string[] = [];
+	const loads = await Promise.allSettled(
 		mine
 			.filter((s) => s.status === 'ok')
-			.map((s) =>
-				loadSource(s.id).then(
-					async (x) => (await init(x), x),
-					(e) => (unpublished.push({ ...s, reason: errText(e) }), null)
-				)
-			)
+			.map(async (s) => {
+				const src = await loadSource(s.id, 'conformance');
+				await init(src);
+				return src;
+			})
 	);
-	return { manifest, unpublished, srcs: loaded.filter((x): x is Source => !!x) };
+	for (const l of loads) {
+		if (l.status === 'fulfilled') srcs.push(l.value);
+		else failed.push(errText(l.reason));
+	}
+	return {
+		manifest,
+		srcs,
+		failed,
+		unpublished: mine.filter((s) => s.status === 'unpublished'),
+		published: new Set(manifest.sources.filter((s) => s.status === 'ok').map((s) => s.id))
+	};
 }
 
 /** Every subject of every source, in order; `keep` picks the keys (`<subject>/<feature>`) that count. */
-export function columnsOf(srcs: Source[], keep?: (s: Source, key: string) => boolean): Column[] {
+export function columnsOf(
+	srcs: Source<'conformance'>[],
+	keep?: (s: Source<'conformance'>, key: string) => boolean
+): Column[] {
 	const out: Column[] = [];
 
 	srcs.forEach((s, k) => {
@@ -69,12 +140,11 @@ export function columnsOf(srcs: Source[], keep?: (s: Source, key: string) => boo
 /** A column's id: its key in a list, and the start of the matrix's `?cell=`. */
 export const columnId = (c: Column) => `${c.s.index.id}.${c.subject}`;
 
-/** A claim's verdict at version `vi` (its state in a dataset without verdicts), or its `metric` row's value:
+/** A claim's verdict at version `vi`, or its `metric` row's value:
  * null when there is none, undefined while the version isn't loaded. */
-export function valueAt(c: Column, feat: string, vi: number | null, metric?: string): Value | undefined {
+export function valueAt(c: Column, feat: string, vi: number | null, metric = 'verdict'): Value | undefined {
 	if (vi === null) return null;
-	const r = c.rows.get(feat);
-	const i = metric ? r?.[metric] : (r?.verdict ?? r?.state);
+	const i = c.rows.get(feat)?.[metric];
 	if (i === undefined) return null;
 	void c.s.rev;
 	return c.s.columns[i][vi];
@@ -86,7 +156,7 @@ export const listedAt = (c: Column, vi: number) => [...c.rows.keys()].some((f) =
 
 /** The commit column `c` was measured at, when it isn't version `vi`'s: it was kept from an earlier one. */
 export const measuredAt = (c: Column, vi: number | null) =>
-	vi === null ? null : (c.s.index.versions[vi].measured?.[c.subject] ?? null);
+	vi === null ? null : (c.s.index.versions[vi].measured[c.subject] ?? null);
 
 /** The flags a claim carries at version `vi`, from its flag rows. */
 export const flagsAt = (c: Column, feat: string, vi: number | null) =>
@@ -136,15 +206,16 @@ export function tally(c: Column, ids: string[], vi: number | null) {
 
 export const totalOf = (t: Map<string, number>) => [...t.values()].reduce((a, b) => a + b, 0);
 
-/** Proven claims (supported ones, without verdicts) in a tally. */
-export const provenOf = (t: Map<string, number>) => (t.get('proven') ?? 0) + (t.get('supported') ?? 0);
+/** Proven claims in a tally. */
+export const provenOf = (t: Map<string, number>) => t.get('proven') ?? 0;
 
 export type Catalog = Record<string, Feature>;
 
-/** Every feature of the sources' catalogs, by id. */
-export function catalogOf(srcs: Source[]): Catalog {
+/** Every feature of the sources' catalogs, by id; retired only when it is in all of them. */
+export function catalogOf(srcs: Source<'conformance'>[]): Catalog {
 	const out: Catalog = {};
-	for (const s of srcs) for (const [id, f] of Object.entries(s.index.features ?? {})) out[id] ??= f;
+	for (const s of srcs)
+		for (const [id, f] of Object.entries(s.index.features)) if (!out[id] || out[id].retired) out[id] = f;
 	return out;
 }
 

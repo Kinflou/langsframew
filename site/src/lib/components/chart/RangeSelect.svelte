@@ -1,8 +1,8 @@
 <script lang="ts">
 	// A chart's range: a cycle (its index), `all`, or `zoom` once the chart was dragged.
-	import type { Index } from '#lib/data.svelte.ts';
+	import type { Cycle } from '#lib/dataset.ts';
 
-	let { cycles, value, onpick }: { cycles: Index['cycles']; value: string; onpick: (v: string) => void } = $props();
+	let { cycles, value, onpick }: { cycles: Cycle[]; value: string; onpick: (v: string) => void } = $props();
 </script>
 
 <label>

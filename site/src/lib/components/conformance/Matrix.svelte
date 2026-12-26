@@ -3,16 +3,19 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { UrlState } from '#lib/url.svelte.ts';
+	import type { Claim, ConformanceShard, Locations, Parts, Unpublished, Value } from '#lib/dataset.ts';
+	import { featureHref, under, implementationHref } from '#lib/links.ts';
+	import { errText } from '#lib/load.ts';
+	import { loadSource, type Source } from '#lib/source.svelte.ts';
+	import { shortCommit, shortDate } from '#lib/format.ts';
+	import { markCompared } from '#lib/perf.ts';
 	import {
-		FLAGS, FLAG_NAMES, VERDICTS, featureHref, testMatches, under, implementationHref, errText, loadSource,
-		markCompared, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value
-	} from '#lib/data.svelte.ts';
-	import VersionPicker, { type PickItem } from '#lib/components/shared/VersionPicker.svelte';
-	import type { AckEntry, Claim, ConfShard, Location, Parts } from '#lib/data.svelte.ts';
-	import {
-		catalogOf, changesOf, columnId, columnsOf, countable, flagsAt, groupOf, listedAt, loadMatrix, measuredAt,
-		parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column
+		FLAGS, FLAG_NAMES, VERDICTS, testMatches, whyText, catalogOf, changesOf, columnId, columnsOf, countable,
+		flagsAt, groupOf, listedAt, loadMatrix, measuredAt, parentsIn, provenOf, tally, titleIn, totalOf, valueAt,
+		type Column
 	} from '#lib/conformance.ts';
+	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
+	import VersionPicker, { type PickItem } from '#lib/components/shared/VersionPicker.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import AckLink from './AckLink.svelte';
 	import CodeList from '#lib/components/shared/CodeList.svelte';
@@ -29,8 +32,12 @@
 	const project = $derived(
 		page.data.projects.find((p) => p.id === page.data.matrices.find((m) => m.id === matrix)?.project)
 	);
-	let srcs = $state<Source[]>([]);
-	let unpublished = $state<ManifestSource[]>([]);
+	let srcs = $state<Source<'conformance'>[]>([]);
+	let unpublished = $state<Unpublished[]>([]);
+	/** The sources that didn't load, and why. */
+	let failed = $state<string[]>([]);
+	/** The ids of the published sources. */
+	let published = new Set<string>();
 	let err = $state('');
 	let loaded = $state(false);
 
@@ -41,7 +48,7 @@
 			untrack(() => source)
 		).then(
 			(x) => {
-				({ srcs, unpublished } = x);
+				({ srcs, unpublished, failed, published } = x);
 				loaded = true;
 			},
 			(e) => (err = errText(e))
@@ -72,49 +79,24 @@
 	});
 	let hasAxes = $derived(columns.some((c) => c.axes.length));
 	let features = $derived.by(() => {
-		const seen = new Map(Object.entries(catalog));
-		for (const c of columns)
-			for (const f of c.rows.keys())
-				if (!seen.has(f))
-					seen.set(f, {
-						title: f,
-						description: null,
-						requires: null,
-						levels: null,
-						checks: null,
-						tests: null,
-						since: null,
-						replaces: null,
-						retired: true,
-						parent: null,
-						optional: false
-					});
-		const listed = new Set(
-			srcs.flatMap((s) =>
-				Object.entries(s.index.features ?? {})
-					.filter(([, f]) => !f.retired)
-					.map(([id]) => id)
-			)
-		);
 		// A retired feature (no longer in the catalog) comes after the catalog's.
-		const all = [...seen.entries()].sort(([a], [b]) => Number(!listed.has(a)) - Number(!listed.has(b)));
+		const all = Object.entries(catalog).sort(([, a], [, b]) => Number(a.retired) - Number(b.retired));
 		const rows = all.map(([id, f]) => ({
 			id,
-			listed: listed.has(id),
-			retired: !listed.has(id),
+			retired: f.retired,
 			title: titleIn(catalog, id),
 			description: [
 				f.description,
 				f.requires && `proven at "${f.requires}" or above (${f.levels!.join(' < ')})`,
 				f.optional && "optional: an implementation may leave it out, so it doesn't decide its parent",
-				!listed.has(id) && 'retired: no longer in the catalog'
+				f.retired && 'retired: no longer in the catalog'
 			]
 				.filter(Boolean)
 				.join('\n'),
 			requires: f.requires,
 			tests: f.tests,
-			parent: f.parent ?? null,
-			optional: !!f.optional
+			parent: f.parent,
+			optional: f.optional
 		}));
 		// Parts under their parent, depth first (DATA.md "Composition"); `parts` marks a parent,
 		// whose verdict comes from them.
@@ -152,7 +134,7 @@
 		if (!key) return null;
 		return items.find((i) => i.key === key)?.date ?? null;
 	}
-	function versionAt(s: Source, t: string | null): number | null {
+	function versionAt(s: Source<'conformance'>, t: string | null): number | null {
 		const vs = s.index.versions;
 		if (t === null) return vs.length - 1;
 		let lo = 0,
@@ -180,7 +162,7 @@
 	let multiKeys = $derived((url.get('v') ?? '').split(',').filter((k) => items.some((i) => i.key === k)));
 
 	$effect(() => {
-		const want: [Source, number | null][] = [];
+		const want: [Source<'conformance'>, number | null][] = [];
 		srcs.forEach((s, k) => {
 			want.push([s, atVs[k]]);
 			if (mode === 'compare') want.push([s, aVs[k]], [s, bVs[k]]);
@@ -193,7 +175,7 @@
 	// The matrix's rows at `at`: the catalog's features, plus any other (a renamed or
 	// dropped one, from older reports) that a column has a value for there.
 	let atFeatures = $derived(
-		features.filter((f) => f.listed || columns.some((c) => valueAt(c, f.id, atVs[c.k]) !== null))
+		features.filter((f) => !f.retired || columns.some((c) => valueAt(c, f.id, atVs[c.k]) !== null))
 	);
 
 	// Rows grouped as `groupOf` says, in catalog order; a catalog with one group is shown flat.
@@ -228,7 +210,6 @@
 	}
 	const GLYPH: Record<string, string> = {
 		proven: '✓',
-		supported: '✓',
 		unproven: '○',
 		regressed: '↓',
 		partial: '◐',
@@ -269,14 +250,14 @@
 	let cellAgainst = $state<string | null>(null);
 	/** The role the cell's column fills, when it names one. */
 	let cellRole = $state<string | null>(null);
-	let cellLocs = $state<Record<string, Location>>({});
+	let cellLocs = $state<Locations>({});
 	/** The cell's counted parts, when its feature is a parent. */
 	let cellParts = $state<Parts | null>(null);
 	/** The cell's fuzz and bench keys' files: fuzz at the version its checks read, bench at the newest. */
-	let cellEvLocs = $state<{ fuzz: Record<string, Location>; bench: Record<string, Location> }>({
-		fuzz: {},
-		bench: {}
-	});
+	let cellEvLocs = $state<{ fuzz: Locations; bench: Locations }>({ fuzz: {}, bench: {} });
+	/** The sources of those, and why one's index didn't load. */
+	let cellEvSrcs = $state<Source[]>([]);
+	let cellEvErrs = $state<string[]>([]);
 	let cellShardFor = $state('');
 	let cellErr = $state('');
 	$effect(() => {
@@ -290,31 +271,34 @@
 			feat = cell.feat;
 		// Another cell or version was picked since: this one's shard is no longer wanted.
 		let current = true;
-		s.shard<ConfShard>(vi).then(
+		s.shard(vi).then(
 			(sh) => {
 				if (!current) return;
-				cellShard = sh.subjects?.[subject]?.[feat] ?? null;
-				cellAgainst = sh.against?.[subject] ?? null;
-				cellRole = sh.roles?.[subject] ?? null;
+				cellShard = sh.subjects[subject]?.[feat] ?? null;
+				cellAgainst = sh.against[subject] ?? null;
+				cellRole = sh.roles[subject] ?? null;
 				cellParts = sh.parts?.[subject]?.[feat] ?? null;
-				cellLocs = sh.locations ?? {};
+				cellLocs = sh.locations;
 				cellShardFor = key;
 				cellEvLocs = { fuzz: {}, bench: {} };
-				const ev = s.index.evidence;
+				cellEvSrcs = [];
+				cellEvErrs = [];
 				for (const kind of ['fuzz', 'bench'] as const) {
-					const id = ev?.[kind];
-					if (!id) continue;
-					loadSource(id).then(
+					const id = s.index.evidence[kind];
+					if (!id || !published.has(id)) continue;
+					loadSource(id, kind).then(
 						async (e) => {
+							if (cellShardFor !== key) return;
+							cellEvSrcs.push(e);
 							const at =
-								kind === 'fuzz' && sh.evidence?.fuzz
+								kind === 'fuzz' && sh.evidence.fuzz
 									? e.index.versions.findIndex((v) => v.id === sh.evidence.fuzz)
 									: e.latest();
 							if (at < 0) return;
 							const locs = await locationsAt(e, at);
 							if (cellShardFor === key) cellEvLocs[kind] = locs;
 						},
-						() => {}
+						(e) => cellShardFor === key && cellEvErrs.push(errText(e))
 					);
 				}
 			},
@@ -329,17 +313,17 @@
 	interface Diff {
 		col: string;
 		feat: string;
-		sa: Value | undefined;
-		sb: Value | undefined;
+		sa: Value;
+		sb: Value;
 		added: string[];
 		removed: string[];
 	}
-	let shardsAB = $state<{ key: string; a: (ConfShard | null)[]; b: (ConfShard | null)[] } | null>(null);
+	let shardsAB = $state<{ key: string; a: (ConformanceShard | null)[]; b: (ConformanceShard | null)[] } | null>(null);
 	$effect(() => {
 		if (mode !== 'compare') return;
 		let current = true;
 		const key = JSON.stringify([aVs, bVs]);
-		const get = (s: Source, v: number | null) => (v === null ? Promise.resolve(null) : s.shard<ConfShard>(v));
+		const get = async (s: Source<'conformance'>, v: number | null) => (v === null ? null : s.tryShard(v));
 		const ss = srcs;
 		const av = aVs,
 			bv = bVs;
@@ -353,18 +337,22 @@
 		if (mode !== 'compare') return [];
 		const out: Diff[] = [];
 		const sh = shardsAB && shardsAB.key === JSON.stringify([aVs, bVs]) ? shardsAB : null;
-		for (const c of columns)
+		for (const c of columns) {
+			// A side that has a version whose shard didn't load says nothing about its cases.
+			const read = sh && (aVs[c.k] === null || sh.a[c.k]) && (bVs[c.k] === null || sh.b[c.k]);
 			for (const f of features) {
 				if (!c.rows.has(f.id)) continue;
 				const sa = valueAt(c, f.id, aVs[c.k]),
 					sb = valueAt(c, f.id, bVs[c.k]);
-				const pa = new Set(sh?.a[c.k]?.subjects?.[c.subject]?.[f.id]?.proven_by ?? []);
-				const pb = new Set(sh?.b[c.k]?.subjects?.[c.subject]?.[f.id]?.proven_by ?? []);
+				if (sa === undefined || sb === undefined) continue;
+				const pa = new Set(read ? sh.a[c.k]?.subjects[c.subject]?.[f.id]?.proven_by : []);
+				const pb = new Set(read ? sh.b[c.k]?.subjects[c.subject]?.[f.id]?.proven_by : []);
 				const added = [...pb].filter((x) => !pa.has(x)),
 					removed = [...pa].filter((x) => !pb.has(x));
-				if ((sa ?? null) !== (sb ?? null) || added.length || removed.length)
+				if (sa !== sb || added.length || removed.length)
 					out.push({ col: c.title, feat: f.title, sa, sb, added, removed });
 			}
+		}
 		return out;
 	});
 	$effect(() => {
@@ -415,6 +403,8 @@
 {#each unpublished as u (u.id)}
 	<p class="muted">{u.title}: not published yet ({u.reason})</p>
 {/each}
+{#each failed as f (f)}<p class="error">{f}</p>{/each}
+<LoadErrors {srcs} />
 
 <div class="row" role="tablist">
 	<button
@@ -501,7 +491,7 @@
 {#if !loaded}
 	{#if !err}<p class="muted">loading…</p>{/if}
 {:else if srcs.length === 0}
-	<p class="muted">No source on this matrix is published yet.</p>
+	{#if !failed.length}<p class="muted">No source on this matrix is published yet.</p>{/if}
 {:else if mode === 'matrix'}
 	<div class="at">
 		<div class="row">
@@ -672,9 +662,7 @@
 		{const vi = $derived(atVs[cell.col.k])}
 		{const key = $derived(`${s.index.id}/${vi}/${cell.col.subject}/${cell.feat}`)}
 		{const acks = $derived(
-			(s.index.ledger ?? []).filter(
-				(e) => e.kind === 'acknowledged' && e.subject === cell.col.subject && e.feature === cell.feat
-			) as AckEntry[]
+			(s.index.ledger ?? []).filter((e) => e.subject === cell.col.subject && e.feature === cell.feat)
 		)}
 		<section class="panel" data-testid="cell-detail">
 			<div class="row" style="justify-content: space-between">
@@ -690,7 +678,7 @@
 				<p class="error">{cellErr}</p>
 			{:else if cellShardFor !== key}
 				<p class="muted">loading…</p>
-			{:else if !cellShard && cellRole && s.index.roles?.[cellRole] && !s.index.roles[cellRole].features.includes(cell.feat)}
+			{:else if !cellShard && cellRole && s.index.roles[cellRole] && !s.index.roles[cellRole].features.includes(cell.feat)}
 				{const role = $derived(s.index.roles[cellRole])}
 				{#if valueAt(cell.col, cell.feat, vi) === 'regressed'}
 					<p class="muted">
@@ -731,8 +719,8 @@
 					{#if cellAgainst}<dt>checked against</dt>
 						<dd>{cellAgainst}</dd>{/if}
 					{#if cellRole}<dt>role</dt>
-						<dd title={s.index.roles?.[cellRole]?.description}>
-							{s.index.roles?.[cellRole]?.title ?? cellRole}
+						<dd title={s.index.roles[cellRole]?.description}>
+							{s.index.roles[cellRole]?.title ?? cellRole}
 						</dd>{/if}
 					{#each Object.entries(cellShard.flags ?? {}) as [fl, ids] (fl)}
 						<dt>{fl}</dt>
@@ -791,6 +779,8 @@
 					<dd><CodeList ids={cellShard.failing} locs={cellLocs} /></dd>
 				</dl>
 			{/if}
+			{#each cellEvErrs as e (e)}<p class="error">{e}</p>{/each}
+			<LoadErrors srcs={cellEvSrcs} />
 			{#if acks.length}
 				<h2>Acknowledged</h2>
 				<ul class="timeline" data-testid="acknowledged">
@@ -835,7 +825,11 @@
 		Cells whose verdict or proving cases changed between {itemLabel(url.get('a'))} and {itemLabel(url.get('b'))}.
 	</p>
 	<div data-testid="delta-table">
-		<VirtualTable rows={diffs} height={480} empty="No cell changed.">
+		<VirtualTable
+			rows={diffs}
+			height={480}
+			empty="No cell changed{srcs.some((s) => s.errors.size) ? ' in what loaded' : ''}."
+		>
 			{#snippet header()}<tr>
 					<th>column</th><th>feature</th><th>A</th><th>B</th><th>cases added</th><th>cases removed</th>
 				</tr>{/snippet}

@@ -1,6 +1,6 @@
 <script lang="ts">
 	// A verdict's swatch and name, inside a `.state`; `none` is the text when there is no verdict.
-	import type { Value } from '#lib/data.svelte.ts';
+	import type { Value } from '#lib/dataset.ts';
 
 	let { v, none = 'not listed' }: { v: Value | undefined; none?: string } = $props();
 </script>

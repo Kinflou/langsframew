@@ -3,7 +3,8 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import Matrix from '#lib/components/conformance/Matrix.svelte';
-	import { errText, loadManifest, type ManifestSource } from '#lib/data.svelte.ts';
+	import type { ManifestSource } from '#lib/dataset.ts';
+	import { errText, loadManifest } from '#lib/load.ts';
 
 	let id = $derived(page.params.source ?? '');
 	let sources = $state<ManifestSource[] | null>(null);
