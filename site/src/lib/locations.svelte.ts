@@ -16,7 +16,7 @@ export class Locations {
 			const vi = at();
 			if (vi === null) return;
 			let current = true;
-			locationsAt(src(), vi).then((x) => current && (this.of = x));
+			void locationsAt(src(), vi).then((x) => current && (this.of = x));
 			return () => (current = false);
 		});
 	}

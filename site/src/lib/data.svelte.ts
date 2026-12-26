@@ -274,9 +274,13 @@ export function testMatches(pattern: string, id: string): boolean {
 	let re = '';
 	for (let i = 0; i < pattern.length; i++) {
 		const ch = pattern[i];
-		if (pattern.startsWith('**/', i)) ((re += '(?:.*/)?'), (i += 2));
-		else if (pattern.startsWith('**', i)) ((re += '.*'), i++);
-		else if (ch === '*') re += '[^/]*';
+		if (pattern.startsWith('**/', i)) {
+			re += '(?:.*/)?';
+			i += 2;
+		} else if (pattern.startsWith('**', i)) {
+			re += '.*';
+			i++;
+		} else if (ch === '*') re += '[^/]*';
 		else if (ch === '?') re += '[^/]';
 		else if (ch === '[') {
 			const end = pattern.indexOf(']', i + 2);
@@ -404,7 +408,7 @@ export class Source {
 		this.index = index;
 		this.multiMetric = index.kind !== 'fuzz' && index.kind !== 'ci' && new Set(index.metrics.map((m) => m.metric)).size > 1;
 		const n = index.versions.length;
-		this.columns = index.metrics.map(() => new Array(n));
+		this.columns = index.metrics.map(() => new Array<Value | undefined>(n));
 		this.spreads = index.metrics.map(() => null);
 		index.versions.forEach((v, i) => this.byLabel.set(v.label, i));
 		const cyc = new Map(index.cycles.map((c, i) => [c.id, i]));

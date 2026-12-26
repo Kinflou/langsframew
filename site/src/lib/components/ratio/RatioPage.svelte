@@ -49,7 +49,7 @@
 	let picked = $derived(new Map((url.get('v') ?? '').split(',').filter((x) => x.includes(':')).map((x) => x.split(':') as [string, string])));
 	let versions = $derived(Object.fromEntries(Object.entries(srcs).map(([sid, s]) => [sid, s.byLabel.get(picked.get(sid) ?? '') ?? s.latest()])));
 	$effect(() => {
-		for (const [sid, s] of Object.entries(srcs)) s.loadVersion(versions[sid]);
+		for (const [sid, s] of Object.entries(srcs)) void s.loadVersion(versions[sid]);
 	});
 	let ready = $derived(loaded && Object.entries(srcs).every(([sid, s]) => (void s.rev, s.hasVersion(versions[sid]))));
 	const pickVersion = (sid: string, label: string) => url.set({ v: [...new Map(picked).set(sid, label)].map((x) => x.join(':')).join(',') });

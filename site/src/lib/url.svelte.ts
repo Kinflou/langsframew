@@ -28,6 +28,6 @@ export class UrlState {
 			else u.searchParams.set(k, v);
 		}
 		const q = u.searchParams.toString().replaceAll('%2C', ',').replaceAll('%3A', ':').replaceAll('%2F', '/').replaceAll('%7E', '~').replaceAll('%40', '@');
-		goto(u.pathname + (q ? '?' + q : ''), { reset: false });
+		void goto(u.pathname + (q ? '?' + q : ''), { reset: false });
 	}
 }

@@ -33,7 +33,7 @@
 		loadMatrix(
 			untrack(() => matrix),
 			(s) => {
-				s.loadAll(); // the history needs every version
+				void s.loadAll(); // the history needs every version
 				s.shard<ConfShard>(s.latest()).then(
 					(sh) => {
 						shards[s.index.id] = sh;
@@ -137,10 +137,10 @@
 	$effect(() => {
 		for (const r of evidence) {
 			if (!r.src) continue;
-			if (r.vi !== null) r.src.loadVersion(r.vi);
+			if (r.vi !== null) void r.src.loadVersion(r.vi);
 			const at = evAt(r);
 			if (!(at in evLocs))
-				locationsAt(r.src, r.vi ?? r.src.latest()).then((x) => (evLocs[at] = x));
+				void locationsAt(r.src, r.vi ?? r.src.latest()).then((x) => (evLocs[at] = x));
 		}
 	});
 	/** A row's values: the fuzz target's or property's at its version, a benchmark's newest. */
@@ -176,7 +176,7 @@
 	);
 	function pick(vi: number, name: string) {
 		const c = columns.find((x) => x.title === name);
-		if (c) goto(hrefAt(c, vi));
+		if (c) void goto(hrefAt(c, vi));
 	}
 
 	// Every column's verdict changes, newest first, from when it was first listed.

@@ -131,8 +131,10 @@
 			ans = -1;
 		while (lo <= hi) {
 			const mid = (lo + hi) >> 1;
-			if (vs[mid].date <= t) ((ans = mid), (lo = mid + 1));
-			else hi = mid - 1;
+			if (vs[mid].date <= t) {
+				ans = mid;
+				lo = mid + 1;
+			} else hi = mid - 1;
 		}
 		return ans < 0 ? null : ans;
 	}
@@ -153,7 +155,7 @@
 			if (mode === 'compare') want.push([s, aVs[k]], [s, bVs[k]]);
 		});
 		if (mode === 'multi') for (const key of multiKeys) srcs.forEach((s) => want.push([s, versionAt(s, dateOf(key))]));
-		for (const [s, v] of want) if (v !== null) s.loadVersion(v);
+		for (const [s, v] of want) if (v !== null) void s.loadVersion(v);
 	});
 
 	// The matrix's rows at `at`: the catalog's features, plus any other (a renamed or
@@ -257,7 +259,7 @@
 			},
 			(e) => current && (cellErr = errText(e))
 		);
-		s.loadAll(); // the timeline needs every version
+		void s.loadAll(); // the timeline needs every version
 		return () => (current = false);
 	});
 	let timeline = $derived(cell ? changesOf(cell.col, cell.feat) : []);
@@ -280,7 +282,7 @@
 		const ss = srcs;
 		const av = aVs,
 			bv = bVs;
-		Promise.all([Promise.all(ss.map((s, k) => get(s, av[k]))), Promise.all(ss.map((s, k) => get(s, bv[k])))]).then(([a, b]) => current && (shardsAB = { key, a, b }));
+		void Promise.all([Promise.all(ss.map((s, k) => get(s, av[k]))), Promise.all(ss.map((s, k) => get(s, bv[k])))]).then(([a, b]) => current && (shardsAB = { key, a, b }));
 		return () => (current = false);
 	});
 	let diffs = $derived.by(() => {
@@ -391,7 +393,7 @@
 			<VersionPicker name="at" {items} value={atKey} onpick={(k) => url.set({ at: k })} />
 			{#each srcs as s, k (s.index.id)}
 				{#if atVs[k] !== null}
-					{@const v = s.index.versions[atVs[k]!]}
+					{@const v = s.index.versions[atVs[k]]}
 					<span class="muted">{s.index.title}: {v.label} · <a class="mono" href="{s.index.repo_url}/commit/{v.commit}">{shortCommit(v.commit)}</a></span>
 				{:else}
 					<span class="muted">{s.index.title}: nothing published yet</span>
@@ -495,7 +497,7 @@
 		{@const s = cell.col.s}
 		{@const vi = atVs[cell.col.k]}
 		{@const key = `${s.index.id}/${vi}/${cell.col.subject}/${cell.feat}`}
-		{@const acks = (s.index.ledger ?? []).filter((e) => e.kind === 'acknowledged' && e.subject === cell!.col.subject && e.feature === cell!.feat) as AckEntry[]}
+		{@const acks = (s.index.ledger ?? []).filter((e) => e.kind === 'acknowledged' && e.subject === cell.col.subject && e.feature === cell.feat) as AckEntry[]}
 		<section class="panel" data-testid="cell-detail">
 			<div class="row" style="justify-content: space-between">
 				<h2 style="margin: 0">{cell.feat} · {cell.col.title}{vi !== null ? ` at ${s.index.versions[vi].label}` : ''}</h2>
@@ -527,7 +529,7 @@
 				<p class="muted">Not listed at this version.</p>
 			{:else}
 				{@const vd = valueAt(cell.col, cell.feat, vi, 'verdict')}
-				{@const feat = features.find((f) => f.id === cell!.feat)}
+				{@const feat = features.find((f) => f.id === cell.feat)}
 				{@const req = feat?.requires}
 				<dl>
 					<dt>verdict</dt><dd class="state"><Verdict v={vd} none="–" /></dd>

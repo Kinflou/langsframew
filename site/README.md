@@ -21,6 +21,9 @@ cargo). `npm run example` rewrites it. For real data, run the
 [collector](../crates/langsframew/README.md) into `static/data/` instead.
 
 - `npm run check`: type-check.
+- `npm run lint`: ESLint, with the Svelte and type-aware TypeScript rules
+  ([`eslint.config.js`](eslint.config.js)); `npm run lint -- --fix` applies the
+  fixes it can. CI runs both.
 - `npm run build`: the static site, in `build/`. `BASE_PATH=/<repository>`
   serves it under a path, as GitHub Pages does for a project site;
   `npm run preview` reads the same variable.

@@ -213,7 +213,7 @@
 			for (let k = 1; k < u.series.length; k++) {
 				const v = u.data[k]?.[p.x];
 				if (v == null || !u.series[k].show) continue;
-				const y = u.valToPos(v as number, 'y', true);
+				const y = u.valToPos(v, 'y', true);
 				ctx.beginPath();
 				ctx.arc(x, y, r, 0, 2 * Math.PI);
 				ctx.fillStyle = cssVar(series[k - 1].color);
@@ -234,7 +234,7 @@
 			const v = u.data[d.s + 1]?.[d.x];
 			if (v == null || !u.series[d.s + 1]?.show) continue;
 			const x = u.valToPos(d.x, 'x', true);
-			const y = u.valToPos(v as number, 'y', true);
+			const y = u.valToPos(v, 'y', true);
 			if (x < u.bbox.left || x > u.bbox.left + u.bbox.width) continue;
 			const c = cssVar(d.color);
 			ctx.beginPath();
