@@ -11,7 +11,7 @@ plugins:
   - ./prettier-imports.js
 
 overrides:
-  # As npm writes it.
+  # As Yarn writes it.
   - files: package.json
     options:
       useTabs: false

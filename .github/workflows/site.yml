@@ -80,25 +80,27 @@ jobs:
         run: |
           rustup toolchain install
           cargo run --locked --release -- synthetic --scale 10 --out site/static/data
+      # Before setup-node, which asks Yarn where its cache is.
+      - run: corepack enable
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.5
-          cache: npm
-          cache-dependency-path: site/package-lock.json
-      - run: npm ci
+          cache: yarn
+          cache-dependency-path: site/yarn.lock
+      - run: yarn install --immutable
         working-directory: site
-      - run: npm run check
+      - run: yarn check
         working-directory: site
-      - run: npm run lint
+      - run: yarn lint
         working-directory: site
-      - run: npm run format:check
+      - run: yarn format:check
         working-directory: site
-      - run: npm run build
+      - run: yarn build
         working-directory: site
       # The browser is Playwright's own Chromium at the version the lockfile
       # pins (@playwright/test is an exact version); the runner image already
       # carries the libraries it needs, so no `--with-deps` (which runs apt).
-      - run: npx playwright install chromium
+      - run: yarn playwright install chromium
         working-directory: site
-      - run: npm run test:budget
+      - run: yarn test:budget
         working-directory: site

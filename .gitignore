@@ -1,5 +1,6 @@
 .cache/
 node_modules/
+site/.yarn/
 site/.svelte-kit/
 site/build/
 site/static/data/
