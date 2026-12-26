@@ -8,7 +8,10 @@
 		if (xs.length < 2) return '';
 		let lo = Infinity,
 			hi = -Infinity;
-		for (const [, v] of xs) ((lo = Math.min(lo, v)), (hi = Math.max(hi, v)));
+		for (const [, v] of xs) {
+			lo = Math.min(lo, v);
+			hi = Math.max(hi, v);
+		}
 		const span = hi - lo || 1;
 		const n = values.length - 1 || 1;
 		let d = '',

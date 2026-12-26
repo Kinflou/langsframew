@@ -120,7 +120,9 @@
 		try {
 			if (light) localStorage.setItem('theme', 'light');
 			else localStorage.removeItem('theme');
-		} catch {}
+		} catch {
+			// Storage is blocked: the choice lasts until the page is left.
+		}
 	}
 </script>
 

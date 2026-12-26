@@ -101,7 +101,7 @@
 		return 'zoom';
 	});
 	$effect(() => {
-		src.loadRange(range[0], range[1]);
+		void src.loadRange(range[0], range[1]);
 	});
 	function setX(lo: number, hi: number) {
 		const [a, b] = defaultRange();
@@ -214,8 +214,8 @@
 	let payloadAt = $state<string | null>(null);
 	let pv = $derived(payloadAt !== null ? (src.byLabel.get(payloadAt) ?? at) : at);
 	$effect(() => {
-		src.loadVersion(pv);
-		for (const v of ctx.marked) src.loadVersion(v);
+		void src.loadVersion(pv);
+		for (const v of ctx.marked) void src.loadVersion(v);
 	});
 	let pVersions = $derived(ctx.marked.length ? ctx.marked.slice(0, MAX_SERIES) : [pv]);
 	let pRows = $derived(families.get(`${pMetric}\u0000${fam}`) ?? []);

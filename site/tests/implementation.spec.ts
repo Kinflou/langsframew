@@ -30,8 +30,8 @@ for (const s of sources) {
 // A column kept from an earlier version says which commit it was measured at; the others say nothing.
 test('a kept column names its commit', async ({ page }) => {
 	const index = (id: string) => {
-		const read = (p: string) => JSON.parse(readFileSync(new URL(`../build/data/${p}`, import.meta.url), 'utf8'));
-		return read((read('manifest.json').sources as { id: string; index: string }[]).find((s) => s.id === id)!.index) as { versions: { measured?: Record<string, string> }[] };
+		const read = <T>(p: string) => JSON.parse(readFileSync(new URL(`../build/data/${p}`, import.meta.url), 'utf8')) as T;
+		return read<{ versions: { measured?: Record<string, string> }[] }>(read<{ sources: { id: string; index: string }[] }>('manifest.json').sources.find((s) => s.id === id)!.index);
 	};
 	const source = sources.find((s) => Object.keys(index(s.id).versions.at(-1)!.measured ?? {}).length);
 	test.skip(!source, 'no source has a kept column');

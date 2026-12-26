@@ -70,7 +70,7 @@ const pages: [string, string, boolean][] = [
 		: []),
 	...(fuzz ? [['fuzz', `fuzz/${fuzz.id}/`, true] as [string, string, boolean]] : []),
 	...matrices.map((m) => [`conformance ${m}`, `conformance/${m}/`, false] as [string, string, boolean]),
-	...NEW_KINDS.flatMap((k) => (firstOf[k] ? [[k, `${k}/${firstOf[k]!.id}/`, true] as [string, string, boolean]] : [])),
+	...NEW_KINDS.flatMap((k) => (firstOf[k] ? [[k, `${k}/${firstOf[k].id}/`, true] as [string, string, boolean]] : [])),
 	...kinds.map((k) => [`kind index ${k}`, `${k}/`, false] as [string, string, boolean])
 ];
 
@@ -116,7 +116,7 @@ for (const [kind, src] of compares) {
 			await page.evaluate(() => performance.clearMeasures('compare-switch'));
 			await opt.click();
 			const d = await page.waitForFunction(() => performance.getEntriesByName('compare-switch')[0]?.duration, undefined, { timeout: 5000 });
-			times.push((await d.jsonValue()) as number);
+			times.push(await d.jsonValue());
 		}
 		console.log(`${kind} compare switch: ${times.map((t) => t.toFixed(1)).join(', ')} ms`);
 		expect(Math.max(...times)).toBeLessThan(SWITCH_MS);

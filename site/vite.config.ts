@@ -3,6 +3,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
+import type { Index, Manifest } from './src/lib/data.svelte.ts';
 
 // Prerender a shell for every source, matrix, feature, component and comparison the dataset has
 // (DATA.md: manifest.json). Sources added later still open through the 404.html fallback.
@@ -12,7 +13,7 @@ function entries() {
 	for (const k of ['bench', 'size', 'compile']) out.push(`/ratio/${k}/`);
 	const file = new URL('./static/data/manifest.json', import.meta.url);
 	if (!existsSync(file)) return out;
-	const manifest = JSON.parse(readFileSync(file, 'utf8'));
+	const manifest = JSON.parse(readFileSync(file, 'utf8')) as Manifest;
 	for (const m of manifest.matrices ?? []) out.push(`/conformance/${m.id}/`);
 	for (const c of manifest.components ?? []) out.push(`/component/${c.id}/`);
 	for (const c of manifest.comparisons ?? []) out.push(`/ratio/${c.kind}/${c.id}/`);
@@ -22,7 +23,7 @@ function entries() {
 		// One page per feature of its catalog, and per group of them.
 		const index = s.index && new URL(`./static/data/${s.index}`, import.meta.url);
 		if (s.kind === 'conformance' && s.matrix && index && existsSync(index))
-			for (const f of Object.keys(JSON.parse(readFileSync(index, 'utf8')).features ?? {})) {
+			for (const f of Object.keys((JSON.parse(readFileSync(index, 'utf8')) as Index).features ?? {})) {
 				const path = f.split('/').map(encodeURIComponent);
 				out.push(`/conformance/${s.matrix}/${path.join('/')}/`, `/conformance/${s.matrix}/${path[0]}/`);
 			}

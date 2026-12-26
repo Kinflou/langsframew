@@ -40,17 +40,17 @@
 		rangeSel = v;
 		if (v === 'all') {
 			range = [0, Math.max(1, versions.length - 1)];
-			src.loadAll();
+			void src.loadAll();
 		} else {
 			range = src.chartRange(Number(v));
-			src.loadCycle(Number(v));
+			void src.loadCycle(Number(v));
 		}
 	}
 	function onrange(lo: number, hi: number) {
 		if (lo === range[0] && hi === range[1]) return;
 		range = [Math.max(0, lo), Math.min(versions.length - 1, hi)];
 		rangeSel = 'zoom';
-		src.loadRange(range[0], range[1]);
+		void src.loadRange(range[0], range[1]);
 	}
 
 	// Nulls stay null: a night that didn't run is a gap, never a zero.

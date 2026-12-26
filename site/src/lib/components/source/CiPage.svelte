@@ -39,7 +39,7 @@
 		return [lo, hi];
 	});
 	$effect(() => {
-		if (src) src.loadRange(span[0], span[1]);
+		if (src) void src.loadRange(span[0], span[1]);
 	});
 
 	interface Wf {

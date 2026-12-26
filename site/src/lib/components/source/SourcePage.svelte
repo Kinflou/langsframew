@@ -67,7 +67,7 @@
 	// Anything referenced from the URL gets its chunk (and the opened one its shard).
 	$effect(() => {
 		if (!src) return;
-		for (const v of [a, b, at, ...vs, ...(mode === 'targets' ? [of] : [])]) if (v !== null) src.loadVersion(v);
+		for (const v of [a, b, at, ...vs, ...(mode === 'targets' ? [of] : [])]) if (v !== null) void src.loadVersion(v);
 	});
 
 	let items = $derived(src ? pickItems(src) : []);

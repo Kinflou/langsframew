@@ -13,18 +13,23 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "lint": "svelte-kit sync && eslint --max-warnings 0 .",
     "test:budget": "playwright test"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "1.62.1",
     "@sveltejs/adapter-static": "^4.0.1",
     "@sveltejs/kit": "^3.2.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^22.20.5",
+    "eslint": "^10.17.0",
+    "eslint-plugin-svelte": "^3.24.1",
     "svelte": "^5.57.0",
     "svelte-check": "^4.8.0",
     "tslib": "^2.8.1",
     "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
     "vite": "^8.4.3"
   },
   "dependencies": {
