@@ -91,6 +91,8 @@ jobs:
         working-directory: site
       - run: npm run lint
         working-directory: site
+      - run: npm run format:check
+        working-directory: site
       - run: npm run build
         working-directory: site
       # The browser is Playwright's own Chromium at the version the lockfile

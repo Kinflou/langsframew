@@ -18,7 +18,9 @@
 </script>
 
 <!-- until the source is known, which Matrix's own title then replaces -->
-<svelte:head>{#if !source}<title>Conformance · {page.data.site.title}</title>{/if}</svelte:head>
+<svelte:head>
+	{#if !source}<title>Conformance · {page.data.site.title}</title>{/if}
+</svelte:head>
 
 {#if err}
 	<p class="error">{err}</p>

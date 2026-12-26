@@ -3,10 +3,16 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { UrlState } from '#lib/url.svelte.ts';
-	import { FLAGS, FLAG_NAMES, VERDICTS, featureHref, testMatches, under, implementationHref, errText, loadSource, markCompared, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value } from '#lib/data.svelte.ts';
+	import {
+		FLAGS, FLAG_NAMES, VERDICTS, featureHref, testMatches, under, implementationHref, errText, loadSource,
+		markCompared, shortCommit, shortDate, whyText, type ManifestSource, type Source, type Value
+	} from '#lib/data.svelte.ts';
 	import VersionPicker, { type PickItem } from '#lib/components/shared/VersionPicker.svelte';
 	import type { AckEntry, Claim, ConfShard, Location, Parts } from '#lib/data.svelte.ts';
-	import { catalogOf, changesOf, columnId, columnsOf, countable, flagsAt, groupOf, listedAt, loadMatrix, measuredAt, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column } from '#lib/conformance.ts';
+	import {
+		catalogOf, changesOf, columnId, columnsOf, countable, flagsAt, groupOf, listedAt, loadMatrix, measuredAt,
+		parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column
+	} from '#lib/conformance.ts';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import AckLink from './AckLink.svelte';
 	import CodeList from '#lib/components/shared/CodeList.svelte';
@@ -20,7 +26,9 @@
 	// (/implementation/<source>/): that source's columns only, one per target.
 	let { matrix, source }: { matrix: string; source?: string } = $props();
 	const url = new UrlState(['at', 'a', 'b', 'v', 'cell']);
-	const project = $derived(page.data.projects.find((p) => p.id === page.data.matrices.find((m) => m.id === matrix)?.project));
+	const project = $derived(
+		page.data.projects.find((p) => p.id === page.data.matrices.find((m) => m.id === matrix)?.project)
+	);
 	let srcs = $state<Source[]>([]);
 	let unpublished = $state<ManifestSource[]>([]);
 	let err = $state('');
@@ -65,8 +73,29 @@
 	let hasAxes = $derived(columns.some((c) => c.axes.length));
 	let features = $derived.by(() => {
 		const seen = new Map(Object.entries(catalog));
-		for (const c of columns) for (const f of c.rows.keys()) if (!seen.has(f)) seen.set(f, { title: f, description: null, requires: null, levels: null, checks: null, tests: null, since: null, replaces: null, retired: true, parent: null, optional: false });
-		const listed = new Set(srcs.flatMap((s) => Object.entries(s.index.features ?? {}).filter(([, f]) => !f.retired).map(([id]) => id)));
+		for (const c of columns)
+			for (const f of c.rows.keys())
+				if (!seen.has(f))
+					seen.set(f, {
+						title: f,
+						description: null,
+						requires: null,
+						levels: null,
+						checks: null,
+						tests: null,
+						since: null,
+						replaces: null,
+						retired: true,
+						parent: null,
+						optional: false
+					});
+		const listed = new Set(
+			srcs.flatMap((s) =>
+				Object.entries(s.index.features ?? {})
+					.filter(([, f]) => !f.retired)
+					.map(([id]) => id)
+			)
+		);
 		// A retired feature (no longer in the catalog) comes after the catalog's.
 		const all = [...seen.entries()].sort(([a], [b]) => Number(!listed.has(a)) - Number(!listed.has(b)));
 		const rows = all.map(([id, f]) => ({
@@ -138,7 +167,9 @@
 		}
 		return ans < 0 ? null : ans;
 	}
-	let mode = $derived(url.get('a') !== null || url.get('b') !== null ? 'compare' : url.get('v') !== null ? 'multi' : 'matrix');
+	let mode = $derived(
+		url.get('a') !== null || url.get('b') !== null ? 'compare' : url.get('v') !== null ? 'multi' : 'matrix'
+	);
 	// While the slider is dragged its version shows at once; the URL follows on release,
 	// so a drag leaves one history entry.
 	let scrub = $state<number | null>(null);
@@ -154,13 +185,16 @@
 			want.push([s, atVs[k]]);
 			if (mode === 'compare') want.push([s, aVs[k]], [s, bVs[k]]);
 		});
-		if (mode === 'multi') for (const key of multiKeys) srcs.forEach((s) => want.push([s, versionAt(s, dateOf(key))]));
+		if (mode === 'multi')
+			for (const key of multiKeys) srcs.forEach((s) => want.push([s, versionAt(s, dateOf(key))]));
 		for (const [s, v] of want) if (v !== null) void s.loadVersion(v);
 	});
 
 	// The matrix's rows at `at`: the catalog's features, plus any other (a renamed or
 	// dropped one, from older reports) that a column has a value for there.
-	let atFeatures = $derived(features.filter((f) => f.listed || columns.some((c) => valueAt(c, f.id, atVs[c.k]) !== null)));
+	let atFeatures = $derived(
+		features.filter((f) => f.listed || columns.some((c) => valueAt(c, f.id, atVs[c.k]) !== null))
+	);
 
 	// Rows grouped as `groupOf` says, in catalog order; a catalog with one group is shown flat.
 	// A group named after a feature has no heading of its own: that feature's row is one.
@@ -176,8 +210,14 @@
 		return [...by].map(([name, feats]) => ({ name, feats, heading: grouped && !feats.some((f) => f.id === name) }));
 	});
 	/** One implementation: the features whose verdict isn't the same in each of its columns. */
-	let differing = $derived(source && columns.length > 1 ? atFeatures.filter((f) => new Set(columns.map((c) => valueAt(c, f.id, atVs[c.k]) ?? null)).size > 1) : []);
-	let heading = $derived(source ? (srcs[0]?.index.title ?? unpublished[0]?.title ?? source) : `Conformance: ${matrix}`);
+	let differing = $derived(
+		source && columns.length > 1
+			? atFeatures.filter((f) => new Set(columns.map((c) => valueAt(c, f.id, atVs[c.k]) ?? null)).size > 1)
+			: []
+	);
+	let heading = $derived(
+		source ? (srcs[0]?.index.title ?? unpublished[0]?.title ?? source) : `Conformance: ${matrix}`
+	);
 	/** Folded groups, by name, and parents, by `f:<id>`. */
 	const folded = new SvelteSet<string>();
 	let parentOf = $derived(new Map(features.map((f) => [f.id, f.parent])));
@@ -186,7 +226,17 @@
 		for (let p = f.parent; p; p = parentOf.get(p) ?? null) if (folded.has(`f:${p}`)) return true;
 		return false;
 	}
-	const GLYPH: Record<string, string> = { proven: '✓', supported: '✓', unproven: '○', regressed: '↓', partial: '◐', ignored: '–', unsupported: '✕', 'n/a': '·', none: '' };
+	const GLYPH: Record<string, string> = {
+		proven: '✓',
+		supported: '✓',
+		unproven: '○',
+		regressed: '↓',
+		partial: '◐',
+		ignored: '–',
+		unsupported: '✕',
+		'n/a': '·',
+		none: ''
+	};
 	// Each column's tally at every loaded version (releases and the newest cycle at first),
 	// on one y scale.
 	let histories = $derived.by(() => {
@@ -196,7 +246,12 @@
 			return c.s.index.versions.map((_, vi) => (c.s.hasVersion(vi) ? tally(c, ids, vi) : null));
 		});
 	});
-	let historyMax = $derived(Math.max(1, ...histories.flat().map((t) => (t ? [...t].reduce((n, [k, v]) => n + (k in VERDICT_FILL ? v : 0), 0) : 0))));
+	let historyMax = $derived(
+		Math.max(
+			1,
+			...histories.flat().map((t) => (t ? [...t].reduce((n, [k, v]) => n + (k in VERDICT_FILL ? v : 0), 0) : 0))
+		)
+	);
 
 	// The opened cell: "<column id>/<feature>"
 	let cell = $derived.by(() => {
@@ -218,7 +273,10 @@
 	/** The cell's counted parts, when its feature is a parent. */
 	let cellParts = $state<Parts | null>(null);
 	/** The cell's fuzz and bench keys' files: fuzz at the version its checks read, bench at the newest. */
-	let cellEvLocs = $state<{ fuzz: Record<string, Location>; bench: Record<string, Location> }>({ fuzz: {}, bench: {} });
+	let cellEvLocs = $state<{ fuzz: Record<string, Location>; bench: Record<string, Location> }>({
+		fuzz: {},
+		bench: {}
+	});
 	let cellShardFor = $state('');
 	let cellErr = $state('');
 	$effect(() => {
@@ -248,7 +306,10 @@
 					if (!id) continue;
 					loadSource(id).then(
 						async (e) => {
-							const at = kind === 'fuzz' && sh.evidence?.fuzz ? e.index.versions.findIndex((v) => v.id === sh.evidence.fuzz) : e.latest();
+							const at =
+								kind === 'fuzz' && sh.evidence?.fuzz
+									? e.index.versions.findIndex((v) => v.id === sh.evidence.fuzz)
+									: e.latest();
 							if (at < 0) return;
 							const locs = await locationsAt(e, at);
 							if (cellShardFor === key) cellEvLocs[kind] = locs;
@@ -282,7 +343,10 @@
 		const ss = srcs;
 		const av = aVs,
 			bv = bVs;
-		void Promise.all([Promise.all(ss.map((s, k) => get(s, av[k]))), Promise.all(ss.map((s, k) => get(s, bv[k])))]).then(([a, b]) => current && (shardsAB = { key, a, b }));
+		void Promise.all([
+			Promise.all(ss.map((s, k) => get(s, av[k]))),
+			Promise.all(ss.map((s, k) => get(s, bv[k])))
+		]).then(([a, b]) => current && (shardsAB = { key, a, b }));
 		return () => (current = false);
 	});
 	let diffs = $derived.by(() => {
@@ -298,7 +362,8 @@
 				const pb = new Set(sh?.b[c.k]?.subjects?.[c.subject]?.[f.id]?.proven_by ?? []);
 				const added = [...pb].filter((x) => !pa.has(x)),
 					removed = [...pa].filter((x) => !pb.has(x));
-				if ((sa ?? null) !== (sb ?? null) || added.length || removed.length) out.push({ col: c.title, feat: f.title, sa, sb, added, removed });
+				if ((sa ?? null) !== (sb ?? null) || added.length || removed.length)
+					out.push({ col: c.title, feat: f.title, sa, sb, added, removed });
 			}
 		return out;
 	});
@@ -312,7 +377,11 @@
 		if (m === 'matrix') url.set({ a: null, b: null, v: null });
 		else if (m === 'compare') {
 			const rels = items.filter((i) => i.release && i.key !== last);
-			url.set({ a: url.get('a') ?? rels.at(-1)?.key ?? items.at(-2)?.key ?? last, b: url.get('b') ?? last, v: null });
+			url.set({
+				a: url.get('a') ?? rels.at(-1)?.key ?? items.at(-2)?.key ?? last,
+				b: url.get('b') ?? last,
+				v: null
+			});
 		} else {
 			const rels = items.filter((i) => i.release).map((i) => i.key);
 			url.set({ a: null, b: null, v: [...new Set([...rels, last])].join(',') });
@@ -327,12 +396,16 @@
 <svelte:head><title>{source ? heading : matrix} conformance · {page.data.site.title}</title></svelte:head>
 
 {#if source}
-	<p class="muted crumbs"><a href={under('/conformance/')}>Conformance</a> / <a href={under(`/conformance/${matrix}/`)}>{matrix}</a></p>
+	<p class="muted crumbs">
+		<a href={under('/conformance/')}>Conformance</a> / <a href={under(`/conformance/${matrix}/`)}>{matrix}</a>
+	</p>
 {:else if project}<p class="muted crumbs">{project.title}</p>{/if}
 <h1>{heading}</h1>
 <p class="secondary">
 	{#if source}
-		This implementation alone, a column per target it was measured on. <a href={under(`/conformance/${matrix}/`)}>Compare it with the others</a>.
+		This implementation alone, a column per target it was measured on. <a href={under(`/conformance/${matrix}/`)}>
+			Compare it with the others
+		</a>.
 	{:else}
 		{page.data.matrices.find((m) => m.id === matrix)?.description ?? ''}
 	{/if}
@@ -344,9 +417,20 @@
 {/each}
 
 <div class="row" role="tablist">
-	<button role="tab" class:on={mode === 'matrix'} aria-selected={mode === 'matrix'} onclick={() => setMode('matrix')}>Matrix</button>
-	<button role="tab" class:on={mode === 'compare'} aria-selected={mode === 'compare'} onclick={() => setMode('compare')}>Compare A / B</button>
-	<button role="tab" class:on={mode === 'multi'} aria-selected={mode === 'multi'} onclick={() => setMode('multi')}>N versions</button>
+	<button role="tab" class:on={mode === 'matrix'} aria-selected={mode === 'matrix'} onclick={() => setMode('matrix')}>
+		Matrix
+	</button>
+	<button
+		role="tab"
+		class:on={mode === 'compare'}
+		aria-selected={mode === 'compare'}
+		onclick={() => setMode('compare')}
+	>
+		Compare A / B
+	</button>
+	<button role="tab" class:on={mode === 'multi'} aria-selected={mode === 'multi'} onclick={() => setMode('multi')}>
+		N versions
+	</button>
 </div>
 
 <p class="legend muted">
@@ -359,9 +443,18 @@
 	<dt>parts</dt>
 	<dd>
 		{p.proven.length} of {p.proven.length + p.missing.length} proven
-		<div class="muted small">optional parts, and those newer than the version checked against or outside the column's role, don't count</div>
+		<div class="muted small">
+			optional parts, and those newer than the version checked against or outside the column's role, don't count
+		</div>
 		{#if p.missing.length}
-			<div class="small">not proven: {#each p.missing as id, i (id)}{#if i}{', '}{/if}<button class="link" onclick={() => openCell(c, id)}>{features.find((f) => f.id === id)?.title ?? id}</button>{/each}</div>
+			<div class="small">
+				not proven: {#each p.missing as id, i (id)}{#if i}{', '}{/if}<button
+						class="link"
+						onclick={() => openCell(c, id)}
+					>
+						{features.find((f) => f.id === id)?.title ?? id}
+					</button>{/each}
+			</div>
 		{/if}
 	</dd>
 {/snippet}
@@ -372,14 +465,27 @@
 
 {#snippet rollup(t: Map<string, number>)}
 	<span class="rollup" title={[...t].map(([k, v]) => `${v} ${k === 'none' ? 'not listed' : k}`).join(', ')}>
-		<span class="bar">{#each Object.entries(VERDICT_FILL) as [k, fill] (k)}{#if t.get(k)}<i class:regressed={k === 'regressed'} style:background={fill} style:flex-grow={t.get(k)}></i>{/if}{/each}</span>
+		<span class="bar">
+			{#each Object.entries(VERDICT_FILL) as [k, fill] (k)}{#if t.get(k)}<i
+						class:regressed={k === 'regressed'}
+						style:background={fill}
+						style:flex-grow={t.get(k)}
+					></i>{/if}{/each}
+		</span>
 		{provenOf(t)}/{totalOf(t)}
 	</span>
 {/snippet}
 
 {#snippet kept(c: Column)}
 	{@const commit = measuredAt(c, atVs[c.k])}
-	{#if commit}<a class="kept mono" data-testid="kept" href="{c.s.index.repo_url}/commit/{commit}" title="Measured at an earlier commit: this version has no newer result for this column">at {shortCommit(commit)}</a>{/if}
+	{#if commit}<a
+			class="kept mono"
+			data-testid="kept"
+			href="{c.s.index.repo_url}/commit/{commit}"
+			title="Measured at an earlier commit: this version has no newer result for this column"
+		>
+			at {shortCommit(commit)}
+		</a>{/if}
 {/snippet}
 
 {#if !loaded}
@@ -394,7 +500,10 @@
 			{#each srcs as s, k (s.index.id)}
 				{#if atVs[k] !== null}
 					{@const v = s.index.versions[atVs[k]]}
-					<span class="muted">{s.index.title}: {v.label} · <a class="mono" href="{s.index.repo_url}/commit/{v.commit}">{shortCommit(v.commit)}</a></span>
+					<span class="muted">
+						{s.index.title}: {v.label} ·
+						<a class="mono" href="{s.index.repo_url}/commit/{v.commit}">{shortCommit(v.commit)}</a>
+					</span>
 				{:else}
 					<span class="muted">{s.index.title}: nothing published yet</span>
 				{/if}
@@ -418,7 +527,11 @@
 	{#if source && columns.length > 1}
 		<p class="secondary" data-testid="differing">
 			{#if differing.length}
-				Not the same in every column: {#each differing as f, i (f.id)}{#if i}{', '}{/if}<a href={featureHref(matrix, f.id)}>{f.title}</a>{/each}.
+				Not the same in every column: {#each differing as f, i (f.id)}{#if i}{', '}{/if}<a
+						href={featureHref(matrix, f.id)}
+					>
+						{f.title}
+					</a>{/each}.
 			{:else}
 				Every feature has the same verdict in all {columns.length} columns.
 			{/if}
@@ -427,7 +540,15 @@
 	<div class="histories">
 		{#each columns as c, j (columnId(c))}
 			{@const s = c.s}
-			<VerdictHistory title={c.name} axes={c.axes} versions={s.index.versions} counts={histories[j]} max={historyMax} at={atVs[c.k]} onpick={(vi) => url.set({ at: `${s.index.id}:${s.index.versions[vi].label}` })} />
+			<VerdictHistory
+				title={c.name}
+				axes={c.axes}
+				versions={s.index.versions}
+				counts={histories[j]}
+				max={historyMax}
+				at={atVs[c.k]}
+				onpick={(vi) => url.set({ at: `${s.index.id}:${s.index.versions[vi].label}` })}
+			/>
 		{/each}
 	</div>
 	<div class="scroll">
@@ -436,7 +557,9 @@
 				{#if hasAxes}
 					<tr>
 						<th class="feat" rowspan="2">feature</th>
-						{#each spans as sp, j (j)}<th class="span" colspan={sp.n}>{@render impl(sp.name, sp.id)}</th>{/each}
+						{#each spans as sp, j (j)}<th class="span" colspan={sp.n}>
+								{@render impl(sp.name, sp.id)}
+							</th>{/each}
 					</tr>
 					<tr>
 						{#each columns as c (columnId(c))}
@@ -452,7 +575,13 @@
 				{:else}
 					<tr>
 						<th class="feat">feature</th>
-						{#each columns as c (columnId(c))}<th><span class="colhead">{@render impl(c.name, c.s.index.id)}{@render kept(c)}{@render rollup(tally(c, countable(atFeatures), atVs[c.k]))}</span></th>{/each}
+						{#each columns as c (columnId(c))}<th>
+								<span class="colhead">
+									{@render impl(c.name, c.s.index.id)}{@render kept(c)}{@render rollup(
+										tally(c, countable(atFeatures), atVs[c.k])
+									)}
+								</span>
+							</th>{/each}
 					</tr>
 				{/if}
 			</thead>
@@ -462,17 +591,43 @@
 					{#if g.heading}
 						<tr class="grp">
 							<th>
-								<button class="fold" aria-expanded={open} aria-label="{open ? 'hide' : 'show'} the features of {g.name || 'other'}" onclick={() => (open ? folded.add(g.name) : folded.delete(g.name))}><span class="caret">▾</span></button>{#if g.name}<a class="flink" href={featureHref(matrix, g.name)}>{g.name}</a>{:else}<strong>other</strong>{/if}{' '}<span class="muted">{countable(g.feats).length}</span>
+								<button
+									class="fold"
+									aria-expanded={open}
+									aria-label="{open ? 'hide' : 'show'} the features of {g.name || 'other'}"
+									onclick={() => (open ? folded.add(g.name) : folded.delete(g.name))}
+								>
+									<span class="caret">▾</span>
+								</button>{#if g.name}<a class="flink" href={featureHref(matrix, g.name)}>
+										{g.name}
+									</a>{:else}<strong> other </strong>{/if}{' '}<span class="muted">
+									{countable(g.feats).length}
+								</span>
 							</th>
-							{#each columns as c (columnId(c))}<td>{@render rollup(tally(c, countable(g.feats), atVs[c.k]))}</td>{/each}
+							{#each columns as c (columnId(c))}<td>
+									{@render rollup(tally(c, countable(g.feats), atVs[c.k]))}
+								</td>{/each}
 						</tr>
 					{/if}
 					{#if open}
 						{#each g.feats.filter((f) => !hidden(f)) as f (f.id)}
 							{@const shut = folded.has(`f:${f.id}`)}
 							<tr class:retired={f.retired} class:grp={f.id === g.name}>
-								<th style:padding-left="{8 + 16 * (f.depth + Number(g.heading)) + (f.parts ? 0 : 16)}px" title={f.description}>
-									{#if f.parts}<button class="fold" aria-expanded={!shut} aria-label="{shut ? 'show' : 'hide'} the parts of {f.title}" onclick={() => (shut ? folded.delete(`f:${f.id}`) : folded.add(`f:${f.id}`))}><span class="caret">▾</span></button>{/if}<a class="flink" href={featureHref(matrix, f.id)}>{f.title}</a>{#if f.optional}<span class="opt">optional</span>{/if}
+								<th
+									style:padding-left="{8 + 16 * (f.depth + Number(g.heading)) + (f.parts ? 0 : 16)}px"
+									title={f.description}
+								>
+									{#if f.parts}<button
+											class="fold"
+											aria-expanded={!shut}
+											aria-label="{shut ? 'show' : 'hide'} the parts of {f.title}"
+											onclick={() =>
+												shut ? folded.delete(`f:${f.id}`) : folded.add(`f:${f.id}`)}
+										>
+											<span class="caret">▾</span>
+										</button>{/if}<a class="flink" href={featureHref(matrix, f.id)}>
+										{f.title}
+									</a>{#if f.optional}<span class="opt"> optional </span>{/if}
 								</th>
 								{#each columns as c (columnId(c))}
 									{@const st = valueAt(c, f.id, atVs[c.k])}
@@ -480,8 +635,16 @@
 									{@const fls = flagsAt(c, f.id, atVs[c.k])}
 									{@const label = `${f.title}, ${c.title}: ${st ?? 'not listed'}${lv ? `, ${lv}` : ''}${fls.map((fl) => `, ${fl}`).join('')}`}
 									<td>
-										<button class="cellbtn" class:open={cell?.col === c && cell?.feat === f.id} onclick={() => openCell(c, f.id)} title={label} aria-label={label}>
-											<span class="tile s-{st ?? 'none'}">{GLYPH[String(st ?? 'none')] ?? ''}<Flags flags={fls} /></span>
+										<button
+											class="cellbtn"
+											class:open={cell?.col === c && cell?.feat === f.id}
+											onclick={() => openCell(c, f.id)}
+											title={label}
+											aria-label={label}
+										>
+											<span class="tile s-{st ?? 'none'}">
+												{GLYPH[String(st ?? 'none')] ?? ''}<Flags flags={fls} />
+											</span>
 										</button>
 									</td>
 								{/each}
@@ -497,10 +660,14 @@
 		{@const s = cell.col.s}
 		{@const vi = atVs[cell.col.k]}
 		{@const key = `${s.index.id}/${vi}/${cell.col.subject}/${cell.feat}`}
-		{@const acks = (s.index.ledger ?? []).filter((e) => e.kind === 'acknowledged' && e.subject === cell.col.subject && e.feature === cell.feat) as AckEntry[]}
+		{@const acks = (s.index.ledger ?? []).filter(
+			(e) => e.kind === 'acknowledged' && e.subject === cell.col.subject && e.feature === cell.feat
+		) as AckEntry[]}
 		<section class="panel" data-testid="cell-detail">
 			<div class="row" style="justify-content: space-between">
-				<h2 style="margin: 0">{cell.feat} · {cell.col.title}{vi !== null ? ` at ${s.index.versions[vi].label}` : ''}</h2>
+				<h2 style="margin: 0">
+					{cell.feat} · {cell.col.title}{vi !== null ? ` at ${s.index.versions[vi].label}` : ''}
+				</h2>
 				<span class="row">
 					<a href={featureHref(matrix, cell.feat)}>every column →</a>
 					<button onclick={() => url.set({ cell: null })}>close</button>
@@ -513,16 +680,25 @@
 			{:else if !cellShard && cellRole && s.index.roles?.[cellRole] && !s.index.roles[cellRole].features.includes(cell.feat)}
 				{@const role = s.index.roles[cellRole]}
 				{#if valueAt(cell.col, cell.feat, vi) === 'regressed'}
-					<p class="muted">regressed: proven before this column took the role <strong title={role.description}>{role.title}</strong>, which leaves this feature out. Acknowledge the drop in the ledger to make it n/a.</p>
+					<p class="muted">
+						regressed: proven before this column took the role <strong title={role.description}>
+							{role.title}
+						</strong>, which leaves this feature out. Acknowledge the drop in the ledger to make it n/a.
+					</p>
 				{:else}
-					<p class="muted">n/a: outside this column's role, <strong title={role.description}>{role.title}</strong>.</p>
+					<p class="muted">
+						n/a: outside this column's role, <strong title={role.description}>{role.title}</strong>.
+					</p>
 				{/if}
 			{:else if !cellShard && valueAt(cell.col, cell.feat, vi) === 'n/a'}
 				<p class="muted">n/a: added after {cellAgainst}, the version this column was checked against.</p>
 			{:else if !cellShard && cellParts}
 				{@const vd = valueAt(cell.col, cell.feat, vi, 'verdict')}
 				<dl>
-					<dt>verdict</dt><dd class="state"><Verdict v={vd} none="–" /><span class="muted">(from its parts: no claim of its own)</span></dd>
+					<dt>verdict</dt>
+					<dd class="state">
+						<Verdict v={vd} none="–" /><span class="muted">(from its parts: no claim of its own)</span>
+					</dd>
 					{@render partsOf(cell.col, cellParts)}
 				</dl>
 			{:else if !cellShard}
@@ -532,42 +708,70 @@
 				{@const feat = features.find((f) => f.id === cell.feat)}
 				{@const req = feat?.requires}
 				<dl>
-					<dt>verdict</dt><dd class="state"><Verdict v={vd} none="–" /></dd>
-					{#if measuredAt(cell.col, vi)}<dt>measured at</dt><dd>{@render kept(cell.col)} <span class="muted">(kept: this version has no newer result for this column)</span></dd>{/if}
-					{#if cellAgainst}<dt>checked against</dt><dd>{cellAgainst}</dd>{/if}
-					{#if cellRole}<dt>role</dt><dd title={s.index.roles?.[cellRole]?.description}>{s.index.roles?.[cellRole]?.title ?? cellRole}</dd>{/if}
+					<dt>verdict</dt>
+					<dd class="state"><Verdict v={vd} none="–" /></dd>
+					{#if measuredAt(cell.col, vi)}<dt>measured at</dt>
+						<dd>
+							{@render kept(cell.col)}
+							<span class="muted">(kept: this version has no newer result for this column)</span>
+						</dd>{/if}
+					{#if cellAgainst}<dt>checked against</dt>
+						<dd>{cellAgainst}</dd>{/if}
+					{#if cellRole}<dt>role</dt>
+						<dd title={s.index.roles?.[cellRole]?.description}>
+							{s.index.roles?.[cellRole]?.title ?? cellRole}
+						</dd>{/if}
 					{#each Object.entries(cellShard.flags ?? {}) as [fl, ids] (fl)}
 						<dt>{fl}</dt>
 						<dd>
-							<span class="state"><Flags flags={[fl]} />{FLAGS[fl as keyof typeof FLAGS]?.text ?? ''}</span>
-							{#if ids?.length}<div class="small"><CodeList ids={ids} locs={cellLocs} /></div>{/if}
+							<span class="state">
+								<Flags flags={[fl]} />{FLAGS[fl as keyof typeof FLAGS]?.text ?? ''}
+							</span>
+							{#if ids?.length}<div class="small"><CodeList {ids} locs={cellLocs} /></div>{/if}
 						</dd>
 					{/each}
 					{#if feat?.tests}
 						{@const tests = feat.tests}
 						{@const failing = (cellShard.failing ?? []).filter((t) => tests.some((p) => testMatches(p, t)))}
-						{@const passed = (cellShard.proven_by ?? []).filter((t) => !failing.includes(t) && tests.some((p) => testMatches(p, t)))}
+						{@const passed = (cellShard.proven_by ?? []).filter(
+							(t) => !failing.includes(t) && tests.some((p) => testMatches(p, t))
+						)}
 						{@const absent = cellShard.absent ?? []}
 						<dt>tests</dt>
 						<dd>
-							{passed.length + failing.length + absent.length} required: {passed.length} passed, {failing.length} failing, {absent.length} absent
+							{passed.length + failing.length + absent.length} required: {passed.length} passed, {failing.length}
+							failing, {absent.length} absent
 							<div class="muted small">the catalog's: <CodeList ids={tests} /></div>
 						</dd>
-						{#if absent.length}<dt>absent</dt><dd><CodeList ids={absent} locs={cellLocs} /></dd>{/if}
+						{#if absent.length}<dt>absent</dt>
+							<dd><CodeList ids={absent} locs={cellLocs} /></dd>{/if}
 					{/if}
 					{#if cellParts}{@render partsOf(cell.col, cellParts)}{/if}
-					<dt>state</dt><dd>{cellShard.state ?? '–'}</dd>
+					<dt>state</dt>
+					<dd>{cellShard.state ?? '–'}</dd>
 					<dt>level</dt>
 					<dd>
 						{cellShard.level ?? '–'}{#if req}{' '}<span class="muted">(proven at {req})</span>{/if}
-						{#if cellShard.lowered}<div class="lowered">claimed {cellShard.lowered.from}; {cellShard.lowered.level} not reached: {whyText(cellShard.lowered)}</div>{/if}
+						{#if cellShard.lowered}<div class="lowered">
+								claimed {cellShard.lowered.from}; {cellShard.lowered.level} not reached: {whyText(
+									cellShard.lowered
+								)}
+							</div>{/if}
 					</dd>
-					<dt>proven by</dt><dd><CodeList ids={cellShard.proven_by} locs={cellLocs} /></dd>
-					<dt>fuzzed by</dt><dd><CodeList ids={cellShard.fuzzed_by} locs={cellEvLocs.fuzz} /></dd>
-					<dt>benched by</dt><dd><CodeList ids={cellShard.benched_by} locs={cellEvLocs.bench} /></dd>
-					<dt>note</dt><dd>{cellShard.note ?? '–'}</dd>
-					<dt>tracking</dt><dd>{#if cellShard.tracking}<Tracking text={cellShard.tracking} />{:else}–{/if}</dd>
-					<dt>failing</dt><dd><CodeList ids={cellShard.failing} locs={cellLocs} /></dd>
+					<dt>proven by</dt>
+					<dd><CodeList ids={cellShard.proven_by} locs={cellLocs} /></dd>
+					<dt>fuzzed by</dt>
+					<dd><CodeList ids={cellShard.fuzzed_by} locs={cellEvLocs.fuzz} /></dd>
+					<dt>benched by</dt>
+					<dd><CodeList ids={cellShard.benched_by} locs={cellEvLocs.bench} /></dd>
+					<dt>note</dt>
+					<dd>{cellShard.note ?? '–'}</dd>
+					<dt>tracking</dt>
+					<dd>
+						{#if cellShard.tracking}<Tracking text={cellShard.tracking} />{:else}–{/if}
+					</dd>
+					<dt>failing</dt>
+					<dd><CodeList ids={cellShard.failing} locs={cellLocs} /></dd>
 				</dl>
 			{/if}
 			{#if acks.length}
@@ -575,7 +779,13 @@
 				<ul class="timeline" data-testid="acknowledged">
 					{#each acks as a, j (j)}
 						<li>
-							{#if a.version !== null}<button class="link" onclick={() => url.set({ at: `${s.index.id}:${s.index.versions[a.version!].label}` })}>{s.index.versions[a.version].label}</button>{:else}<span class="muted">not measured yet</span>{/if}
+							{#if a.version !== null}<button
+									class="link"
+									onclick={() =>
+										url.set({ at: `${s.index.id}:${s.index.versions[a.version!].label}` })}
+								>
+									{s.index.versions[a.version].label}
+								</button>{:else}<span class="muted">not measured yet</span>{/if}
 							<span>{a.reason ?? 'no reason given'} (<AckLink ack={a} src={s} />)</span>
 						</li>
 					{/each}
@@ -586,7 +796,9 @@
 				{#each timeline as t (t.vi)}
 					{@const v = s.index.versions[t.vi]}
 					<li>
-						<button class="link" onclick={() => url.set({ at: `${s.index.id}:${v.label}` })}>{v.label}</button>
+						<button class="link" onclick={() => url.set({ at: `${s.index.id}:${v.label}` })}>
+							{v.label}
+						</button>
 						<span class="muted">{shortDate(v.date)}</span>
 						{#if t.from !== undefined}<span class="state"><Verdict v={t.from} /></span> →{/if}
 						<span class="state"><Verdict v={t.to} /></span>
@@ -602,10 +814,14 @@
 		<span>B</span>
 		<VersionPicker name="b" {items} value={url.get('b')} onpick={(k) => url.set({ b: k })} />
 	</div>
-	<p class="muted">Cells whose verdict or proving cases changed between {itemLabel(url.get('a'))} and {itemLabel(url.get('b'))}.</p>
+	<p class="muted">
+		Cells whose verdict or proving cases changed between {itemLabel(url.get('a'))} and {itemLabel(url.get('b'))}.
+	</p>
 	<div data-testid="delta-table">
 		<VirtualTable rows={diffs} height={480} empty="No cell changed.">
-			{#snippet header()}<tr><th>column</th><th>feature</th><th>A</th><th>B</th><th>cases added</th><th>cases removed</th></tr>{/snippet}
+			{#snippet header()}<tr>
+					<th>column</th><th>feature</th><th>A</th><th>B</th><th>cases added</th><th>cases removed</th>
+				</tr>{/snippet}
 			{#snippet row(d: Diff)}
 				<tr>
 					<td>{d.col}</td>
@@ -620,14 +836,38 @@
 	</div>
 {:else}
 	<div class="row">
-		<button onclick={() => url.set({ v: items.filter((i) => i.release).map((i) => i.key).join(',') || (items.at(-1)?.key ?? null) })}>all releases</button>
+		<button
+			onclick={() =>
+				url.set({
+					v:
+						items
+							.filter((i) => i.release)
+							.map((i) => i.key)
+							.join(',') ||
+						(items.at(-1)?.key ?? null)
+				})}
+		>
+			all releases
+		</button>
 		<span>add</span>
-		<VersionPicker name="add" {items} value={null} onpick={(k) => url.set({ v: [...new Set([...multiKeys, k])].sort((x, y) => ((dateOf(x) ?? '') < (dateOf(y) ?? '') ? -1 : 1)).join(',') })} />
+		<VersionPicker
+			name="add"
+			{items}
+			value={null}
+			onpick={(k) =>
+				url.set({
+					v: [...new Set([...multiKeys, k])]
+						.sort((x, y) => ((dateOf(x) ?? '') < (dateOf(y) ?? '') ? -1 : 1))
+						.join(',')
+				})}
+		/>
 	</div>
 	<div class="scroll">
 		<table class="matrix">
 			<thead>
-				<tr><th class="feat">feature</th><th>column</th>{#each multiKeys as k (k)}<th>{itemLabel(k)}</th>{/each}</tr>
+				<tr>
+					<th class="feat">feature</th><th>column</th>{#each multiKeys as k (k)}<th>{itemLabel(k)}</th>{/each}
+				</tr>
 			</thead>
 			<tbody>
 				{#each features as f (f.id)}

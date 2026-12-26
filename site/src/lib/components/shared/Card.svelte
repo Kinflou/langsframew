@@ -12,12 +12,21 @@
 		tall = false,
 		children,
 		...rest
-	}: { href: string; kind: string; title: string; /** After the title, quieter. */ sub?: string; /** Its height is kept while its content loads. */ tall?: boolean; children: Snippet } & HTMLAnchorAttributes = $props();
+	}: {
+		href: string;
+		kind: string;
+		title: string;
+		/** After the title, quieter. */ sub?: string;
+		/** Its height is kept while its content loads. */ tall?: boolean;
+		children: Snippet;
+	} & HTMLAnchorAttributes = $props();
 </script>
 
 <a class="card" class:tall href={under(href)} {...rest}>
 	<div class="kind muted">{kind}</div>
-	<div class="title">{title}{#if sub}{' '}<span class="sub muted">{sub}</span>{/if}</div>
+	<div class="title">
+		{title}{#if sub}{' '}<span class="sub muted">{sub}</span>{/if}
+	</div>
 	{@render children()}
 </a>
 

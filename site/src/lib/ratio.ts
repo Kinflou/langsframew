@@ -9,7 +9,9 @@ export const sidesOf = (c: Comparison): Side[] => [c.against, ...c.sources];
  * `/`; null when the key isn't the side's. The same as the collector's `config::work`. */
 function work(keys: string | null): (key: string) => string | null {
 	if (keys === null) return (key) => key;
-	const groups = keys.replace(/[\\^$.|?+()[\]{}]/g, '\\$&').replace(/\*\*?/g, (w) => (w === '**' ? '(.*)' : '([^/]+)'));
+	const groups = keys
+		.replace(/[\\^$.|?+()[\]{}]/g, '\\$&')
+		.replace(/\*\*?/g, (w) => (w === '**' ? '(.*)' : '([^/]+)'));
 	const re = new RegExp(`^${groups}$`);
 	return (key) => re.exec(key)?.slice(1).join('/') ?? null;
 }
@@ -76,7 +78,7 @@ export const fmtRatio = (r: number) => `${r < 1000 ? digits.format(r) : fmtNum(M
 /** A ratio's colour: one for the better side of 1×, one for the worse, grey for what reads as 1.00×. */
 export function hue(r: number, better: 'higher' | 'lower' | null): string {
 	if (fmtRatio(r) === fmtRatio(1)) return 'var(--text-muted)';
-	return (r < 1) === (better !== 'higher') ? 'var(--series-1)' : 'var(--series-8)';
+	return r < 1 === (better !== 'higher') ? 'var(--series-1)' : 'var(--series-8)';
 }
 
 const short = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 });
@@ -86,7 +88,8 @@ export function ticks(lo: number, hi: number): number[] {
 	const out: number[] = [];
 	if (hi / lo > 3) {
 		const steps = hi / lo > 400 ? [1] : [1, 2, 5];
-		for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) out.push(...steps.map((s) => s * 10 ** e));
+		for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++)
+			out.push(...steps.map((s) => s * 10 ** e));
 	} else {
 		const raw = (hi - lo) / 4;
 		const ten = 10 ** Math.floor(Math.log10(raw));

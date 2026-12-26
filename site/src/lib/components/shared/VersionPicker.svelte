@@ -72,13 +72,20 @@
 					{#if dev}<div class="cyc">{g.cycle === 'unreleased' ? 'unreleased' : `→ ${g.cycle}`}</div>{/if}
 					{#each g.items as i (i.key)}
 						<div class="item" class:sel={i.key === value} class:rel={i.release}>
-							<button type="button" role="option" aria-selected={i.key === value} onclick={() => pick(i.key)}>
+							<button
+								type="button"
+								role="option"
+								aria-selected={i.key === value}
+								onclick={() => pick(i.key)}
+							>
 								<span class="lab">{i.label}</span>
 								{#if i.release}<span class="badge">release</span>{/if}
 								{#if i.note}<span class="muted">{i.note}</span>{/if}
 								<span class="muted">{shortDate(i.date)}</span>
 							</button>
-							<a class="commit" href="{i.repoUrl}/commit/{i.commit}" target="_blank" rel="noreferrer">{shortCommit(i.commit)}</a>
+							<a class="commit" href="{i.repoUrl}/commit/{i.commit}" target="_blank" rel="noreferrer">
+								{shortCommit(i.commit)}
+							</a>
 						</div>
 					{/each}
 				{/each}

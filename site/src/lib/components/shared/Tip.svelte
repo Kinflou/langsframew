@@ -34,13 +34,31 @@
 	}
 </script>
 
-<svelte:window bind:innerWidth bind:innerHeight onscrollcapture={hide} onkeydown={(e) => e.key === 'Escape' && hide()} />
+<svelte:window
+	bind:innerWidth
+	bind:innerHeight
+	onscrollcapture={hide}
+	onkeydown={(e) => e.key === 'Escape' && hide()}
+/>
 
-<div role="none" onpointermove={(e) => e.pointerType !== 'touch' && show(e.target, e)} onpointerleave={hide} onfocusin={focus} onfocusout={() => focused && hide()}>
+<div
+	role="none"
+	onpointermove={(e) => e.pointerType !== 'touch' && show(e.target, e)}
+	onpointerleave={hide}
+	onfocusin={focus}
+	onfocusout={() => focused && hide()}
+>
 	{@render children()}
 </div>
 {#if lines.length}
-	<div class="tip" role="tooltip" bind:offsetWidth={width} bind:offsetHeight={height} style:left="{left}px" style:top="{top}px">
+	<div
+		class="tip"
+		role="tooltip"
+		bind:offsetWidth={width}
+		bind:offsetHeight={height}
+		style:left="{left}px"
+		style:top="{top}px"
+	>
 		{#each lines as line, i (i)}<div>{line}</div>{/each}
 	</div>
 {/if}

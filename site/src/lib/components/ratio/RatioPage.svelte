@@ -11,8 +11,13 @@
 	import VersionPicker from '#lib/components/shared/VersionPicker.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import { pickItems } from '#lib/pick.ts';
-	import { betterOf, errText, fmtNum, fmtUnit, loadManifest, openSource, RATIOS, type Comparison, type RatioKind, type Source, under } from '#lib/data.svelte.ts';
-	import { fmtRatio, fmtTick, hue, numbersOf, overall, partOf, ratiosTo, sidesOf, ticks, WHOLE, type Numbers } from '#lib/ratio.ts';
+	import {
+		betterOf, errText, fmtNum, fmtUnit, loadManifest, openSource, RATIOS, type Comparison, type RatioKind,
+		type Source, under
+	} from '#lib/data.svelte.ts';
+	import {
+		fmtRatio, fmtTick, hue, numbersOf, overall, partOf, ratiosTo, sidesOf, ticks, WHOLE, type Numbers
+	} from '#lib/ratio.ts';
 
 	/** The most parts that get a column each; more are picked from a menu. */
 	const COLUMNS = 8;
@@ -46,19 +51,35 @@
 	});
 
 	/** The versions the URL names, by source; the newest where it names none. */
-	let picked = $derived(new Map((url.get('v') ?? '').split(',').filter((x) => x.includes(':')).map((x) => x.split(':') as [string, string])));
-	let versions = $derived(Object.fromEntries(Object.entries(srcs).map(([sid, s]) => [sid, s.byLabel.get(picked.get(sid) ?? '') ?? s.latest()])));
+	let picked = $derived(
+		new Map(
+			(url.get('v') ?? '')
+				.split(',')
+				.filter((x) => x.includes(':'))
+				.map((x) => x.split(':') as [string, string])
+		)
+	);
+	let versions = $derived(
+		Object.fromEntries(
+			Object.entries(srcs).map(([sid, s]) => [sid, s.byLabel.get(picked.get(sid) ?? '') ?? s.latest()])
+		)
+	);
 	$effect(() => {
 		for (const [sid, s] of Object.entries(srcs)) void s.loadVersion(versions[sid]);
 	});
 	let ready = $derived(loaded && Object.entries(srcs).every(([sid, s]) => (void s.rev, s.hasVersion(versions[sid]))));
-	const pickVersion = (sid: string, label: string) => url.set({ v: [...new Map(picked).set(sid, label)].map((x) => x.join(':')).join(',') });
+	const pickVersion = (sid: string, label: string) =>
+		url.set({ v: [...new Map(picked).set(sid, label)].map((x) => x.join(':')).join(',') });
 
 	// The sides are told by their places here, the declared reference first.
 	let sides = $derived(comparison ? sidesOf(comparison) : []);
 	let published = $derived(sides.flatMap((s, i) => (srcs[s.source] ? [i] : [])));
 	let ref = $derived(published.find((i) => sides[i].name === url.get('ref')) ?? published[0] ?? 0);
-	let numbers = $derived(sides.map((s): Numbers => (ready && srcs[s.source] ? numbersOf(srcs[s.source], s, versions[s.source]) : new Map())));
+	let numbers = $derived(
+		sides.map((s): Numbers =>
+			ready && srcs[s.source] ? numbersOf(srcs[s.source], s, versions[s.source]) : new Map()
+		)
+	);
 	let ratios = $derived(numbers.map((own) => ratiosTo(numbers[ref], own)));
 	/** The sides with a benchmark in common with the reference. */
 	let others = $derived(published.filter((i) => i !== ref && ratios[i].size));
@@ -66,7 +87,9 @@
 	let leftOut = $derived(
 		sides.flatMap((s, i) => {
 			if (numbers[i].size && (ratios[i].size || !numbers[ref].size)) return [];
-			return [`${s.name} (${!srcs[s.source] ? 'not published yet' : numbers[i].size ? `nothing in common with ${sides[ref].name}` : `no ${s.metric} at this version`})`];
+			return [
+				`${s.name} (${!srcs[s.source] ? 'not published yet' : numbers[i].size ? `nothing in common with ${sides[ref].name}` : `no ${s.metric} at this version`})`
+			];
 		})
 	);
 
@@ -92,7 +115,14 @@
 		const rows = [ref, ...others].map((i) => {
 			const own = [...ratios[i]];
 			const over = (part: string) => overall(part ? own.filter(([b]) => partOf(b) === part) : own, whole);
-			return { i, name: sides[i].name, n: counted(own.map(([b]) => b)), shown: over(shown.name), columns: columns.map((c) => over(c.name)), all: over('') };
+			return {
+				i,
+				name: sides[i].name,
+				n: counted(own.map(([b]) => b)),
+				shown: over(shown.name),
+				columns: columns.map((c) => over(c.name)),
+				all: over('')
+			};
 		});
 		return rows.sort((a, b) => (a.shown?.mean ?? Infinity) - (b.shown?.mean ?? Infinity) || a.i - b.i);
 	});
@@ -115,7 +145,12 @@
 	/** What the lead says a side uses. */
 	let used = $derived(kind === 'compile' ? 'build time' : unit);
 	/** The farthest any benchmark is from 1×, which gets the deepest colour. */
-	let far = $derived(Math.max(0.05, ...compared.flatMap((r) => [r.all!.low[1], r.all!.mean, r.all!.high[1]]).map((r) => Math.abs(Math.log(r)))));
+	let far = $derived(
+		Math.max(
+			0.05,
+			...compared.flatMap((r) => [r.all!.low[1], r.all!.mean, r.all!.high[1]]).map((r) => Math.abs(Math.log(r)))
+		)
+	);
 	const tint = (r: number) => `${(48 * (Math.abs(Math.log(r)) / far) ** 0.6).toFixed(1)}%`;
 
 	/** The logarithmic scale of the shown ratios, 1× always on it: where a ratio is, in percent, and the labels there is room for. */
@@ -127,7 +162,8 @@
 		const [lo, hi] = [min / room, max * room];
 		const at = (r: number) => (100 * Math.log(r / lo)) / Math.log(hi / lo);
 		const marks = [1];
-		for (const t of ticks(lo, hi)) if (marks.every((m) => (Math.abs(at(t) - at(m)) / 100) * width >= 58)) marks.push(t);
+		for (const t of ticks(lo, hi))
+			if (marks.every((m) => (Math.abs(at(t) - at(m)) / 100) * width >= 58)) marks.push(t);
 		return { at, marks };
 	});
 
@@ -152,16 +188,24 @@
 		const t = text.trim().toLowerCase();
 		const value = (b: string) => {
 			if (by === 'name') return 0;
-			if (by !== 'apart') return (values || by === ref ? numbers[by].get(b)?.value : ratios[by].get(b)) ?? (desc ? 0 : Infinity); // one it lacks goes last
+			if (by !== 'apart')
+				return (values || by === ref ? numbers[by].get(b)?.value : ratios[by].get(b)) ?? (desc ? 0 : Infinity); // one it lacks goes last
 			const rs = [1, ...others.flatMap((i) => ratios[i].get(b) ?? [])];
 			return Math.max(...rs) / Math.min(...rs);
 		};
-		return benchmarks
-			.filter((b) => (!shown.name || partOf(b) === shown.name) && b.toLowerCase().includes(t))
-			.map((name) => ({ name, value: value(name) }))
-			// The whole build first, whatever the order.
-			.sort((a, b) => +(b.name === whole) - +(a.name === whole) || (desc ? b.value - a.value : a.value - b.value) || (by === 'name' && desc ? -1 : 1) * names.compare(a.name, b.name))
-			.map((b) => b.name);
+		return (
+			benchmarks
+				.filter((b) => (!shown.name || partOf(b) === shown.name) && b.toLowerCase().includes(t))
+				.map((name) => ({ name, value: value(name) }))
+				// The whole build first, whatever the order.
+				.sort(
+					(a, b) =>
+						+(b.name === whole) - +(a.name === whole) ||
+						(desc ? b.value - a.value : a.value - b.value) ||
+						(by === 'name' && desc ? -1 : 1) * names.compare(a.name, b.name)
+				)
+				.map((b) => b.name)
+		);
 	});
 	function sortBy(by: Sort['by']) {
 		sort = { by, desc: sorted.by === by ? !sorted.desc : by !== 'name' };
@@ -174,7 +218,8 @@
 		const [own, over, ratio] = [numbers[i].get(name), numbers[ref].get(name), ratios[i].get(name)];
 		if (!own || !over || ratio === undefined) return null;
 		const s = srcs[sides[i].source];
-		const of = (side: number, value: number) => `${sides[side].name}: ${kind === 'compile' ? written(value) : `${fmtNum(value)} ${unit}`}`;
+		const of = (side: number, value: number) =>
+			`${sides[side].name}: ${kind === 'compile' ? written(value) : `${fmtNum(value)} ${unit}`}`;
 		return {
 			ratio,
 			value: written(own.value),
@@ -186,7 +231,12 @@
 	/** The benchmarks without a counterpart: the reference's that no other side has, and each other's that it doesn't. */
 	let alone = $derived(
 		[ref, ...others]
-			.map((i) => ({ name: sides[i].name, list: [...numbers[i].keys()].filter((b) => (i === ref ? !others.some((o) => ratios[o].has(b)) : !ratios[i].has(b))) }))
+			.map((i) => ({
+				name: sides[i].name,
+				list: [...numbers[i].keys()].filter((b) =>
+					i === ref ? !others.some((o) => ratios[o].has(b)) : !ratios[i].has(b)
+				)
+			}))
 			.filter((x) => x.list.length)
 	);
 	let showAlone = $state(false);
@@ -196,7 +246,9 @@
 
 <svelte:head><title>{comparison?.title ?? id} · {RATIOS[kind].label} · {page.data.site.title}</title></svelte:head>
 
-<p class="muted crumbs"><a href={under('/ratio/')}>Ratios</a> / <a href={under(RATIOS[kind].path)}>{RATIOS[kind].label}</a></p>
+<p class="muted crumbs">
+	<a href={under('/ratio/')}>Ratios</a> / <a href={under(RATIOS[kind].path)}>{RATIOS[kind].label}</a>
+</p>
 <h1>{comparison?.title ?? id}</h1>
 {#if err}
 	<p class="error">{err}</p>
@@ -207,9 +259,14 @@
 		{#if ends.length}
 			{@const [first, last] = [ends[0], ends[ends.length - 1]]}
 			{#if first === last}
-				{first.name} {kind === 'compile' ? 'takes' : 'uses'} <strong>{fmtRatio(first.shown!.mean)}</strong> the {used} of {sides[ref].name},
+				{first.name}
+				{kind === 'compile' ? 'takes' : 'uses'} <strong>{fmtRatio(first.shown!.mean)}</strong> the {used} of {sides[
+					ref
+				].name},
 			{:else}
-				From <strong>{fmtRatio(first.shown!.mean)}</strong> ({first.name}) to <strong>{fmtRatio(last.shown!.mean)}</strong> ({last.name}) the {used} of {sides[ref].name},
+				From <strong>{fmtRatio(first.shown!.mean)}</strong> ({first.name}) to
+				<strong>{fmtRatio(last.shown!.mean)}</strong>
+				({last.name}) the {used} of {sides[ref].name},
 			{/if}
 			{byWhole ? 'for the whole build' : `over ${count(shown.n)}${shown.name && ` of ${shown.name}`}`}.
 			{#if better}{better === 'lower' ? 'Lower' : 'Higher'} is better.{/if}
@@ -218,13 +275,15 @@
 	{#if comparison?.note}<p class="muted note" data-testid="ratio-note">{comparison.note}</p>{/if}
 
 	<div class="row">
-		<label>compared with
+		<label>
+			compared with
 			<select value={sides[ref].name} onchange={(e) => url.set({ ref: e.currentTarget.value })}>
 				{#each published as i (i)}<option value={sides[i].name}>{sides[i].name}</option>{/each}
 			</select>
 		</label>
 		{#if parts.length > COLUMNS}
-			<label>part
+			<label>
+				part
 				<select value={shown.name} onchange={(e) => url.set({ part: e.currentTarget.value })}>
 					<option value="">all</option>
 					{#each parts as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
@@ -234,7 +293,12 @@
 		{#each Object.entries(srcs) as [sid, s] (sid)}
 			<div class="version">
 				<span>{Object.keys(srcs).length > 1 ? s.index.title : 'version'}</span>
-				<VersionPicker name={sid} items={pickItems(s)} value={s.index.versions[versions[sid]].label} onpick={(l) => pickVersion(sid, l)} />
+				<VersionPicker
+					name={sid}
+					items={pickItems(s)}
+					value={s.index.versions[versions[sid]].label}
+					onpick={(l) => pickVersion(sid, l)}
+				/>
 			</div>
 		{/each}
 	</div>
@@ -242,7 +306,9 @@
 	{#if !ready}
 		<p class="muted">loading…</p>
 	{:else}
-		{#if leftOut.length}<p class="secondary small" data-testid="ratio-left-out">Left out: {leftOut.join(', ')}.</p>{/if}
+		{#if leftOut.length}<p class="secondary small" data-testid="ratio-left-out">
+				Left out: {leftOut.join(', ')}.
+			</p>{/if}
 		{#if !rows.length}
 			<p class="secondary" data-testid="ratio-nothing">No {things}s in common.</p>
 		{:else}
@@ -254,15 +320,28 @@
 								<th scope="col" aria-label="side"></th>
 								<th class="plot" scope="col" aria-label="lowest, mean and highest">
 									<div class="ticks" aria-hidden="true" bind:clientWidth={width}>
-										{#each scale.marks as t (t)}<span class:one={t === 1} style:left="{scale.at(t)}%">{fmtTick(t)}</span>{/each}
+										{#each scale.marks as t (t)}<span
+												class:one={t === 1}
+												style:left="{scale.at(t)}%"
+											>
+												{fmtTick(t)}
+											</span>{/each}
 									</div>
 								</th>
 								{#each columns as c (c.name)}
 									<th class="num" scope="col">
 										{#if columns.length > 1}
-											<button type="button" class="part" aria-pressed={c === shown} onclick={() => url.set({ part: c.name })}>{c.name || 'all'} <small>{fmtNum(c.n)}</small></button>
+											<button
+												type="button"
+												class="part"
+												aria-pressed={c === shown}
+												onclick={() => url.set({ part: c.name })}
+											>
+												{c.name || 'all'} <small>{fmtNum(c.n)}</small>
+											</button>
 										{:else}
-											{#if byWhole}whole build{:else}{c.name || 'all'} <small>{fmtNum(c.n)}</small>{/if}
+											{#if byWhole}whole build{:else}{c.name || 'all'}
+												<small>{fmtNum(c.n)}</small>{/if}
 										{/if}
 									</th>
 								{/each}
@@ -274,23 +353,59 @@
 								<tr
 									class:ref={r.i === ref}
 									data-side={r.name}
-									data-tip={x && r.i !== ref ? [fmtRatio(x.mean), r.name, `lowest ${fmtRatio(x.low[1])}, ${x.low[0]}`, `highest ${fmtRatio(x.high[1])}, ${x.high[0]}`].join('\n') : undefined}
+									data-tip={x && r.i !== ref
+										? [
+												fmtRatio(x.mean),
+												r.name,
+												`lowest ${fmtRatio(x.low[1])}, ${x.low[0]}`,
+												`highest ${fmtRatio(x.high[1])}, ${x.high[0]}`
+											].join('\n')
+										: undefined}
 								>
 									<th scope="row">
 										{r.name}
-										{#if r.i === ref}<span class="tag muted">compared with</span>{:else if r.n < most}<span class="tag muted">{fmtNum(r.n)} of {fmtNum(most)}</span>{/if}
+										{#if r.i === ref}<span class="tag muted">
+												compared with
+											</span>{:else if r.n < most}<span class="tag muted">
+												{fmtNum(r.n)} of {fmtNum(most)}
+											</span>{/if}
 									</th>
 									<td class="plot">
-										<div class="track" role="img" aria-label={x ? `from ${fmtRatio(x.low[1])} to ${fmtRatio(x.high[1])}` : `none of these ${things}s`}>
-											{#each scale.marks as t (t)}<span class="tick" class:one={t === 1} style:left="{scale.at(t)}%"></span>{/each}
+										<div
+											class="track"
+											role="img"
+											aria-label={x
+												? `from ${fmtRatio(x.low[1])} to ${fmtRatio(x.high[1])}`
+												: `none of these ${things}s`}
+										>
+											{#each scale.marks as t (t)}<span
+													class="tick"
+													class:one={t === 1}
+													style:left="{scale.at(t)}%"
+												></span>{/each}
 											{#if x}
-												<span class="line" style:left="{scale.at(x.low[1])}%" style:width="{scale.at(x.high[1]) - scale.at(x.low[1])}%"></span>
-												<span class="dot" style:left="{scale.at(x.mean)}%" style:background={hue(x.mean, better)}></span>
+												<span
+													class="line"
+													style:left="{scale.at(x.low[1])}%"
+													style:width="{scale.at(x.high[1]) - scale.at(x.low[1])}%"
+												></span>
+												<span
+													class="dot"
+													style:left="{scale.at(x.mean)}%"
+													style:background={hue(x.mean, better)}
+												></span>
 											{/if}
 										</div>
 									</td>
 									{#each r.columns as o, k (k)}
-										<td class="num" class:tinted={o && r.i !== ref} style:--hue={o && hue(o.mean, better)} style:--tint={o && tint(o.mean)}>{o ? fmtRatio(o.mean) : '–'}</td>
+										<td
+											class="num"
+											class:tinted={o && r.i !== ref}
+											style:--hue={o && hue(o.mean, better)}
+											style:--tint={o && tint(o.mean)}
+										>
+											{o ? fmtRatio(o.mean) : '–'}
+										</td>
 									{/each}
 								</tr>
 							{/each}
@@ -298,7 +413,8 @@
 					</table>
 				</div>
 				<p class="muted small">
-					Dot: the {byWhole ? 'whole build' : 'geometric mean'}. Line: from the lowest {things} to the highest. Logarithmic scale, lowest first.
+					Dot: the {byWhole ? 'whole build' : 'geometric mean'}. Line: from the lowest {things} to the highest.
+					Logarithmic scale, lowest first.
 					{#if columns.length > 1}Pick a column to see only its {things}s.{/if}
 				</p>
 
@@ -308,23 +424,41 @@
 					<div class="view">
 						{#if !both}
 							<div class="switch" role="group" aria-label="numbers shown">
-								<button type="button" aria-pressed={!values} onclick={() => showValues(false)}>ratio</button>
-								<button type="button" aria-pressed={values} onclick={() => showValues(true)}>{unit}</button>
+								<button type="button" aria-pressed={!values} onclick={() => showValues(false)}>
+									ratio
+								</button>
+								<button type="button" aria-pressed={values} onclick={() => showValues(true)}>
+									{unit}
+								</button>
 							</div>
 						{/if}
-						<span class="legend muted small" aria-hidden="true">lower <span style:--lower={hue(0.5, better)} style:--higher={hue(2, better)}></span> higher</span>
+						<span class="legend muted small" aria-hidden="true">
+							lower <span style:--lower={hue(0.5, better)} style:--higher={hue(2, better)}></span> higher
+						</span>
 					</div>
 				</div>
 				<div class="benchmarks" class:many={!both} data-testid="ratio-table">
 					<VirtualTable rows={listed} height={560} empty="No {things}'s name contains that.">
 						{#snippet header()}
 							<tr>
-								<th class="corner" scope="col" aria-sort={ariaSort('name')}><button type="button" class="link sort" onclick={() => sortBy('name')}>{things}{arrow('name')}</button></th>
+								<th class="corner" scope="col" aria-sort={ariaSort('name')}>
+									<button type="button" class="link sort" onclick={() => sortBy('name')}>
+										{things}{arrow('name')}
+									</button>
+								</th>
 								<th class="num side" scope="col" aria-sort={ariaSort(ref)}>
-									<button type="button" class="link sort" onclick={() => sortBy(ref)}>{sides[ref].name}{arrow(ref)}</button><br /><small>{unit}</small>
+									<button type="button" class="link sort" onclick={() => sortBy(ref)}>
+										{sides[ref].name}{arrow(ref)}
+									</button><br /><small>
+										{unit}
+									</small>
 								</th>
 								{#each compared as r (r.i)}
-									<th class="num side" scope="col" aria-sort={ariaSort(r.i)}><button type="button" class="link sort" onclick={() => sortBy(r.i)}>{r.name}{arrow(r.i)}</button></th>
+									<th class="num side" scope="col" aria-sort={ariaSort(r.i)}>
+										<button type="button" class="link sort" onclick={() => sortBy(r.i)}>
+											{r.name}{arrow(r.i)}
+										</button>
+									</th>
 								{/each}
 							</tr>
 						{/snippet}
@@ -332,16 +466,29 @@
 							{@const base = cell(ref, b)}
 							<tr>
 								<th class="name" scope="row" title={b}>{b}</th>
-								<td class="num">{#if base}<a class="whole muted" href={base.href}>{base.value}</a>{/if}</td>
+								<td class="num">
+									{#if base}<a class="whole muted" href={base.href}>{base.value}</a>{/if}
+								</td>
 								{#each compared as r (r.i)}
 									{@const x = cell(r.i, b)}
 									{@const key = `${r.i} ${b}`}
 									{#if x}
-										<td class="num tinted" style:--hue={hue(x.ratio, better)} style:--tint={tint(x.ratio)} data-tip={x.tip}>
+										<td
+											class="num tinted"
+											style:--hue={hue(x.ratio, better)}
+											style:--tint={tint(x.ratio)}
+											data-tip={x.tip}
+										>
 											{#if both}
-												<a class="value secondary" href={x.href}>{x.value}</a> {fmtRatio(x.ratio)}
+												<a class="value secondary" href={x.href}>{x.value}</a>
+												{fmtRatio(x.ratio)}
 											{:else}
-												<button type="button" class="whole" class:secondary={switched.has(key)} onclick={() => switched.delete(key) || switched.add(key)}>
+												<button
+													type="button"
+													class="whole"
+													class:secondary={switched.has(key)}
+													onclick={() => switched.delete(key) || switched.add(key)}
+												>
 													{switched.has(key) === values ? fmtRatio(x.ratio) : x.value}
 												</button>
 											{/if}
@@ -355,11 +502,18 @@
 					</VirtualTable>
 				</div>
 				<p class="muted small">
-					{#if sorted.by === 'apart'}Largest differences first.{:else}<button type="button" class="link" onclick={() => (sort = APART)}>Largest differences first</button>.{/if}
+					{#if sorted.by === 'apart'}Largest differences first.{:else}<button
+							type="button"
+							class="link"
+							onclick={() => (sort = APART)}
+						>
+							Largest differences first
+						</button>.{/if}
 					{#if both}
 						The numbers link to their history.
 					{:else}
-						Click a number to switch it between ratio and {unit}. The numbers of {sides[ref].name} link to their history.
+						Click a number to switch it between ratio and {unit}. The numbers of {sides[ref].name} link to their
+						history.
 					{/if}
 				</p>
 			</Tip>
@@ -367,7 +521,9 @@
 
 		{#if alone.length}
 			<details bind:open={showAlone} data-testid="ratio-only">
-				<summary class="muted small">{count(alone.reduce((n, a) => n + a.list.length, 0))} without a counterpart</summary>
+				<summary class="muted small">
+					{count(alone.reduce((n, a) => n + a.list.length, 0))} without a counterpart
+				</summary>
 				{#if showAlone}
 					{#each alone as a (a.name)}
 						<p class="small">only in {a.name} ({fmtNum(a.list.length)})</p>
@@ -567,7 +723,12 @@
 		width: 120px;
 		height: 10px;
 		border-radius: 3px;
-		background: linear-gradient(90deg, color-mix(in oklab, var(--lower) 48%, transparent), transparent, color-mix(in oklab, var(--higher) 48%, transparent));
+		background: linear-gradient(
+			90deg,
+			color-mix(in oklab, var(--lower) 48%, transparent),
+			transparent,
+			color-mix(in oklab, var(--higher) 48%, transparent)
+		);
 	}
 	.corner {
 		left: 0;

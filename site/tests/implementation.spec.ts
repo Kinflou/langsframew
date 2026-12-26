@@ -30,8 +30,11 @@ for (const s of sources) {
 // A column kept from an earlier version says which commit it was measured at; the others say nothing.
 test('a kept column names its commit', async ({ page }) => {
 	const index = (id: string) => {
-		const read = <T>(p: string) => JSON.parse(readFileSync(new URL(`../build/data/${p}`, import.meta.url), 'utf8')) as T;
-		return read<{ versions: { measured?: Record<string, string> }[] }>(read<{ sources: { id: string; index: string }[] }>('manifest.json').sources.find((s) => s.id === id)!.index);
+		const read = <T>(p: string) =>
+			JSON.parse(readFileSync(new URL(`../build/data/${p}`, import.meta.url), 'utf8')) as T;
+		return read<{ versions: { measured?: Record<string, string> }[] }>(
+			read<{ sources: { id: string; index: string }[] }>('manifest.json').sources.find((s) => s.id === id)!.index
+		);
 	};
 	const source = sources.find((s) => Object.keys(index(s.id).versions.at(-1)!.measured ?? {}).length);
 	test.skip(!source, 'no source has a kept column');
@@ -56,7 +59,9 @@ test('the feature column stays over the scrolled columns', async ({ page }) => {
 		const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
 		return {
 			tile: Math.round(left()),
-			header: Math.round(box.querySelector('.feat')!.getBoundingClientRect().left - box.getBoundingClientRect().left),
+			header: Math.round(
+				box.querySelector('.feat')!.getBoundingClientRect().left - box.getBoundingClientRect().left
+			),
 			nameOnTop: el.closest('tr')!.querySelector('th')!.contains(top)
 		};
 	});

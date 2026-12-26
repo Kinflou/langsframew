@@ -5,7 +5,9 @@
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import FileLink from '#lib/components/shared/FileLink.svelte';
 	import VersionPicker from '#lib/components/shared/VersionPicker.svelte';
-	import { fetchData, fmtAxis, fmtPct, fmtUnit, inGroup, unitLabel, type LedgerEntry, type Source, type Step as IndexStep } from '#lib/data.svelte.ts';
+	import {
+		fetchData, fmtAxis, fmtPct, fmtUnit, inGroup, unitLabel, type LedgerEntry, type Source, type Step as IndexStep
+	} from '#lib/data.svelte.ts';
 	import { MAX_SERIES, SERIES, freeSlot, pickItems } from '#lib/pick.ts';
 	import type { Ctx } from './SourcePage.svelte';
 	import { UrlState } from '#lib/url.svelte.ts';
@@ -83,7 +85,10 @@
 		const m = ctx.marked;
 		return m.length ? clampR(Math.min(lo, ...m), Math.max(hi, ...m)) : [lo, hi];
 	}
-	const clampR = (lo: number, hi: number): [number, number] => [Math.max(0, lo), Math.min(versions.length - 1, Math.max(hi, lo + 1))];
+	const clampR = (lo: number, hi: number): [number, number] => [
+		Math.max(0, lo),
+		Math.min(versions.length - 1, Math.max(hi, lo + 1))
+	];
 	let range = $derived.by<[number, number]>(() => {
 		const x = url.get('x');
 		const m = x?.match(/^(.+)\.\.(.+)$/);
@@ -160,7 +165,16 @@
 					const i = metricOf.get(`${s.bench}\u0000${s.metric}`);
 					if (i === undefined) continue;
 					const entry = s.entry === null ? undefined : ledger[s.entry];
-					const step = { i, v: s.version, from: s.from, to: s.to, pct: s.percent, limit: s.limit, status: s.status, entry };
+					const step = {
+						i,
+						v: s.version,
+						from: s.from,
+						to: s.to,
+						pct: s.percent,
+						limit: s.limit,
+						status: s.status,
+						entry
+					};
 					const of = by.get(i);
 					if (of) of.push(step);
 					else by.set(i, [step]);
@@ -170,7 +184,8 @@
 			() => {}
 		);
 	}
-	const stepsOf = (i: number, lo: number, hi: number) => (byMetric.get(i) ?? []).filter((s) => s.v >= lo && s.v <= hi);
+	const stepsOf = (i: number, lo: number, hi: number) =>
+		(byMetric.get(i) ?? []).filter((s) => s.v >= lo && s.v <= hi);
 	let steps = $derived.by(() => {
 		const out: Step[] = [];
 		for (const i of filtered) out.push(...stepsOf(i, range[0], range[1]));
@@ -181,7 +196,9 @@
 		accepted: { color: '--text-secondary', fill: false },
 		improvement: { color: '--good', fill: false }
 	};
-	let dots = $derived<Dot[]>(selected.flatMap(([i], s) => stepsOf(i, range[0], range[1]).map((st) => ({ x: st.v, s, ...DOT[st.status] }))));
+	let dots = $derived<Dot[]>(
+		selected.flatMap(([i], s) => stepsOf(i, range[0], range[1]).map((st) => ({ x: st.v, s, ...DOT[st.status] })))
+	);
 	let counts = $derived({
 		unexplained: steps.filter((s) => s.status === 'unexplained').length,
 		accepted: steps.filter((s) => s.status === 'accepted').length
@@ -228,12 +245,32 @@
 
 <div class="row">
 	<RangeSelect cycles={src.index.cycles} value={rangeSel} onpick={setRange} />
-	<span class="muted">{#if pins.length}Solid lines: the chosen versions, their points ringed.{' '}{/if}{#if src.spreads.some((x) => x)}Shaded bands: the run-to-run spread.{' '}{/if}Drag on the chart to zoom, double-click to reset; click a point to open that version.</span>
+	<span class="muted">
+		{#if pins.length}Solid lines: the chosen versions, their points ringed.{' '}{/if}{#if src.spreads.some((x) => x)}Shaded
+			bands: the run-to-run spread.{' '}{/if}Drag on the chart to zoom, double-click to reset; click a point to
+		open that version.
+	</span>
 </div>
 
 <div class="panel">
 	{#if selected.length === 0}<p class="muted">Select series in the table below.</p>{/if}
-	<Chart {xs} {ys} {series} {xLabel} {marks} {pins} {dots} {spreads} xRange={range} {onrange} yLabel={unitLabel(unit)} {fmtY} {fmtV} onpick={(x) => ctx.open(x)} onrendered={loadSteps} />
+	<Chart
+		{xs}
+		{ys}
+		{series}
+		{xLabel}
+		{marks}
+		{pins}
+		{dots}
+		{spreads}
+		xRange={range}
+		{onrange}
+		yLabel={unitLabel(unit)}
+		{fmtY}
+		{fmtV}
+		onpick={(x) => ctx.open(x)}
+		onrendered={loadSteps}
+	/>
 </div>
 
 {#if pins.length && selected.length}
@@ -241,14 +278,20 @@
 		<thead>
 			<tr>
 				<th>series at the chosen versions</th>
-				{#each pins as p (p.x)}<th class="num"><button class="link" onclick={() => ctx.open(p.x)}>{p.label}</button></th>{/each}
+				{#each pins as p (p.x)}<th class="num">
+						<button class="link" onclick={() => ctx.open(p.x)}>{p.label}</button>
+					</th>{/each}
 			</tr>
 		</thead>
 		<tbody>
 			{#each selected as [i, s] (i)}
 				<tr>
-					<td title={S.nameOf(metrics[i])}><span class="swatch" style:background="var({SERIES[s]})"></span>{S.nameOf(metrics[i])}</td>
-					{#each pins as p (p.x)}<td class="num">{(void src.rev, fmtUnit(src.columns[i][p.x], metrics[i].unit))}</td>{/each}
+					<td title={S.nameOf(metrics[i])}>
+						<span class="swatch" style:background="var({SERIES[s]})"></span>{S.nameOf(metrics[i])}
+					</td>
+					{#each pins as p (p.x)}<td class="num">
+							{(void src.rev, fmtUnit(src.columns[i][p.x], metrics[i].unit))}
+						</td>{/each}
 				</tr>
 			{/each}
 		</tbody>
@@ -257,7 +300,11 @@
 
 <VirtualTable rows={filtered} height={300}>
 	{#snippet header()}
-		<tr><th style="width: 2em"></th><th>series ({selected.length}/{MAX_SERIES} on the chart)</th><th class="num">at {versions[at].label}</th></tr>
+		<tr>
+			<th style="width: 2em"></th><th>series ({selected.length}/{MAX_SERIES} on the chart)</th><th class="num">
+				at {versions[at].label}
+			</th>
+		</tr>
 	{/snippet}
 	{#snippet row(i: number)}
 		<tr>
@@ -286,21 +333,26 @@
 		<p class="secondary">
 			Moves beyond the ledger's limits from the previous version, in the shown range:
 			{counts.unexplained} unexplained rises, {counts.accepted} accepted by the ledger,
-			{steps.length - counts.unexplained - counts.accepted} drops.
-			On the chart: <span class="key"><span class="dot fill"></span>unexplained</span>
-			<span class="key"><span class="dot acc"></span>accepted</span> <span class="key"><span class="dot imp"></span>drop</span>.
+			{steps.length - counts.unexplained - counts.accepted} drops. On the chart:
+			<span class="key"><span class="dot fill"></span>unexplained</span>
+			<span class="key"><span class="dot acc"></span>accepted</span>
+			<span class="key"><span class="dot imp"></span>drop</span>.
 		</p>
 	{:else}
 		<p class="secondary">
-			A step is a move beyond a limit the benchmark ledger names; {#if S.index.ledger}this source's ledger names none{:else}this
-				source has no ledger{/if}, so nothing is marked.
+			A step is a move beyond a limit the benchmark ledger names; {#if S.index.ledger}this source's ledger names
+				none{:else}this source has no ledger{/if}, so nothing is marked.
 		</p>
 	{/if}
 	{#if steps.length}
 		<div data-testid="steps">
 			<VirtualTable rows={steps} height={Math.min(300, 36 + steps.length * 28)}>
 				{#snippet header()}
-					<tr><th>version</th><th>series</th><th class="num">from</th><th class="num">to</th><th class="num">Δ%</th><th class="num">limit</th><th>status</th></tr>
+					<tr>
+						<th>version</th><th>series</th><th class="num">from</th><th class="num">to</th><th class="num">
+							Δ%
+						</th><th class="num">limit</th><th> status </th>
+					</tr>
 				{/snippet}
 				{#snippet row(st: Step)}
 					<tr>
@@ -312,7 +364,8 @@
 						<td class="num">{st.limit}%</td>
 						<td title={st.entry?.reason ?? ''}>
 							{#if st.status === 'accepted' && st.entry}
-								accepted (ledger: {st.entry.reason ?? 'no reason'}, <a href="{S.index.repo_url}/pull/{st.entry.pr}">#{st.entry.pr}</a>)
+								accepted (ledger: {st.entry.reason ?? 'no reason'},
+								<a href="{S.index.repo_url}/pull/{st.entry.pr}">#{st.entry.pr}</a>)
 							{:else if st.status === 'unexplained'}
 								<strong>unexplained</strong>
 							{:else}
@@ -330,13 +383,15 @@
 	<h2>Payload size</h2>
 	<div class="row">
 		{#if pMetrics.length > 1}
-			<label>metric
+			<label>
+				metric
 				<select bind:value={pMetric}>
 					{#each pMetrics as m (m)}<option value={m}>{m}</option>{/each}
 				</select>
 			</label>
 		{/if}
-		<label>family
+		<label>
+			family
 			<select value={fam} onchange={(e) => (family = e.currentTarget.value)}>
 				{#each familyNames as f (f)}<option value={f}>{f}</option>{/each}
 			</select>
@@ -349,7 +404,18 @@
 		{/if}
 	</div>
 	<div class="panel">
-		<Chart xs={pxs} ys={pys} series={pseries} xLabel={(x) => `${x} B`} logX logY yLabel={unitLabel(pUnit)} fmtY={(v) => fmtAxis(v, pUnit)} fmtV={(v) => fmtUnit(v, pUnit)} height={260} />
+		<Chart
+			xs={pxs}
+			ys={pys}
+			series={pseries}
+			xLabel={(x) => `${x} B`}
+			logX
+			logY
+			yLabel={unitLabel(pUnit)}
+			fmtY={(v) => fmtAxis(v, pUnit)}
+			fmtV={(v) => fmtUnit(v, pUnit)}
+			height={260}
+		/>
 	</div>
 {/if}
 

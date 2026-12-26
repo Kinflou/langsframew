@@ -5,7 +5,13 @@
 	import FileLink from '#lib/components/shared/FileLink.svelte';
 	import { fmtUnit, inGroup, type Source } from '#lib/data.svelte.ts';
 
-	let { src, vi, metric, group = '', text = '' }: { src: Source; vi: number; metric: string; group?: string; text?: string } = $props();
+	let {
+		src,
+		vi,
+		metric,
+		group = '',
+		text = ''
+	}: { src: Source; vi: number; metric: string; group?: string; text?: string } = $props();
 
 	interface Row {
 		key: string;
@@ -33,7 +39,8 @@
 	});
 	let targets = $derived([...new Set(rows.flatMap((r) => [...r.at.keys()]))].sort());
 	let plain = $derived(rows.some((r) => r.plain !== undefined));
-	const written = (i: number | undefined) => (i === undefined ? '–' : fmtUnit(src.columns[i][vi], src.index.metrics[i].unit));
+	const written = (i: number | undefined) =>
+		i === undefined ? '–' : fmtUnit(src.columns[i][vi], src.index.metrics[i].unit);
 	const locs = new Locations(
 		() => src,
 		() => vi

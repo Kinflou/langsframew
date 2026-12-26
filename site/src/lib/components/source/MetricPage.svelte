@@ -35,7 +35,12 @@
 			const perTarget = all.some(([, t]) => t);
 			return {
 				cols: ['artifact', ...(perTarget ? ['target'] : []), 'bytes', 'gzip'],
-				rows: all.map(([k, t, x]) => [k, ...(perTarget ? [t] : []), fmtUnit(x.bytes, 'bytes'), fmtUnit(x.gzip_bytes, 'bytes')]),
+				rows: all.map(([k, t, x]) => [
+					k,
+					...(perTarget ? [t] : []),
+					fmtUnit(x.bytes, 'bytes'),
+					fmtUnit(x.gzip_bytes, 'bytes')
+				]),
 				note: ''
 			};
 		}
@@ -44,11 +49,19 @@
 				cols: ['crate', 'seconds'],
 				rows: [
 					['total', fmtUnit(s.total_seconds ?? null, 's')],
-					...Object.entries(s.units ?? {}).map(([k, u]) => [k, fmtUnit((u as { seconds?: number }).seconds ?? null, 's')])
+					...Object.entries(s.units ?? {}).map(([k, u]) => [
+						k,
+						fmtUnit((u as { seconds?: number }).seconds ?? null, 's')
+					])
 				],
-				note: [s.runner && `runner ${s.runner}`, s.profile && `profile ${s.profile}`].filter(Boolean).join(' · ')
+				note: [s.runner && `runner ${s.runner}`, s.profile && `profile ${s.profile}`]
+					.filter(Boolean)
+					.join(' · ')
 			};
-		const units: [string, Cov][] = [['total', s.totals ?? {}], ...(Object.entries(s.units ?? {}) as [string, Cov][])];
+		const units: [string, Cov][] = [
+			['total', s.totals ?? {}],
+			...(Object.entries(s.units ?? {}) as [string, Cov][])
+		];
 		return {
 			cols: ['unit', 'lines', 'functions', 'branches'],
 			rows: units.map(([k, c]) => [k, cnt(c.lines), cnt(c.functions), cnt(c.branches)]),
@@ -68,12 +81,16 @@
 				{#if t.note}<p class="muted">{t.note}</p>{/if}
 				<VirtualTable rows={t.rows} height={360}>
 					{#snippet header()}
-						<tr>{#each t.cols as c, k (c)}<th class:num={k > 0}>{c}</th>{/each}</tr>
+						<tr>
+							{#each t.cols as c, k (c)}<th class:num={k > 0}>{c}</th>{/each}
+						</tr>
 					{/snippet}
 					{#snippet row(r: string[])}
 						<tr>
 							{#each r as c, k (k)}
-								<td class:num={k > 0} title={k === 0 ? c : undefined}>{c}{#if k === 0}{' '}<FileLink loc={s.locations?.[c]} />{/if}</td>
+								<td class:num={k > 0} title={k === 0 ? c : undefined}>
+									{c}{#if k === 0}{' '}<FileLink loc={s.locations?.[c]} />{/if}
+								</td>
 							{/each}
 						</tr>
 					{/snippet}

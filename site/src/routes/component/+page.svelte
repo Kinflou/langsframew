@@ -9,6 +9,7 @@
 	let sources = $state<ManifestSource[]>([]);
 	let err = $state('');
 	let groups = $derived(byType(components ?? []));
+
 	onMount(() => {
 		loadManifest().then(
 			async (m) => {
@@ -26,7 +27,9 @@
 <svelte:head><title>Components · {page.data.site.title}</title></svelte:head>
 
 <h1>Components</h1>
-<p class="secondary">Each binary and library, with the features, tests, benchmarks, fuzz targets and measurements that are its own.</p>
+<p class="secondary">
+	Each binary and library, with the features, tests, benchmarks, fuzz targets and measurements that are its own.
+</p>
 {#if err}<p class="error">{err}</p>{/if}
 {#if components}
 	{#each groups as g (g.id)}

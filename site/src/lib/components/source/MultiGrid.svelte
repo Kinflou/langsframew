@@ -45,7 +45,10 @@
 			<td title={r.name}>{r.name} <FileLink loc={locs.of[r.key]} /></td>
 			{#each r.vals as x, k (k)}
 				<td class="num">
-					{#if typeof x === 'string'}<span class="state"><Verdict v={x} /></span>{:else}{fmtUnit(x, r.unit)}{/if}
+					{#if typeof x === 'string'}<span class="state"><Verdict v={x} /></span>{:else}{fmtUnit(
+							x,
+							r.unit
+						)}{/if}
 				</td>
 			{/each}
 		</tr>

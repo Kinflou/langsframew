@@ -25,8 +25,13 @@
 {:else if !comparisons}
 	<p class="muted">loading…</p>
 {:else if !comparisons.length}
-	<p class="secondary" data-testid="ratio-none">No comparisons of {{ bench: 'benchmarks', size: 'sizes', compile: 'compile times' }[kind]} are declared.</p>
+	<p class="secondary" data-testid="ratio-none">
+		No comparisons of {{ bench: 'benchmarks', size: 'sizes', compile: 'compile times' }[kind]} are declared.
+	</p>
 {:else}
-	<p class="secondary">{comparisons.length} {comparisons.length === 1 ? 'comparison' : 'comparisons'}, each with every side on one page.</p>
+	<p class="secondary">
+		{comparisons.length}
+		{comparisons.length === 1 ? 'comparison' : 'comparisons'}, each with every side on one page.
+	</p>
 	<RatioCards {comparisons} />
 {/if}

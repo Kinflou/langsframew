@@ -5,4 +5,8 @@
 	let { ack, src }: { ack: AckEntry; src: Source } = $props();
 </script>
 
-{#if ack.pr !== null}<a href="{src.index.repo_url}/pull/{ack.pr}">#{ack.pr}</a>{:else}<a href="{src.index.repo_url}/commit/{ack.commit}">{shortCommit(ack.commit!)}</a>{/if}
+{#if ack.pr !== null}<a href="{src.index.repo_url}/pull/{ack.pr}">#{ack.pr}</a>{:else}<a
+		href="{src.index.repo_url}/commit/{ack.commit}"
+	>
+		{shortCommit(ack.commit!)}
+	</a>{/if}

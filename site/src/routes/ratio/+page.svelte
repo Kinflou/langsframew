@@ -13,7 +13,13 @@
 			(e) => (err = errText(e))
 		);
 	});
-	let areas = $derived(RATIO_KINDS.map((kind) => ({ kind, ...RATIOS[kind], own: (comparisons ?? []).filter((c) => c.kind === kind) })).filter((a) => a.own.length));
+	let areas = $derived(
+		RATIO_KINDS.map((kind) => ({
+			kind,
+			...RATIOS[kind],
+			own: (comparisons ?? []).filter((c) => c.kind === kind)
+		})).filter((a) => a.own.length)
+	);
 </script>
 
 <svelte:head><title>Ratios · {page.data.site.title}</title></svelte:head>

@@ -105,7 +105,14 @@
 	// Duration chart: x = run index, one series per workflow (first 8), joined across other workflows' runs.
 	let shown = $derived(rows.slice(0, SERIES.length));
 	let xs = $derived(src ? Array.from({ length: src.index.versions.length }, (_, i) => i) : []);
-	let ys = $derived((void src?.rev, src ? shown.map((r) => (r.w.duration >= 0 ? (src!.columns[r.w.duration].slice() as (number | null)[]) : xs.map(() => null))) : []));
+	let ys = $derived(
+		(void src?.rev,
+		src
+			? shown.map((r) =>
+					r.w.duration >= 0 ? (src!.columns[r.w.duration].slice() as (number | null)[]) : xs.map(() => null)
+				)
+			: [])
+	);
 	let series = $derived<SeriesSpec[]>(shown.map((r, k) => ({ label: r.w.name, color: SERIES[k] })));
 	const xLabel = (x: number) => shortDate(src?.index.versions[Math.round(x)]?.date ?? null);
 	let marks = $derived(src ? src.releaseIdx.map((i) => ({ x: i, label: src!.index.versions[i].release! })) : []);
@@ -135,19 +142,28 @@
 <h1>CI{src ? `: ${src.index.title}` : ''}</h1>
 {#if src}
 	<p class="secondary">
-		<a href={src.index.repo_url}>{src.index.repo}</a> · workflow runs on the default branch · {src.index.versions.length} runs, {workflows.length} workflows
+		<a href={src.index.repo_url}>{src.index.repo}</a> · workflow runs on the default branch · {src.index.versions
+			.length} runs, {workflows.length} workflows
 	</p>
 {/if}
 {#if err}<p class="error">{err}</p>{/if}
 
 <div class="row">
-	<label>range
-		<select value={range} onchange={(e) => url.set({ range: e.currentTarget.value === '30' ? null : e.currentTarget.value })}>
+	<label>
+		range
+		<select
+			value={range}
+			onchange={(e) => url.set({ range: e.currentTarget.value === '30' ? null : e.currentTarget.value })}
+		>
 			{#each RANGES as [k, l] (k)}<option value={k}>{l}</option>{/each}
 		</select>
 	</label>
 	{#if src && src.index.versions.length}
-		<span class="muted">counted back from the newest run ({shortDate(src.index.versions.at(-1)!.date)}){loading ? ' · loading…' : ''}</span>
+		<span class="muted">
+			counted back from the newest run ({shortDate(src.index.versions.at(-1)!.date)}){loading
+				? ' · loading…'
+				: ''}
+		</span>
 	{/if}
 </div>
 
@@ -156,7 +172,13 @@
 {:else}
 	<table class="wf panel" data-testid="ci-workflows">
 		<thead>
-			<tr><th>workflow</th><th class="num">runs</th><th class="num">pass rate</th><th class="num">failed</th><th class="num">reruns</th><th class="num">median duration</th></tr>
+			<tr>
+				<th>workflow</th><th class="num">runs</th><th class="num">pass rate</th><th class="num">failed</th><th
+					class="num"
+				>
+					reruns
+				</th><th class="num"> median duration </th>
+			</tr>
 		</thead>
 		<tbody>
 			{#each rows as r (r.w.name)}
@@ -172,7 +194,9 @@
 			{/each}
 		</tbody>
 	</table>
-	<p class="muted small">Pass rate counts runs that passed or failed; cancelled and skipped runs have no verdict and are left out.</p>
+	<p class="muted small">
+		Pass rate counts runs that passed or failed; cancelled and skipped runs have no verdict and are left out.
+	</p>
 
 	<h2>Runs</h2>
 	<p class="muted small">

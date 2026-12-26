@@ -9,7 +9,8 @@ import type { Index, Manifest } from './src/lib/data.svelte.ts';
 // (DATA.md: manifest.json). Sources added later still open through the 404.html fallback.
 function entries() {
 	const out: ('*' | `/${string}`)[] = ['*'];
-	for (const k of ['component', 'bench', 'fuzz', 'conformance', 'size', 'coverage', 'compile', 'ci']) out.push(`/${k}/`);
+	for (const k of ['component', 'bench', 'fuzz', 'conformance', 'size', 'coverage', 'compile', 'ci'])
+		out.push(`/${k}/`);
 	for (const k of ['bench', 'size', 'compile']) out.push(`/ratio/${k}/`);
 	const file = new URL('./static/data/manifest.json', import.meta.url);
 	if (!existsSync(file)) return out;
