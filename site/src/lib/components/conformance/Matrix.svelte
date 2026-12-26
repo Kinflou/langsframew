@@ -417,18 +417,28 @@
 {/each}
 
 <div class="row" role="tablist">
-	<button role="tab" class:on={mode === 'matrix'} aria-selected={mode === 'matrix'} onclick={() => setMode('matrix')}>
+	<button
+		role="tab"
+		class={{ on: mode === 'matrix' }}
+		aria-selected={mode === 'matrix'}
+		onclick={() => setMode('matrix')}
+	>
 		Matrix
 	</button>
 	<button
 		role="tab"
-		class:on={mode === 'compare'}
+		class={{ on: mode === 'compare' }}
 		aria-selected={mode === 'compare'}
 		onclick={() => setMode('compare')}
 	>
 		Compare A / B
 	</button>
-	<button role="tab" class:on={mode === 'multi'} aria-selected={mode === 'multi'} onclick={() => setMode('multi')}>
+	<button
+		role="tab"
+		class={{ on: mode === 'multi' }}
+		aria-selected={mode === 'multi'}
+		onclick={() => setMode('multi')}
+	>
 		N versions
 	</button>
 </div>
@@ -467,7 +477,7 @@
 	<span class="rollup" title={[...t].map(([k, v]) => `${v} ${k === 'none' ? 'not listed' : k}`).join(', ')}>
 		<span class="bar">
 			{#each Object.entries(VERDICT_FILL) as [k, fill] (k)}{#if t.get(k)}<i
-						class:regressed={k === 'regressed'}
+						class={{ regressed: k === 'regressed' }}
 						style:background={fill}
 						style:flex-grow={t.get(k)}
 					></i>{/if}{/each}
@@ -477,7 +487,7 @@
 {/snippet}
 
 {#snippet kept(c: Column)}
-	{@const commit = measuredAt(c, atVs[c.k])}
+	{const commit = $derived(measuredAt(c, atVs[c.k]))}
 	{#if commit}<a
 			class="kept mono"
 			data-testid="kept"
@@ -499,7 +509,7 @@
 			<VersionPicker name="at" {items} value={atKey} onpick={(k) => url.set({ at: k })} />
 			{#each srcs as s, k (s.index.id)}
 				{#if atVs[k] !== null}
-					{@const v = s.index.versions[atVs[k]]}
+					{const v = $derived(s.index.versions[atVs[k]])}
 					<span class="muted">
 						{s.index.title}: {v.label} ·
 						<a class="mono" href="{s.index.repo_url}/commit/{v.commit}">{shortCommit(v.commit)}</a>
@@ -539,7 +549,7 @@
 	{/if}
 	<div class="histories">
 		{#each columns as c, j (columnId(c))}
-			{@const s = c.s}
+			{const s = $derived(c.s)}
 			<VerdictHistory
 				title={c.name}
 				axes={c.axes}
@@ -587,7 +597,7 @@
 			</thead>
 			<tbody>
 				{#each groups as g (g.name)}
-					{@const open = !folded.has(g.name)}
+					{const open = $derived(!folded.has(g.name))}
 					{#if g.heading}
 						<tr class="grp">
 							<th>
@@ -611,8 +621,8 @@
 					{/if}
 					{#if open}
 						{#each g.feats.filter((f) => !hidden(f)) as f (f.id)}
-							{@const shut = folded.has(`f:${f.id}`)}
-							<tr class:retired={f.retired} class:grp={f.id === g.name}>
+							{const shut = $derived(folded.has(`f:${f.id}`))}
+							<tr class={{ retired: f.retired, grp: f.id === g.name }}>
 								<th
 									style:padding-left="{8 + 16 * (f.depth + Number(g.heading)) + (f.parts ? 0 : 16)}px"
 									title={f.description}
@@ -630,14 +640,15 @@
 									</a>{#if f.optional}<span class="opt"> optional </span>{/if}
 								</th>
 								{#each columns as c (columnId(c))}
-									{@const st = valueAt(c, f.id, atVs[c.k])}
-									{@const lv = valueAt(c, f.id, atVs[c.k], 'level')}
-									{@const fls = flagsAt(c, f.id, atVs[c.k])}
-									{@const label = `${f.title}, ${c.title}: ${st ?? 'not listed'}${lv ? `, ${lv}` : ''}${fls.map((fl) => `, ${fl}`).join('')}`}
+									{const st = $derived(valueAt(c, f.id, atVs[c.k]))}
+									{const lv = $derived(valueAt(c, f.id, atVs[c.k], 'level'))}
+									{const fls = $derived(flagsAt(c, f.id, atVs[c.k]))}
+									{const label = $derived(
+										`${f.title}, ${c.title}: ${st ?? 'not listed'}${lv ? `, ${lv}` : ''}${fls.map((fl) => `, ${fl}`).join('')}`
+									)}
 									<td>
 										<button
-											class="cellbtn"
-											class:open={cell?.col === c && cell?.feat === f.id}
+											class={['cellbtn', { open: cell?.col === c && cell?.feat === f.id }]}
 											onclick={() => openCell(c, f.id)}
 											title={label}
 											aria-label={label}
@@ -657,12 +668,14 @@
 	</div>
 
 	{#if cell}
-		{@const s = cell.col.s}
-		{@const vi = atVs[cell.col.k]}
-		{@const key = `${s.index.id}/${vi}/${cell.col.subject}/${cell.feat}`}
-		{@const acks = (s.index.ledger ?? []).filter(
-			(e) => e.kind === 'acknowledged' && e.subject === cell.col.subject && e.feature === cell.feat
-		) as AckEntry[]}
+		{const s = $derived(cell.col.s)}
+		{const vi = $derived(atVs[cell.col.k])}
+		{const key = $derived(`${s.index.id}/${vi}/${cell.col.subject}/${cell.feat}`)}
+		{const acks = $derived(
+			(s.index.ledger ?? []).filter(
+				(e) => e.kind === 'acknowledged' && e.subject === cell.col.subject && e.feature === cell.feat
+			) as AckEntry[]
+		)}
 		<section class="panel" data-testid="cell-detail">
 			<div class="row" style="justify-content: space-between">
 				<h2 style="margin: 0">
@@ -678,7 +691,7 @@
 			{:else if cellShardFor !== key}
 				<p class="muted">loading…</p>
 			{:else if !cellShard && cellRole && s.index.roles?.[cellRole] && !s.index.roles[cellRole].features.includes(cell.feat)}
-				{@const role = s.index.roles[cellRole]}
+				{const role = $derived(s.index.roles[cellRole])}
 				{#if valueAt(cell.col, cell.feat, vi) === 'regressed'}
 					<p class="muted">
 						regressed: proven before this column took the role <strong title={role.description}>
@@ -693,7 +706,7 @@
 			{:else if !cellShard && valueAt(cell.col, cell.feat, vi) === 'n/a'}
 				<p class="muted">n/a: added after {cellAgainst}, the version this column was checked against.</p>
 			{:else if !cellShard && cellParts}
-				{@const vd = valueAt(cell.col, cell.feat, vi, 'verdict')}
+				{const vd = $derived(valueAt(cell.col, cell.feat, vi, 'verdict'))}
 				<dl>
 					<dt>verdict</dt>
 					<dd class="state">
@@ -704,9 +717,9 @@
 			{:else if !cellShard}
 				<p class="muted">Not listed at this version.</p>
 			{:else}
-				{@const vd = valueAt(cell.col, cell.feat, vi, 'verdict')}
-				{@const feat = features.find((f) => f.id === cell.feat)}
-				{@const req = feat?.requires}
+				{const vd = $derived(valueAt(cell.col, cell.feat, vi, 'verdict'))}
+				{const feat = $derived(features.find((f) => f.id === cell.feat))}
+				{const req = $derived(feat?.requires)}
 				<dl>
 					<dt>verdict</dt>
 					<dd class="state"><Verdict v={vd} none="–" /></dd>
@@ -731,12 +744,16 @@
 						</dd>
 					{/each}
 					{#if feat?.tests}
-						{@const tests = feat.tests}
-						{@const failing = (cellShard.failing ?? []).filter((t) => tests.some((p) => testMatches(p, t)))}
-						{@const passed = (cellShard.proven_by ?? []).filter(
-							(t) => !failing.includes(t) && tests.some((p) => testMatches(p, t))
+						{const tests = $derived(feat.tests)}
+						{const failing = $derived(
+							(cellShard.failing ?? []).filter((t) => tests.some((p) => testMatches(p, t)))
 						)}
-						{@const absent = cellShard.absent ?? []}
+						{const passed = $derived(
+							(cellShard.proven_by ?? []).filter(
+								(t) => !failing.includes(t) && tests.some((p) => testMatches(p, t))
+							)
+						)}
+						{const absent = $derived(cellShard.absent ?? [])}
 						<dt>tests</dt>
 						<dd>
 							{passed.length + failing.length + absent.length} required: {passed.length} passed, {failing.length}
@@ -794,7 +811,7 @@
 			<h2>Verdict changes</h2>
 			<ol class="timeline">
 				{#each timeline as t (t.vi)}
-					{@const v = s.index.versions[t.vi]}
+					{const v = $derived(s.index.versions[t.vi])}
 					<li>
 						<button class="link" onclick={() => url.set({ at: `${s.index.id}:${v.label}` })}>
 							{v.label}
@@ -876,7 +893,7 @@
 							<th>{f.title}</th>
 							<td>{c.title}</td>
 							{#each multiKeys as k (k)}
-								{@const st = valueAt(c, f.id, versionAt(c.s, dateOf(k)))}
+								{const st = $derived(valueAt(c, f.id, versionAt(c.s, dateOf(k))))}
 								<td><span class="state"><Verdict v={st} none="–" /></span></td>
 							{/each}
 						</tr>

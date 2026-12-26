@@ -77,18 +77,18 @@
 	{#snippet detail(src, vi)}
 		<Shard {src} {vi}>
 			{#snippet children(s: Report)}
-				{@const t = table(s)}
+				{const t = $derived(table(s))}
 				{#if t.note}<p class="muted">{t.note}</p>{/if}
 				<VirtualTable rows={t.rows} height={360}>
 					{#snippet header()}
 						<tr>
-							{#each t.cols as c, k (c)}<th class:num={k > 0}>{c}</th>{/each}
+							{#each t.cols as c, k (c)}<th class={{ num: k > 0 }}>{c}</th>{/each}
 						</tr>
 					{/snippet}
 					{#snippet row(r: string[])}
 						<tr>
 							{#each r as c, k (k)}
-								<td class:num={k > 0} title={k === 0 ? c : undefined}>
+								<td class={{ num: k > 0 }} title={k === 0 ? c : undefined}>
 									{c}{#if k === 0}{' '}<FileLink loc={s.locations?.[c]} />{/if}
 								</td>
 							{/each}

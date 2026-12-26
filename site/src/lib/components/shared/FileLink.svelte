@@ -5,7 +5,7 @@
 	let { loc }: { loc?: Location | null } = $props();
 </script>
 
-{#if loc}<a class="file" class:unpinned={!loc.pinned} href={loc.url} title={locTitle(loc)}>file</a>{/if}
+{#if loc}<a class={['file', { unpinned: !loc.pinned }]} href={loc.url} title={locTitle(loc)}>file</a>{/if}
 
 <style>
 	.file {

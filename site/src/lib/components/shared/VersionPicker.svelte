@@ -71,7 +71,7 @@
 				{#each groups as g (g.cycle)}
 					{#if dev}<div class="cyc">{g.cycle === 'unreleased' ? 'unreleased' : `→ ${g.cycle}`}</div>{/if}
 					{#each g.items as i (i.key)}
-						<div class="item" class:sel={i.key === value} class:rel={i.release}>
+						<div class={['item', { sel: i.key === value, rel: i.release }]}>
 							<button
 								type="button"
 								role="option"

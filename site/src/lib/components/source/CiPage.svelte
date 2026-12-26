@@ -182,7 +182,7 @@
 		</thead>
 		<tbody>
 			{#each rows as r (r.w.name)}
-				{@const p = rate(r)}
+				{const p = $derived(rate(r))}
 				<tr>
 					<td>{r.w.name}</td>
 					<td class="num">{r.runs.length}</td>

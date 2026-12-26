@@ -257,7 +257,7 @@
 {:else}
 	<p class="lead" data-testid="ratio-lead">
 		{#if ends.length}
-			{@const [first, last] = [ends[0], ends[ends.length - 1]]}
+			{const [first, last] = $derived([ends[0], ends[ends.length - 1]])}
 			{#if first === last}
 				{first.name}
 				{kind === 'compile' ? 'takes' : 'uses'} <strong>{fmtRatio(first.shown!.mean)}</strong> the {used} of {sides[
@@ -321,7 +321,7 @@
 								<th class="plot" scope="col" aria-label="lowest, mean and highest">
 									<div class="ticks" aria-hidden="true" bind:clientWidth={width}>
 										{#each scale.marks as t (t)}<span
-												class:one={t === 1}
+												class={{ one: t === 1 }}
 												style:left="{scale.at(t)}%"
 											>
 												{fmtTick(t)}
@@ -349,9 +349,9 @@
 						</thead>
 						<tbody>
 							{#each rows as r (r.i)}
-								{@const x = r.shown}
+								{const x = $derived(r.shown)}
 								<tr
-									class:ref={r.i === ref}
+									class={{ ref: r.i === ref }}
 									data-side={r.name}
 									data-tip={x && r.i !== ref
 										? [
@@ -379,8 +379,7 @@
 												: `none of these ${things}s`}
 										>
 											{#each scale.marks as t (t)}<span
-													class="tick"
-													class:one={t === 1}
+													class={['tick', { one: t === 1 }]}
 													style:left="{scale.at(t)}%"
 												></span>{/each}
 											{#if x}
@@ -399,8 +398,7 @@
 									</td>
 									{#each r.columns as o, k (k)}
 										<td
-											class="num"
-											class:tinted={o && r.i !== ref}
+											class={['num', { tinted: o && r.i !== ref }]}
 											style:--hue={o && hue(o.mean, better)}
 											style:--tint={o && tint(o.mean)}
 										>
@@ -437,7 +435,7 @@
 						</span>
 					</div>
 				</div>
-				<div class="benchmarks" class:many={!both} data-testid="ratio-table">
+				<div class={['benchmarks', { many: !both }]} data-testid="ratio-table">
 					<VirtualTable rows={listed} height={560} empty="No {things}'s name contains that.">
 						{#snippet header()}
 							<tr>
@@ -463,15 +461,15 @@
 							</tr>
 						{/snippet}
 						{#snippet row(b: string)}
-							{@const base = cell(ref, b)}
+							{const base = $derived(cell(ref, b))}
 							<tr>
 								<th class="name" scope="row" title={b}>{b}</th>
 								<td class="num">
 									{#if base}<a class="whole muted" href={base.href}>{base.value}</a>{/if}
 								</td>
 								{#each compared as r (r.i)}
-									{@const x = cell(r.i, b)}
-									{@const key = `${r.i} ${b}`}
+									{const x = $derived(cell(r.i, b))}
+									{const key = $derived(`${r.i} ${b}`)}
 									{#if x}
 										<td
 											class="num tinted"
@@ -485,8 +483,7 @@
 											{:else}
 												<button
 													type="button"
-													class="whole"
-													class:secondary={switched.has(key)}
+													class={['whole', { secondary: switched.has(key) }]}
 													onclick={() => switched.delete(key) || switched.add(key)}
 												>
 													{switched.has(key) === values ? fmtRatio(x.ratio) : x.value}

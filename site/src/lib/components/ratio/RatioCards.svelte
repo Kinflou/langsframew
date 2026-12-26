@@ -31,7 +31,7 @@
 {#if err}<p class="error">{err}</p>{/if}
 <div class="ratios">
 	{#each comparisons as c (c.id)}
-		{@const { sides, at } = bars(c)}
+		{const { sides, at } = $derived(bars(c))}
 		<Card
 			href="{RATIOS[c.kind].path}{c.id}/"
 			kind="ratio"
@@ -45,9 +45,9 @@
 						<span class="secondary">{s.name}</span>
 						<span class="bar" style:--one="{at(1)}%">
 							{#if s.of}
-								{@const x = at(s.of.ratio)}
+								{const x = $derived(at(s.of.ratio))}
 								<span
-									class:less={s.of.ratio < 1}
+									class={{ less: s.of.ratio < 1 }}
 									style:left="{Math.min(x, at(1))}%"
 									style:width="{Math.abs(x - at(1))}%"
 									style:background={hue(s.of.ratio, s.of.better)}

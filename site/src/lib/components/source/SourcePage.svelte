@@ -157,25 +157,35 @@
 {#if err}<p class="error">{err}</p>{/if}
 
 <div class="row" role="tablist">
-	<button role="tab" class:on={mode === 'chart'} aria-selected={mode === 'chart'} onclick={() => setMode('chart')}>
+	<button
+		role="tab"
+		class={{ on: mode === 'chart' }}
+		aria-selected={mode === 'chart'}
+		onclick={() => setMode('chart')}
+	>
 		History
 	</button>
 	<button
 		role="tab"
-		class:on={mode === 'compare'}
+		class={{ on: mode === 'compare' }}
 		aria-selected={mode === 'compare'}
 		onclick={() => setMode('compare')}
 		data-testid="tab-compare"
 	>
 		Compare A / B
 	</button>
-	<button role="tab" class:on={mode === 'multi'} aria-selected={mode === 'multi'} onclick={() => setMode('multi')}>
+	<button
+		role="tab"
+		class={{ on: mode === 'multi' }}
+		aria-selected={mode === 'multi'}
+		onclick={() => setMode('multi')}
+	>
 		N versions
 	</button>
 	{#if perTarget.length}
 		<button
 			role="tab"
-			class:on={mode === 'targets'}
+			class={{ on: mode === 'targets' }}
 			aria-selected={mode === 'targets'}
 			onclick={() => setMode('targets')}
 		>
@@ -247,7 +257,7 @@
 {/if}
 
 {#if src && at !== null}
-	{@const v = src.index.versions[at]}
+	{const v = $derived(src.index.versions[at])}
 	<section class="panel" data-testid="version-detail">
 		<div class="row" style="justify-content: space-between">
 			<h2 style="margin: 0">Version {v.label}{v.release ? ` (release ${v.release})` : ''}</h2>

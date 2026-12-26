@@ -68,7 +68,7 @@
 					<tr class="total">
 						<th>{counted.length} {counted.length === 1 ? 'feature' : 'features'}</th>
 						{#each live as c (columnId(c))}
-							{@const t = tally(c, counted, c.s.latest())}
+							{const t = $derived(tally(c, counted, c.s.latest()))}
 							<td>
 								{provenOf(t)} of {totalOf(t)} proven
 								<div class="muted small">{restOf(t)}</div>
@@ -76,9 +76,9 @@
 						{/each}
 					</tr>
 					{#each shown as id (id)}
-						{@const f = catalog[id]}
+						{const f = $derived(catalog[id])}
 						<tr>
-							<th class:part={f.parent}>
+							<th class={{ part: f.parent }}>
 								<a href={featureHref(matrix, id)}>
 									{titleOf(id)}
 								</a>{#if f.optional || f.retired}{' '}<span class="muted small">

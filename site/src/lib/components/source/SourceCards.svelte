@@ -23,7 +23,7 @@
 {#if err}<p class="error">{err}</p>{/if}
 <div class="cards">
 	{#each sources as m (m.id)}
-		{@const c = summary[m.id]}
+		{const c = $derived(summary[m.id])}
 		<Card href={href(m)} kind="{m.kind}{m.matrix ? ` · ${m.matrix}` : ''}" title={m.title} tall data-source={m.id}>
 			{#if m.status !== 'ok'}
 				<div class="muted">Not published yet: {m.reason}</div>

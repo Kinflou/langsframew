@@ -29,10 +29,9 @@
 			<span class="pname" title={r.name}>{r.name}</span>
 			<span class="cells" style:grid-template-columns="repeat({Math.max(1, r.cells.length)}, minmax(3px, 1fr))">
 				{#each r.cells as c, k (k)}
-					{@const t = `${c.label}: ${c.v ?? 'no verdict'}${c.ring ? ` (${ringLabel})` : ''}`}
+					{const t = $derived(`${c.label}: ${c.v ?? 'no verdict'}${c.ring ? ` (${ringLabel})` : ''}`)}
 					<button
-						class="cell swatch s-{c.v ?? 'none'}"
-						class:ring={c.ring}
+						class={[`cell swatch s-${c.v ?? 'none'}`, { ring: c.ring }]}
 						title={t}
 						aria-label="{r.name} at {t}"
 						onclick={() => onpick(c.vi, r.name)}

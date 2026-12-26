@@ -44,8 +44,8 @@
 {/if}
 
 {#each groups as g (g.kind)}
-	{@const beside = g.area !== null && g.ratios.length > 0}
-	<div class:beside>
+	{const beside = $derived(g.area !== null && g.ratios.length > 0)}
+	<div class={{ beside }}>
 		<section>
 			<h2 class="kind-h"><a href={under(`/${g.kind}/`)}>{g.label}</a></h2>
 			<SourceCards sources={g.list} />
