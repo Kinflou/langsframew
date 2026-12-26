@@ -153,7 +153,7 @@
 	<div class="section">
 		{#if s.label}<a class="heading" href={under(s.href!)}>{s.label}</a>{/if}
 		{#each s.items as it (it.href)}
-			<a href={under(it.href)} class:current={page.url.pathname === under(it.href)}>
+			<a href={under(it.href)} class={{ current: page.url.pathname === under(it.href) }}>
 				{it.label}{#if it.note}<span class="note">{it.note}</span>{/if}
 			</a>
 		{/each}
@@ -164,12 +164,10 @@
 	<a class="brand" href={under('/')}>{page.data.site.title}</a>
 	<nav>
 		{#each nav as e (e.label)}
-			{@const menu = e.sections.some((s) => s.items.length)}
+			{const menu = $derived(e.sections.some((s) => s.items.length))}
 			<div
-				class="entry"
+				class={['entry', { active: active(e), open: open === e.label }]}
 				role="none"
-				class:active={active(e)}
-				class:open={open === e.label}
 				onpointerenter={(ev) => menu && hover(ev, e.label)}
 				onpointerleave={(ev) => menu && hover(ev, null)}
 				onfocusout={(ev) => leave(ev, e.label)}
@@ -177,8 +175,7 @@
 				{#if e.href}<a href={under(e.href)}>{e.label}</a>{/if}
 				{#if menu}
 					<button
-						class="toggle"
-						class:labelled={!e.href}
+						class={['toggle', { labelled: !e.href }]}
 						aria-expanded={open === e.label}
 						aria-label={e.href ? `${e.label} menu` : undefined}
 						onclick={() => toggle(e.label)}

@@ -262,8 +262,7 @@
 				{#each info.levels as l, i (l)}
 					<li>
 						{#if i}<span class="lt" aria-hidden="true">&lt;</span>{/if}<span
-							class="level"
-							class:req={l === info.requires}
+							class={['level', { req: l === info.requires }]}
 						>
 							{l}{#if info.checks?.[l]}<span class="by">{` · checked by ${info.checks[l].by}`}</span>{/if}
 						</span>
@@ -315,10 +314,10 @@
 					</thead>
 					<tbody>
 						{#each live as c (columnId(c))}
-							{@const cur = current(c)}
-							{@const lv = valueAt(c, feature, c.s.latest(), 'level')}
-							{@const claim = claimOf(c)}
-							{@const acked = acks.some((x) => x.col === c)}
+							{const cur = $derived(current(c))}
+							{const lv = $derived(valueAt(c, feature, c.s.latest(), 'level'))}
+							{const claim = $derived(claimOf(c))}
+							{const acked = $derived(acks.some((x) => x.col === c))}
 							<tr>
 								<th>
 									{c.name}{#each c.axes as [k, v] (k)}{' '}<span class="axis" title={k}>
@@ -343,7 +342,7 @@
 											outside its role, {outsideRole(c)?.title}
 										</div>{/if}
 									{#if partsOf(c)}
-										{@const p = partsOf(c)!}
+										{const p = $derived(partsOf(c)!)}
 										<div
 											class="muted small"
 											title={p.missing.length
@@ -357,7 +356,7 @@
 									{/if}
 								</td>
 								<td class="muted">{cur.since === null ? '…' : c.s.index.versions[cur.since].label}</td>
-								<td class:below={cur.v === 'unproven'}>
+								<td class={{ below: cur.v === 'unproven' }}>
 									{lv ?? '–'}
 									{#if claim?.lowered}<div class="small lowered" title={whyText(claim.lowered)}>
 											claimed {claim.lowered.from} · {whyText(claim.lowered)}
@@ -399,7 +398,7 @@
 					</thead>
 					<tbody>
 						{#each evidence as r (`${columnId(r.c)}.${r.kind}.${r.key}`)}
-							{@const href = evHref(r)}
+							{const href = $derived(evHref(r))}
 							<tr>
 								<th>{r.c.title}</th>
 								<td>{r.kind === 'fuzz' ? 'fuzzed by' : 'benched by'}</td>
@@ -437,7 +436,7 @@
 			<VerdictStrip rows={strip} onpick={pick} />
 			<ol class="lines timeline">
 				{#each changes as t (`${columnId(t.c)}.${t.vi}`)}
-					{@const v = t.c.s.index.versions[t.vi]}
+					{const v = $derived(t.c.s.index.versions[t.vi])}
 					<li>
 						<span class="muted">{shortDate(v.date)}</span>
 						<a href={hrefAt(t.c, t.vi)}>{v.label}</a>

@@ -22,7 +22,7 @@
 	} & HTMLAnchorAttributes = $props();
 </script>
 
-<a class="card" class:tall href={under(href)} {...rest}>
+<a class={['card', { tall }]} href={under(href)} {...rest}>
 	<div class="kind muted">{kind}</div>
 	<div class="title">
 		{title}{#if sub}{' '}<span class="sub muted">{sub}</span>{/if}

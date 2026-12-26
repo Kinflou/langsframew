@@ -223,7 +223,7 @@
 {#each sections as sec (sec.id)}
 	<section data-section={sec.id}>
 		{#if sec.kind === 'conformance'}
-			{@const all = sec.groups.flatMap((g) => g.feats)}
+			{const all = $derived(sec.groups.flatMap((g) => g.feats))}
 			<h2>Features and tests · <a href={under(`/conformance/${sec.matrix}/`)}>{sec.matrix}</a></h2>
 			<p class="muted">
 				{provenText(sec.cols, all)} at each source's newest version ({sec.cols
@@ -256,7 +256,7 @@
 								</tr>
 							{/if}
 							{#each g.feats as f (f.id)}
-								<tr class:retired={f.retired}>
+								<tr class={{ retired: f.retired }}>
 									<td
 										class="feat"
 										title={[f.description, f.retired && 'retired: no longer in the catalog']
@@ -267,8 +267,10 @@
 										<div class="muted mono">{f.id}</div>
 									</td>
 									{#each sec.cols as c (columnId(c))}
-										{@const v = c.rows.has(f.id) ? valueAt(c, f.id, c.s.latest()) : undefined}
-										{@const claim = shards[c.s.index.id]?.subjects?.[c.subject]?.[f.id]}
+										{const v = $derived(
+											c.rows.has(f.id) ? valueAt(c, f.id, c.s.latest()) : undefined
+										)}
+										{const claim = $derived(shards[c.s.index.id]?.subjects?.[c.subject]?.[f.id])}
 										<td>
 											{#if v === undefined}
 												<span class="muted">–</span>
@@ -287,8 +289,8 @@
 				</table>
 			</div>
 		{:else}
-			{@const s = sec.src}
-			{@const last = s.index.versions[s.latest()]}
+			{const s = $derived(sec.src)}
+			{const last = $derived(s.index.versions[s.latest()])}
 			<h2>{kindLabel(sec.kind)} · <a href={under(`/${s.index.kind}/${s.index.id}/`)}>{s.index.title}</a></h2>
 			<p class="muted">Newest values; the newest version is {last.label} ({shortDate(last.date)}).</p>
 			{#each sec.tables as t (t.metrics.join(','))}
@@ -299,15 +301,15 @@
 						</tr>
 					{/snippet}
 					{#snippet row(r: Table['rows'][number])}
-						{@const vals = r.at.map((i) => newest(s, i))}
-						{@const vi = Math.max(-1, ...vals.map((x) => x?.vi ?? -1))}
-						{@const loc = shards[s.index.id]?.locations?.[r.key]}
+						{const vals = $derived(r.at.map((i) => newest(s, i)))}
+						{const vi = $derived(Math.max(-1, ...vals.map((x) => x?.vi ?? -1)))}
+						{const loc = $derived(shards[s.index.id]?.locations?.[r.key])}
 						<tr>
 							<td title={r.key}>
 								<a href={rowHref(s, r.key, t.metrics)}>{r.key}</a>{' '}<FileLink {loc} />
 							</td>
 							{#each vals as x, k (k)}
-								{@const m = metricOf(s, r.at[k])}
+								{const m = $derived(metricOf(s, r.at[k]))}
 								<td class="num">
 									{#if x && m?.type === 'verdict'}<span class="state">
 											<Verdict v={x.v} />
