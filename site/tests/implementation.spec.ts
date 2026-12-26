@@ -41,3 +41,24 @@ test('a kept column names its commit', async ({ page }) => {
 	await expect(marks).toHaveCount(kept.length);
 	await expect(marks.first()).toHaveAttribute('href', new RegExp(`/commit/${kept[0]}$`));
 });
+
+// Scrolled sideways, the columns pass under the features' names, not over them.
+test('the feature column stays over the scrolled columns', async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 900 });
+	await page.goto(`conformance/${sources[0].matrix}/`);
+	const tile = page.locator('table.matrix tbody .tile').first();
+	await tile.scrollIntoViewIfNeeded();
+	const seen = await tile.evaluate((el) => {
+		const box = el.closest('.scroll')!;
+		const left = () => el.getBoundingClientRect().left - box.getBoundingClientRect().left;
+		box.scrollLeft += left() - 20;
+		const r = el.getBoundingClientRect();
+		const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+		return {
+			tile: Math.round(left()),
+			header: Math.round(box.querySelector('.feat')!.getBoundingClientRect().left - box.getBoundingClientRect().left),
+			nameOnTop: el.closest('tr')!.querySelector('th')!.contains(top)
+		};
+	});
+	expect(seen).toEqual({ tile: 20, header: 1, nameOnTop: true });
+});

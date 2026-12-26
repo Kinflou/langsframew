@@ -612,7 +612,7 @@
 	<div class="scroll">
 		<table class="matrix">
 			<thead>
-				<tr><th>feature</th><th>column</th>{#each multiKeys as k (k)}<th>{itemLabel(k)}</th>{/each}</tr>
+				<tr><th class="feat">feature</th><th>column</th>{#each multiKeys as k (k)}<th>{itemLabel(k)}</th>{/each}</tr>
 			</thead>
 			<tbody>
 				{#each features as f (f.id)}
@@ -669,8 +669,13 @@
 	}
 	.matrix tbody th {
 		position: sticky;
-		left: 0;
 		background: var(--surface-1);
+	}
+	/* The feature column stays put, and over the tiles that scroll under it. */
+	.matrix .feat,
+	.matrix tbody th {
+		left: 0;
+		z-index: 1;
 	}
 	.matrix tbody td {
 		text-align: center;
