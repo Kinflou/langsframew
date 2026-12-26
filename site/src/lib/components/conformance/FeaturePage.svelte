@@ -7,10 +7,10 @@
 	import { locationsAt } from '#lib/locations.svelte.ts';
 	import Tracking from './Tracking.svelte';
 	import AckLink from './AckLink.svelte';
-	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import Code from '#lib/components/shared/Code.svelte';
+	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
 	import Tests from './Tests.svelte';
 	import Flags from './Flags.svelte';
@@ -20,12 +20,13 @@
 	import type {
 		Claim, ComponentInfo, ConformanceShard, Feature, Locations, Unpublished, Value
 	} from '#lib/dataset.ts';
-	import { featureHref, under } from '#lib/links.ts';
+	import { featureHref, seriesHref, under } from '#lib/links.ts';
 	import { errText, loadMembers } from '#lib/load.ts';
+	import { Loading } from '#lib/loading.svelte.ts';
 	import { openSource, type Source } from '#lib/source.svelte.ts';
 	import { fmtNum, shortDate } from '#lib/format.ts';
 	import {
-		whyText, catalogOf, changesOf, columnId, columnsOf, listedAt, loadMatrix, matrixHref, membersOf, titleIn,
+		whyText, catalogOf, changesIn, columnId, columnsOf, listedAt, loadMatrix, matrixHref, membersOf, titleIn,
 		valueAt, type Column
 	} from '#lib/conformance.ts';
 
@@ -33,42 +34,33 @@
 	let srcs = $state<Source<'conformance'>[]>([]);
 	let unpublished = $state<Unpublished[]>([]);
 	let shards = $state<Record<string, ConformanceShard>>({});
-	let components = $state<{ info: ComponentInfo; members: Record<string, string[]> }[]>([]);
+	let components = $state.raw<{ info: ComponentInfo; members: Record<string, string[]> }[]>([]);
 	/** The sources the claims' evidence is in, by id. */
 	let evSrcs = $state<Record<string, Source<'fuzz' | 'bench'>>>({});
-	let err = $state('');
 	/** What didn't load of the rest, and why. */
 	let failed = $state<string[]>([]);
-	let loaded = $state(false);
 
-	onMount(() => {
-		loadMatrix(
-			untrack(() => matrix),
-			(s) => {
-				void s.loadAll(); // the history needs every version
-				void s.tryShard(s.latest()).then((sh) => {
-					if (sh) shards[s.index.id] = sh;
-				});
-			}
-		)
-			.then((x) => {
-				({ srcs, unpublished, failed } = x);
-				loaded = true;
-				const fail = (e: unknown) => failed.push(errText(e));
-				for (const kind of ['fuzz', 'bench'] as const)
-					for (const id of new Set(srcs.map((s) => s.index.evidence[kind])))
-						if (id && x.published.has(id)) openSource(id, kind).then((s) => (evSrcs[id] = s), fail);
-				const all = x.manifest.components;
-				const order = (c: { info: ComponentInfo }) => all.findIndex((y) => y.id === c.info.id);
-				const ids = new Set(srcs.map((s) => s.index.id));
-				for (const c of all.filter((c) => c.sources.some((sid) => ids.has(sid))))
-					loadMembers(c).then(
-						(members) =>
-							(components = [...components, { info: c, members }].sort((a, b) => order(a) - order(b))),
-						fail
-					);
-			})
-			.catch((e) => (err = errText(e)));
+	const loading = new Loading(async () => {
+		const x = await loadMatrix(matrix, (s) => {
+			void s.loadAll(); // the history needs every version
+			void s.tryShard(s.latest()).then((sh) => {
+				if (sh) shards[s.index.id] = sh;
+			});
+		});
+		({ srcs, unpublished, failed } = x);
+		const fail = (e: unknown) => failed.push(errText(e));
+		for (const kind of ['fuzz', 'bench'] as const)
+			for (const id of new Set(srcs.map((s) => s.index.evidence[kind])))
+				if (id && x.published.has(id)) openSource(id, kind).then((s) => (evSrcs[id] = s), fail);
+		const all = x.manifest.components;
+		const order = (c: { info: ComponentInfo }) => all.indexOf(c.info);
+		const ids = new Set(srcs.map((s) => s.index.id));
+		for (const info of all.filter((c) => c.sources.some((sid) => ids.has(sid))))
+			loadMembers(info).then(
+				(members) => (components = [...components, { info, members }].sort((a, b) => order(a) - order(b))),
+				fail
+			);
+		return true;
 	});
 
 	// Columns: every subject, of every source on the matrix, with a claim about this feature.
@@ -159,18 +151,16 @@
 			if (!(at in evLocs)) void locationsAt(r.src, r.vi ?? r.src.latest()).then((x) => (evLocs[at] = x));
 		}
 	});
+	const metricsOf = (r: EvRow) => (r.src?.index.metrics ?? []).flatMap((m, i) => (m.key === r.key ? [{ m, i }] : []));
 	/** A row's values: the fuzz target's or property's at its version, a benchmark's newest. */
 	function evValues(r: EvRow): string {
 		const s = r.src;
 		if (!s) return '';
 		void s.rev;
-		const ms = s.index.metrics.map((m, i) => ({ m, i })).filter((x) => x.m.key === r.key);
+		const ms = metricsOf(r);
 		if (!ms.length) return 'not in the source';
 		const val = (i: number): Value | undefined => {
-			const col = s.columns[i];
-			if (r.vi !== null) return col[r.vi];
-			for (let vi = col.length - 1; vi >= 0; vi--) if (col[vi] !== undefined && col[vi] !== null) return col[vi];
-			return null;
+			return r.vi !== null ? s.columns[i][r.vi] : s.newest(i)?.v;
 		};
 		const shown =
 			r.kind === 'fuzz' ? ms.filter((x) => ['verdict', 'executions', 'findings'].includes(x.m.metric)) : ms;
@@ -179,15 +169,13 @@
 			.map((x) => (r.kind === 'bench' && ms.length === 1 ? '' : `${x.m.metric} `) + fmtNum(val(x.i)))
 			.join(' · ');
 	}
-	function evHref(r: EvRow) {
-		if (!r.src) return null;
-		const base = under(`/${r.kind}/${r.src.index.id}/`);
-		if (r.kind === 'fuzz') return base;
-		const series = r.src.multiMetric
-			? r.src.index.metrics.filter((m) => m.key === r.key).map((m) => `${r.key}~${m.metric}`)
-			: [r.key];
-		return `${base}?s=${series.map(encodeURIComponent).join(',')}`;
-	}
+	const evHref = (r: EvRow) =>
+		r.src
+			? seriesHref(
+					r.src,
+					metricsOf(r).map((x) => x.i)
+				)
+			: null;
 
 	let strip = $derived(
 		columns.map((c) => ({
@@ -201,11 +189,7 @@
 	}
 
 	// Every column's verdict changes, newest first, from when it was first listed.
-	let changes = $derived.by(() => {
-		const out = columns.flatMap((c) => changesOf(c, feature).map((x) => ({ ...x, c })));
-		const date = (x: (typeof out)[number]) => x.c.s.index.versions[x.vi].date;
-		return out.sort((a, b) => (date(a) < date(b) ? 1 : date(a) > date(b) ? -1 : 0));
-	});
+	let changes = $derived(changesIn(columns, [feature]));
 
 	let claimedBy = $derived(
 		components
@@ -238,15 +222,14 @@
 			retired: no longer in the catalog{/if}
 	</p>{/if}
 {#if info?.description}<p class="secondary">{info.description}</p>{/if}
-{#if err}<p class="error">{err}</p>{/if}
 {#each unpublished as u (u.id)}
 	<p class="muted">{u.title}: not published yet ({u.reason})</p>
 {/each}
 {#each failed as f (f)}<p class="error">{f}</p>{/each}
 <LoadErrors srcs={[...srcs, ...Object.values(evSrcs)]} />
 
-{#if !loaded}
-	{#if !err}<p class="muted">loading…</p>{/if}
+{#if !loading.value}
+	<LoadState of={loading} />
 {:else if members.length}
 	<FeatureGroup {matrix} {catalog} {members} {srcs} />
 {:else if !columns.length && !info}

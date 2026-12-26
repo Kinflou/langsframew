@@ -1,28 +1,21 @@
 <script lang="ts">
 	// One card per comparison of one kind: a bar per side, its ratio to the reference. Each links to its page.
 	import Card from '#lib/components/shared/Card.svelte';
-	import { onMount } from 'svelte';
-	import type { Comparison, Summary } from '#lib/dataset.ts';
+	import type { Comparison } from '#lib/dataset.ts';
 	import { RATIOS } from '#lib/kinds.ts';
-	import { errText, loadSummary } from '#lib/load.ts';
+	import { loadSummary } from '#lib/load.ts';
+	import { Loading } from '#lib/loading.svelte.ts';
 	import { fmtRatio, hue } from '#lib/ratio.ts';
 
 	const MAX = 12;
 
 	let { comparisons }: { comparisons: Comparison[] } = $props();
-	let ratios = $state<Summary['ratios'] | null>(null);
-	let err = $state('');
-	onMount(() => {
-		loadSummary().then(
-			(x) => (ratios = x.ratios),
-			(e) => (err = errText(e))
-		);
-	});
+	const summary = new Loading(loadSummary);
 
 	/** A comparison's sides, the lowest first and those without a ratio last; and where a ratio is on the card's
 	 * logarithmic scale, in percent. */
 	function bars(c: Comparison) {
-		const sides = c.sources.map((s, i) => ({ name: s.name, of: ratios?.[c.id]?.[i] ?? null }));
+		const sides = c.sources.map((s, i) => ({ name: s.name, of: summary.value?.ratios[c.id]?.[i] ?? null }));
 		sides.sort((a, b) => (a.of?.ratio ?? Infinity) - (b.of?.ratio ?? Infinity) || 0);
 		const logs = [0, ...sides.flatMap((s) => (s.of ? [Math.log(s.of.ratio)] : []))];
 		const [lo, hi] = [Math.min(...logs), Math.max(...logs)];
@@ -30,7 +23,7 @@
 	}
 </script>
 
-{#if err}<p class="error">{err}</p>{/if}
+{#if summary.err}<p class="error">{summary.err}</p>{/if}
 <div class="ratios">
 	{#each comparisons as c (c.id)}
 		{const { sides, at } = $derived(bars(c))}

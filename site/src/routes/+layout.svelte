@@ -3,19 +3,15 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import type { ComponentInfo, Kind, Manifest } from '#lib/dataset.ts';
-	import { byType, isRatioKind, kindLabel, RATIOS } from '#lib/kinds.ts';
+	import type { ComponentInfo, Kind, Manifest, ManifestSource } from '#lib/dataset.ts';
+	import { byType, isRatioKind, kindLabel, RATIOS, sourcePath } from '#lib/kinds.ts';
 	import { under } from '#lib/links.ts';
 	import { loadManifest } from '#lib/load.ts';
+	import { Loading } from '#lib/loading.svelte.ts';
 
 	let { children } = $props();
-	let manifest = $state<Manifest | null>(null);
-	onMount(() => {
-		loadManifest().then(
-			(m) => (manifest = m),
-			() => {}
-		);
-	});
+	// Without it there is only the overview's link; the page says why.
+	const manifest = new Loading(loadManifest);
 
 	type Item = { href: string; label: string; note?: string };
 	/** `below` is a section in the same column. */
@@ -33,24 +29,13 @@
 	// A kind's menu section: its index, then each source (conformance: each matrix first).
 	function section(m: Manifest, kind: Kind): Section {
 		const sources = m.sources.filter((s) => s.kind === kind);
-		let items: Item[];
-		if (kind === 'conformance') {
-			const matrices = [...new Set(sources.map((s) => s.matrix).filter((x) => x !== null))];
-			items = [
-				...matrices.map((x) => ({ href: `/conformance/${x}/`, label: x })),
-				...sources.map((s) => ({
-					href: `/implementation/${s.id}/`,
-					label: s.title,
-					note: s.status === 'ok' ? undefined : s.status
-				}))
-			];
-		} else {
-			items = sources.map((s) => ({
-				href: `/${kind}/${s.id}/`,
-				label: s.title,
-				note: s.status === 'ok' ? undefined : s.status
-			}));
-		}
+		const matrices = new Set(sources.map((s) => s.matrix).filter((x) => x !== null));
+		const item = (s: ManifestSource): Item => ({
+			href: sourcePath(s),
+			label: s.title,
+			note: s.status === 'ok' ? undefined : s.status
+		});
+		const items = [...[...matrices].map((x) => ({ href: `/conformance/${x}/`, label: x })), ...sources.map(item)];
 		return { label: kindLabel(kind), href: `/${kind}/`, items };
 	}
 
@@ -76,7 +61,7 @@
 
 	let nav = $derived.by(() => {
 		const entries: Entry[] = [{ label: 'Overview', href: '/', prefixes: [], sections: [] }];
-		const m = manifest;
+		const m = manifest.value;
 		if (!m) return entries;
 		if (m.components.length)
 			entries.push({

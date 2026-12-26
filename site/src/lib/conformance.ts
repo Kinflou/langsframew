@@ -194,6 +194,14 @@ export function changesOf(c: Column, feat: string): Change[] {
 export const countable = (feats: { id: string; retired: boolean; parts: boolean }[]) =>
 	feats.filter((f) => !f.retired && !f.parts).map((f) => f.id);
 
+/** The verdict changes of the `feats` in `columns`, newest first. */
+export function changesIn(columns: Column[], feats: string[]) {
+	const out = columns.flatMap((c) =>
+		feats.flatMap((feat) => changesOf(c, feat).map((x) => ({ ...x, c, feat, date: c.s.index.versions[x.vi].date })))
+	);
+	return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
 /** How many of the features `ids` column `c` has at each verdict at version `vi`, `none` for the unlisted; `n/a` doesn't count. */
 export function tally(c: Column, ids: string[], vi: number | null) {
 	const n = new Map<string, number>();
@@ -233,10 +241,22 @@ function rootOf(catalog: Catalog, id: string) {
 
 /** The group a feature is shown in: its id's first segment (`closures/upvalue-capture` → `closures`), a part by
  * its outermost parent's. '' for a feature without one. */
-export function groupOf(catalog: Catalog, parents: Set<string>, id: string) {
+function groupOf(catalog: Catalog, parents: Set<string>, id: string) {
 	const root = rootOf(catalog, id);
 	const cut = root.indexOf('/');
 	return cut >= 0 ? root.slice(0, cut) : parents.has(root) ? root : '';
+}
+
+/** `feats` by the group each is shown in, both in the order they come. */
+export function groupsOf<F extends { id: string }>(catalog: Catalog, feats: F[]): { name: string; feats: F[] }[] {
+	const parents = parentsIn(catalog);
+	const by = new Map<string, F[]>();
+	for (const f of feats) {
+		const name = groupOf(catalog, parents, f.id);
+		if (!by.has(name)) by.set(name, []);
+		by.get(name)!.push(f);
+	}
+	return [...by].map(([name, feats]) => ({ name, feats }));
 }
 
 /** The ids of the features in `group`, when no feature has that id itself. */

@@ -7,7 +7,6 @@
 	import type { Value } from '#lib/dataset.ts';
 	import type { Source } from '#lib/source.svelte.ts';
 	import { fmtUnit } from '#lib/format.ts';
-	import { inGroup } from '#lib/pick.ts';
 
 	let {
 		src,
@@ -24,15 +23,10 @@
 	}
 	let rows = $derived.by(() => {
 		void src.rev;
-		const t = text.toLowerCase();
-		const out: Row[] = [];
-		src.index.metrics.forEach((m, i) => {
-			if (!inGroup(m.group, group)) return;
-			const name = src.nameOf(m);
-			if (t && !name.toLowerCase().includes(t)) return;
-			out.push({ key: m.key, name, unit: m.unit, vals: vs.map((v) => src.columns[i][v]) });
+		return src.matching(group, text).map((i): Row => {
+			const m = src.index.metrics[i];
+			return { key: m.key, name: src.nameOf(m), unit: m.unit, vals: vs.map((v) => src.columns[i][v]) };
 		});
-		return out;
 	});
 	// Each key's file at the newest chosen version (DATA.md "Locations").
 	const locs = new Locations(

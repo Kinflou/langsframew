@@ -4,7 +4,7 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { existsSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import type { ConformanceIndex, Manifest } from './src/lib/dataset.ts';
-import { featurePath, KINDS, RATIOS } from './src/lib/kinds.ts';
+import { featurePath, KINDS, RATIOS, sourcePath } from './src/lib/kinds.ts';
 
 // Prerender a shell for every source, matrix, feature, component and comparison the dataset has
 // (DATA.md: manifest.json). Sources added later still open through the 404.html fallback.
@@ -20,11 +20,9 @@ function entries() {
 	for (const c of manifest.components) out.push(`/component/${c.id}/`);
 	for (const c of manifest.comparisons) out.push(`${RATIOS[c.kind].path}${c.id}/`);
 	for (const s of manifest.sources) {
-		if (s.kind !== 'conformance') {
-			out.push(`/${s.kind}/${s.id}/`);
-			continue;
-		}
-		out.push(`/conformance/${s.matrix}/`, `/implementation/${s.id}/`);
+		out.push(sourcePath(s));
+		if (s.kind !== 'conformance') continue;
+		out.push(`/conformance/${s.matrix}/`);
 		if (s.status !== 'ok') continue;
 		// One page per feature of its catalog, and per group of them.
 		const { matrix, features } = read<ConformanceIndex>(s.index);

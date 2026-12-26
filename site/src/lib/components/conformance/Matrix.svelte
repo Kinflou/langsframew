@@ -1,21 +1,25 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { UrlState } from '#lib/url.svelte.ts';
 	import type { Claim, ConformanceShard, Locations, Parts, Unpublished, Value } from '#lib/dataset.ts';
-	import { featureHref, under, implementationHref } from '#lib/links.ts';
+	import { featureHref, sourceHref, under } from '#lib/links.ts';
 	import { errText } from '#lib/load.ts';
+	import { Loading } from '#lib/loading.svelte.ts';
+	import { firstList, firstPair, itemLabel, pickItems } from '#lib/pick.ts';
 	import { loadSource, type Source } from '#lib/source.svelte.ts';
 	import { shortCommit, shortDate } from '#lib/format.ts';
 	import { markCompared } from '#lib/perf.ts';
 	import {
 		FLAGS, FLAG_NAMES, VERDICTS, testMatches, whyText, catalogOf, changesOf, columnId, columnsOf, countable,
-		flagsAt, groupOf, listedAt, loadMatrix, measuredAt, parentsIn, provenOf, tally, titleIn, totalOf, valueAt,
-		type Column
+		flagsAt, groupsOf, listedAt, loadMatrix, measuredAt, provenOf, tally, titleIn, totalOf, valueAt, type Column
 	} from '#lib/conformance.ts';
+	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
-	import VersionPicker, { type PickItem } from '#lib/components/shared/VersionPicker.svelte';
+	import PickList from '#lib/components/shared/PickList.svelte';
+	import PickPair from '#lib/components/shared/PickPair.svelte';
+	import Tabs from '#lib/components/shared/Tabs.svelte';
+	import VersionPicker from '#lib/components/shared/VersionPicker.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import AckLink from './AckLink.svelte';
 	import CodeList from '#lib/components/shared/CodeList.svelte';
@@ -38,21 +42,10 @@
 	let failed = $state<string[]>([]);
 	/** The ids of the published sources. */
 	let published = new Set<string>();
-	let err = $state('');
-	let loaded = $state(false);
 
-	onMount(() => {
-		loadMatrix(
-			untrack(() => matrix),
-			(s) => s.loadInitial(),
-			untrack(() => source)
-		).then(
-			(x) => {
-				({ srcs, unpublished, failed, published } = x);
-				loaded = true;
-			},
-			(e) => (err = errText(e))
-		);
+	const loading = new Loading(async () => {
+		({ srcs, unpublished, failed, published } = await loadMatrix(matrix, (s) => s.loadInitial(), source));
+		return true;
 	});
 
 	// Columns: every subject of every source on this matrix. The matrix itself leaves out those
@@ -69,11 +62,11 @@
 	let catalog = $derived(catalogOf(srcs));
 	// Header spans: neighbouring columns of one name share it, each showing only its axes.
 	let spans = $derived.by(() => {
-		const out: { name: string; id: string; n: number }[] = [];
+		const out: { name: string; s: Source; n: number }[] = [];
 		for (const c of columns) {
 			const last = out.at(-1);
-			if (last?.name === c.name && last.id === c.s.index.id) last.n++;
-			else out.push({ name: c.name, id: c.s.index.id, n: 1 });
+			if (last?.name === c.name && last.s === c.s) last.n++;
+			else out.push({ name: c.name, s: c.s, n: 1 });
 		}
 		return out;
 	});
@@ -115,19 +108,7 @@
 	// Versions of every source, merged by date. A matrix version is a point in time:
 	// each source at its newest version published by then.
 	let items = $derived.by(() => {
-		const all: PickItem[] = [];
-		for (const s of srcs)
-			for (const v of s.index.versions)
-				all.push({
-					key: `${s.index.id}:${v.label}`,
-					label: v.label,
-					date: v.date,
-					commit: v.commit,
-					release: !!v.release,
-					cycle: v.cycle,
-					repoUrl: s.index.repo_url,
-					note: srcs.length > 1 ? s.index.title : undefined
-				});
+		const all = srcs.flatMap((s) => pickItems(s, `${s.index.id}:`, srcs.length > 1 ? s.index.title : undefined));
 		return all.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
 	});
 	function dateOf(key: string | null): string | null {
@@ -149,7 +130,13 @@
 		}
 		return ans < 0 ? null : ans;
 	}
-	let mode = $derived(
+	type Mode = 'matrix' | 'compare' | 'multi';
+	const TABS: { id: Mode; label: string }[] = [
+		{ id: 'matrix', label: 'Matrix' },
+		{ id: 'compare', label: 'Compare A / B' },
+		{ id: 'multi', label: 'N versions' }
+	];
+	let mode = $derived<Mode>(
 		url.get('a') !== null || url.get('b') !== null ? 'compare' : url.get('v') !== null ? 'multi' : 'matrix'
 	);
 	// While the slider is dragged its version shows at once; the URL follows on release,
@@ -160,6 +147,8 @@
 	let aVs = $derived(srcs.map((s) => versionAt(s, dateOf(url.get('a')))));
 	let bVs = $derived(srcs.map((s) => versionAt(s, dateOf(url.get('b')))));
 	let multiKeys = $derived((url.get('v') ?? '').split(',').filter((k) => items.some((i) => i.key === k)));
+	/** Per chosen version, each source's. */
+	let multiVs = $derived(multiKeys.map((key) => ({ key, vs: srcs.map((s) => versionAt(s, dateOf(key))) })));
 
 	$effect(() => {
 		const want: [Source<'conformance'>, number | null][] = [];
@@ -167,8 +156,7 @@
 			want.push([s, atVs[k]]);
 			if (mode === 'compare') want.push([s, aVs[k]], [s, bVs[k]]);
 		});
-		if (mode === 'multi')
-			for (const key of multiKeys) srcs.forEach((s) => want.push([s, versionAt(s, dateOf(key))]));
+		if (mode === 'multi') for (const { vs } of multiVs) srcs.forEach((s, k) => want.push([s, vs[k]]));
 		for (const [s, v] of want) if (v !== null) void s.loadVersion(v);
 	});
 
@@ -181,15 +169,8 @@
 	// Rows grouped as `groupOf` says, in catalog order; a catalog with one group is shown flat.
 	// A group named after a feature has no heading of its own: that feature's row is one.
 	let groups = $derived.by(() => {
-		const parents = parentsIn(catalog);
-		const by = new Map<string, typeof atFeatures>();
-		for (const f of atFeatures) {
-			const g = groupOf(catalog, parents, f.id);
-			if (!by.has(g)) by.set(g, []);
-			by.get(g)!.push(f);
-		}
-		const grouped = by.size > 1;
-		return [...by].map(([name, feats]) => ({ name, feats, heading: grouped && !feats.some((f) => f.id === name) }));
+		const all = groupsOf(catalog, atFeatures);
+		return all.map((g) => ({ ...g, heading: all.length > 1 && !g.feats.some((f) => f.id === g.name) }));
 	});
 	/** One implementation: the features whose verdict isn't the same in each of its columns. */
 	let differing = $derived(
@@ -360,24 +341,16 @@
 		if (mode === 'compare') markCompared();
 	});
 
-	function setMode(m: string) {
-		const last = items.at(-1)?.key ?? null;
-		if (m === 'matrix') url.set({ a: null, b: null, v: null });
-		else if (m === 'compare') {
-			const rels = items.filter((i) => i.release && i.key !== last);
-			url.set({
-				a: url.get('a') ?? rels.at(-1)?.key ?? items.at(-2)?.key ?? last,
-				b: url.get('b') ?? last,
-				v: null
-			});
-		} else {
-			const rels = items.filter((i) => i.release).map((i) => i.key);
-			url.set({ a: null, b: null, v: [...new Set([...rels, last])].join(',') });
-		}
+	function setMode(m: Mode) {
+		const none = { a: null, b: null, v: null };
+		const first = firstPair(items);
+		if (m === 'matrix') url.set(none);
+		else if (m === 'multi') url.set({ ...none, v: firstList(items) });
+		else url.set({ ...none, a: url.get('a') ?? first.a, b: url.get('b') ?? first.b });
 	}
-	function itemLabel(key: string | null) {
+	function labelOf(key: string | null) {
 		const i = items.find((x) => x.key === key);
-		return i ? i.label + (i.note ? ` (${i.note})` : '') : '';
+		return i ? itemLabel(i) : '';
 	}
 </script>
 
@@ -399,39 +372,13 @@
 	{/if}
 	Each cell is a verdict: what the implementation claims, checked against the evidence its own run reached.
 </p>
-{#if err}<p class="error">{err}</p>{/if}
 {#each unpublished as u (u.id)}
 	<p class="muted">{u.title}: not published yet ({u.reason})</p>
 {/each}
 {#each failed as f (f)}<p class="error">{f}</p>{/each}
 <LoadErrors {srcs} />
 
-<div class="row" role="tablist">
-	<button
-		role="tab"
-		class={{ on: mode === 'matrix' }}
-		aria-selected={mode === 'matrix'}
-		onclick={() => setMode('matrix')}
-	>
-		Matrix
-	</button>
-	<button
-		role="tab"
-		class={{ on: mode === 'compare' }}
-		aria-selected={mode === 'compare'}
-		onclick={() => setMode('compare')}
-	>
-		Compare A / B
-	</button>
-	<button
-		role="tab"
-		class={{ on: mode === 'multi' }}
-		aria-selected={mode === 'multi'}
-		onclick={() => setMode('multi')}
-	>
-		N versions
-	</button>
-</div>
+<Tabs tabs={TABS} value={mode} onpick={setMode} />
 
 <p class="legend muted">
 	{#each VERDICTS as st (st)}<span class="state"><span class="tile small s-{st}">{GLYPH[st]}</span>{st}</span>{/each}
@@ -459,8 +406,8 @@
 	</dd>
 {/snippet}
 
-{#snippet impl(name: string, id: string)}
-	{#if source}{name}{:else}<a class="flink" href={implementationHref(id)}>{name}</a>{/if}
+{#snippet impl(name: string, s: Source)}
+	{#if source}{name}{:else}<a class="flink" href={sourceHref(s.index)}>{name}</a>{/if}
 {/snippet}
 
 {#snippet rollup(t: Map<string, number>)}
@@ -488,8 +435,8 @@
 		</a>{/if}
 {/snippet}
 
-{#if !loaded}
-	{#if !err}<p class="muted">loading…</p>{/if}
+{#if !loading.value}
+	<LoadState of={loading} />
 {:else if srcs.length === 0}
 	{#if !failed.length}<p class="muted">No source on this matrix is published yet.</p>{/if}
 {:else if mode === 'matrix'}
@@ -558,7 +505,7 @@
 					<tr>
 						<th class="feat" rowspan="2">feature</th>
 						{#each spans as sp, j (j)}<th class="span" colspan={sp.n}>
-								{@render impl(sp.name, sp.id)}
+								{@render impl(sp.name, sp.s)}
 							</th>{/each}
 					</tr>
 					<tr>
@@ -577,7 +524,7 @@
 						<th class="feat">feature</th>
 						{#each columns as c (columnId(c))}<th>
 								<span class="colhead">
-									{@render impl(c.name, c.s.index.id)}{@render kept(c)}{@render rollup(
+									{@render impl(c.name, c.s)}{@render kept(c)}{@render rollup(
 										tally(c, countable(atFeatures), atVs[c.k])
 									)}
 								</span>
@@ -815,14 +762,9 @@
 		</section>
 	{/if}
 {:else if mode === 'compare'}
-	<div class="row">
-		<span>A</span>
-		<VersionPicker name="a" {items} value={url.get('a')} onpick={(k) => url.set({ a: k })} />
-		<span>B</span>
-		<VersionPicker name="b" {items} value={url.get('b')} onpick={(k) => url.set({ b: k })} />
-	</div>
+	<PickPair {items} {url} />
 	<p class="muted">
-		Cells whose verdict or proving cases changed between {itemLabel(url.get('a'))} and {itemLabel(url.get('b'))}.
+		Cells whose verdict or proving cases changed between {labelOf(url.get('a'))} and {labelOf(url.get('b'))}.
 	</p>
 	<div data-testid="delta-table">
 		<VirtualTable
@@ -846,38 +788,12 @@
 		</VirtualTable>
 	</div>
 {:else}
-	<div class="row">
-		<button
-			onclick={() =>
-				url.set({
-					v:
-						items
-							.filter((i) => i.release)
-							.map((i) => i.key)
-							.join(',') ||
-						(items.at(-1)?.key ?? null)
-				})}
-		>
-			all releases
-		</button>
-		<span>add</span>
-		<VersionPicker
-			name="add"
-			{items}
-			value={null}
-			onpick={(k) =>
-				url.set({
-					v: [...new Set([...multiKeys, k])]
-						.sort((x, y) => ((dateOf(x) ?? '') < (dateOf(y) ?? '') ? -1 : 1))
-						.join(',')
-				})}
-		/>
-	</div>
+	<PickList {items} keys={multiKeys} {url} />
 	<div class="scroll">
 		<table class="matrix">
 			<thead>
 				<tr>
-					<th class="feat">feature</th><th>column</th>{#each multiKeys as k (k)}<th>{itemLabel(k)}</th>{/each}
+					<th class="feat">feature</th><th>column</th>{#each multiKeys as k (k)}<th>{labelOf(k)}</th>{/each}
 				</tr>
 			</thead>
 			<tbody>
@@ -886,8 +802,8 @@
 						<tr>
 							<th>{f.title}</th>
 							<td>{c.title}</td>
-							{#each multiKeys as k (k)}
-								{const st = $derived(valueAt(c, f.id, versionAt(c.s, dateOf(k))))}
+							{#each multiVs as { key, vs } (key)}
+								{const st = $derived(valueAt(c, f.id, vs[c.k]))}
 								<td><span class="state"><Verdict v={st} none="–" /></span></td>
 							{/each}
 						</tr>

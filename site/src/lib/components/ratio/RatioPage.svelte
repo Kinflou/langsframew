@@ -3,18 +3,19 @@
 	// a logarithmic scale, then a table of the benchmarks with a column each. In the URL, `ref` is the reference's name,
 	// `part` the benchmarks shown, `v` the versions, `<source>:<label>` each, and `show=values` has the benchmarks' numbers
 	// in place of their ratios.
-	import { onMount } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import Tip from '#lib/components/shared/Tip.svelte';
 	import { UrlState } from '#lib/url.svelte.ts';
+	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
 	import VersionPicker from '#lib/components/shared/VersionPicker.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import type { Comparison, RatioKind } from '#lib/dataset.ts';
 	import { RATIOS } from '#lib/kinds.ts';
-	import { under } from '#lib/links.ts';
-	import { errText, loadManifest } from '#lib/load.ts';
+	import { seriesHref, under } from '#lib/links.ts';
+	import { loadManifest } from '#lib/load.ts';
+	import { Loading } from '#lib/loading.svelte.ts';
 	import { openSource, type Source } from '#lib/source.svelte.ts';
 	import { fmtNum, fmtUnit } from '#lib/format.ts';
 	import { pickItems } from '#lib/pick.ts';
@@ -36,23 +37,17 @@
 	let comparison = $state<Comparison | null>(null);
 	/** Its published sources, by id. */
 	let srcs = $state<Record<string, Source<RatioKind>>>({});
-	let loaded = $state(false);
-	let err = $state('');
-	onMount(async () => {
-		try {
-			const m = await loadManifest();
-			const c = m.comparisons.find((c) => c.id === id && c.kind === kind);
-			if (!c) throw new Error(`no ${kind} comparison "${id}" in the manifest`);
-			comparison = c;
-			const ids = new Set(sidesOf(c).map((s) => s.source));
-			const ok = m.sources.filter((s) => ids.has(s.id) && s.status === 'ok');
-			srcs = Object.fromEntries(
-				await Promise.all(ok.map(async (s) => [s.id, await openSource(s.id, kind)] as const))
-			);
-			loaded = true;
-		} catch (e) {
-			err = errText(e);
-		}
+	const loading = new Loading(async () => {
+		const m = await loadManifest();
+		const c = m.comparisons.find((c) => c.id === id && c.kind === kind);
+		if (!c) throw new Error(`no ${kind} comparison "${id}" in the manifest`);
+		comparison = c;
+		const ids = new Set(sidesOf(c).map((s) => s.source));
+		const ok = m.sources.filter((s) => ids.has(s.id) && s.status === 'ok');
+		srcs = Object.fromEntries(
+			await Promise.all(ok.map(async (s) => [s.id, await openSource(s.id, kind)] as const))
+		);
+		return true;
 	});
 
 	/** The versions the URL names, by source; the newest where it names none. */
@@ -72,7 +67,9 @@
 	$effect(() => {
 		for (const [sid, s] of Object.entries(srcs)) void s.loadVersion(versions[sid]);
 	});
-	let ready = $derived(loaded && Object.entries(srcs).every(([sid, s]) => (void s.rev, s.hasVersion(versions[sid]))));
+	let ready = $derived(
+		!!loading.value && Object.entries(srcs).every(([sid, s]) => (void s.rev, s.hasVersion(versions[sid])))
+	);
 	const pickVersion = (sid: string, label: string) =>
 		url.set({ v: [...new Map(picked).set(sid, label)].map((x) => x.join(':')).join(',') });
 
@@ -228,7 +225,7 @@
 		return {
 			ratio,
 			value: written(own.value),
-			href: under(`/${kind}/${s.index.id}/?s=${encodeURIComponent(s.seriesKey(own.i))}`),
+			href: seriesHref(s, [own.i]),
 			tip: [fmtRatio(ratio), name, of(i, own.value), of(ref, over.value)].join('\n')
 		};
 	}
@@ -255,10 +252,8 @@
 	<a href={under('/ratio/')}>Ratios</a> / <a href={under(RATIOS[kind].path)}>{RATIOS[kind].label}</a>
 </p>
 <h1>{comparison?.title ?? id}</h1>
-{#if err}
-	<p class="error">{err}</p>
-{:else if !loaded}
-	<p class="muted">loading…</p>
+{#if !loading.value}
+	<LoadState of={loading} />
 {:else}
 	<p class="lead" data-testid="ratio-lead">
 		{#if ends.length}

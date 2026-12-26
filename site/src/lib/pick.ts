@@ -1,6 +1,19 @@
-import type { PickItem } from './components/shared/VersionPicker.svelte';
 import type { Metric } from './dataset.ts';
 import type { Source } from './source.svelte.ts';
+
+/** A version as a `VersionPicker` lists it. */
+export interface PickItem {
+	/** The value written to the URL. */
+	key: string;
+	label: string;
+	date: string;
+	commit: string;
+	release: boolean;
+	cycle: string;
+	repoUrl: string;
+	/** Extra text, e.g. the source on a combined matrix. */
+	note?: string;
+}
 
 export function pickItems(s: Source, prefix = '', note?: string): PickItem[] {
 	return s.index.versions.map((v) => ({
@@ -13,6 +26,22 @@ export function pickItems(s: Source, prefix = '', note?: string): PickItem[] {
 		repoUrl: s.index.repo_url,
 		note
 	}));
+}
+
+export const itemLabel = (i: PickItem) => i.label + (i.note ? ` (${i.note})` : '');
+
+/** The versions a comparison starts with: the newest, and the release before it, or the version before when there is none. */
+export function firstPair(items: PickItem[]) {
+	const b = items.at(-1)?.key ?? null;
+	const release = items.findLast((i) => i.release && i.key !== b);
+	return { a: release?.key ?? items.at(-2)?.key ?? b, b };
+}
+
+/** The versions an N-versions view starts with: the releases and the newest, or two of the newest five when there are none. */
+export function firstList(items: PickItem[]) {
+	const releases = items.filter((i) => i.release);
+	const list = new Set([...(releases.length ? releases : items.slice(-5).slice(0, 1)), ...items.slice(-1)]);
+	return [...list].map((i) => i.key).join(',') || null;
 }
 
 export const SERIES = [

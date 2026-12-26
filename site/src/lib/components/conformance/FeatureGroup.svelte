@@ -7,7 +7,7 @@
 	import type { Source } from '#lib/source.svelte.ts';
 	import { shortDate } from '#lib/format.ts';
 	import {
-		changesOf, columnId, columnsOf, countable, flagsAt, listedAt, matrixHref, parentsIn, provenOf, tally, titleIn,
+		changesIn, columnId, columnsOf, countable, flagsAt, listedAt, matrixHref, parentsIn, provenOf, tally, titleIn,
 		totalOf, valueAt, VERDICTS, type Catalog, type Column
 	} from '#lib/conformance.ts';
 
@@ -41,16 +41,7 @@
 		].join(', ');
 
 	// Every verdict change, newest first; a feature's first listing isn't one.
-	let changes = $derived.by(() => {
-		const out = columns.flatMap((c) =>
-			members.flatMap((feat) =>
-				changesOf(c, feat)
-					.filter((x) => x.from !== undefined)
-					.map((x) => ({ ...x, c, feat, date: c.s.index.versions[x.vi].date }))
-			)
-		);
-		return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-	});
+	let changes = $derived(changesIn(columns, members).filter((x) => x.from !== undefined));
 	const FIRST = 50;
 	let all = $state(false);
 	// Until every version is loaded, a change may be dated late or missing.

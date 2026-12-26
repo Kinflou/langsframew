@@ -10,6 +10,7 @@
 	import type { Source } from '#lib/source.svelte.ts';
 	import { fmtAxis, fmtPct, fmtUnit, unitLabel } from '#lib/format.ts';
 	import { inGroup, MAX_SERIES, SERIES, freeSlot, pickItems } from '#lib/pick.ts';
+	import { ChartRange } from '#lib/range.svelte.ts';
 	import type { Ctx } from './SourcePage.svelte';
 	import { UrlState } from '#lib/url.svelte.ts';
 
@@ -26,9 +27,8 @@
 	const xLabel = (x: number) => versions[Math.round(x)]?.label ?? '';
 
 	// Chart state in the URL (shareable; back/forward work): `?s=` the series
-	// (keys, or `.<index>` when the keys would make a long URL), `?x=` the
-	// visible range as `<from label>..<to label>`.
-	const url = new UrlState(['s', 'x']);
+	// (keys, or `.<index>` when the keys would make a long URL), `?x=` the range.
+	const url = new UrlState(['s']);
 	const byKey = new Map(metrics.map((_, i) => [S.seriesKey(i), i]));
 	function decodeS(v: string | null): number[] {
 		if (v === null) return metrics.slice(0, 3).map((_, i) => i);
@@ -68,62 +68,9 @@
 		url.set({ s: encodeS(next) });
 	}
 
-	let filtered = $derived.by(() => {
-		const t = ctx.text.toLowerCase();
-		const g = ctx.group;
-		const out: number[] = [];
-		metrics.forEach((m, i) => {
-			if (!inGroup(m.group, g)) return;
-			if (t && !S.nameOf(m).toLowerCase().includes(t)) return;
-			out.push(i);
-		});
-		return out;
-	});
+	let filtered = $derived(S.matching(ctx.group, ctx.text));
 
-	// The visible range starts on the newest cycle (loaded with the page).
-	const newest = S.index.cycles.length - 1;
-	// With chosen versions, the default range widens to take them all in.
-	function defaultRange(): [number, number] {
-		const [lo, hi] = src.chartRange(newest);
-		const m = ctx.marked;
-		return m.length ? clampR(Math.min(lo, ...m), Math.max(hi, ...m)) : [lo, hi];
-	}
-	const clampR = (lo: number, hi: number): [number, number] => [
-		Math.max(0, lo),
-		Math.min(versions.length - 1, Math.max(hi, lo + 1))
-	];
-	let range = $derived.by<[number, number]>(() => {
-		const x = url.get('x');
-		const m = x?.match(/^(.+)\.\.(.+)$/);
-		const lo = m ? src.byLabel.get(m[1]) : undefined;
-		const hi = m ? src.byLabel.get(m[2]) : undefined;
-		return lo !== undefined && hi !== undefined && hi > lo ? clampR(lo, hi) : defaultRange();
-	});
-	let rangeSel = $derived.by(() => {
-		const [lo, hi] = range;
-		if (lo === 0 && hi === Math.max(1, versions.length - 1) && url.get('x') !== null) return 'all';
-		for (let ci = 0; ci < S.index.cycles.length; ci++) {
-			const [a, b] = src.chartRange(ci);
-			if (a === lo && b === hi) return String(ci);
-		}
-		return 'zoom';
-	});
-	$effect(() => {
-		void src.loadRange(range[0], range[1]);
-	});
-	function setX(lo: number, hi: number) {
-		const [a, b] = defaultRange();
-		url.set({ x: lo === a && hi === b ? null : `${versions[lo].label}..${versions[hi].label}` });
-	}
-	function setRange(v: string) {
-		if (v === 'all') setX(0, Math.max(1, versions.length - 1));
-		else if (v !== 'zoom') setX(...src.chartRange(Number(v)));
-	}
-	function onrange(lo: number, hi: number) {
-		const r = clampR(lo, hi);
-		if (r[0] === range[0] && r[1] === range[1]) return;
-		setX(r[0], r[1]);
-	}
+	const range = new ChartRange(S, () => ctx.marked);
 
 	let ys = $derived((void src.rev, selected.map(([i]) => src.columns[i].slice() as (number | null)[])));
 	let spreads = $derived((void src.rev, selected.map(([i]) => src.spreads[i]?.slice() ?? null)));
@@ -160,12 +107,11 @@
 	let stepsErr = $state('');
 	function loadSteps() {
 		if (!bench?.steps) return;
-		const metricOf = new Map(metrics.map((m, i) => [`${m.key}\u0000${m.metric}`, i]));
 		fetchData<{ steps: IndexStep[] }>(bench.steps).then(
 			(f) => {
 				const by = new Map<number, Step[]>();
 				for (const s of f.steps) {
-					const i = metricOf.get(`${s.bench}\u0000${s.metric}`);
+					const i = S.find(s.bench, s.metric);
 					if (i === undefined) continue;
 					const entry = s.entry === null ? undefined : bench.ledger?.[s.entry];
 					const step = {
@@ -191,7 +137,7 @@
 		(byMetric.get(i) ?? []).filter((s) => s.v >= lo && s.v <= hi);
 	let steps = $derived.by(() => {
 		const out: Step[] = [];
-		for (const i of filtered) out.push(...stepsOf(i, range[0], range[1]));
+		for (const i of filtered) out.push(...stepsOf(i, ...range.shown));
 		return out.sort((x, y) => y.v - x.v || Math.abs(y.pct) - Math.abs(x.pct));
 	});
 	const DOT: Record<Status, { color: string; fill: boolean }> = {
@@ -200,7 +146,7 @@
 		improvement: { color: '--good', fill: false }
 	};
 	let dots = $derived<Dot[]>(
-		selected.flatMap(([i], s) => stepsOf(i, range[0], range[1]).map((st) => ({ x: st.v, s, ...DOT[st.status] })))
+		selected.flatMap(([i], s) => stepsOf(i, ...range.shown).map((st) => ({ x: st.v, s, ...DOT[st.status] })))
 	);
 	let counts = $derived({
 		unexplained: steps.filter((s) => s.status === 'unexplained').length,
@@ -247,7 +193,7 @@
 </script>
 
 <div class="row">
-	<RangeSelect cycles={src.index.cycles} value={rangeSel} onpick={setRange} />
+	<RangeSelect cycles={src.index.cycles} value={range.selected} onpick={range.pick} />
 	<span class="muted">
 		{#if pins.length}Solid lines: the chosen versions, their points ringed.{' '}{/if}{#if src.spreads.some((x) => x)}Shaded
 			bands: the run-to-run spread.{' '}{/if}Drag on the chart to zoom, double-click to reset; click a point to
@@ -266,8 +212,8 @@
 		{pins}
 		{dots}
 		{spreads}
-		xRange={range}
-		{onrange}
+		xRange={range.shown}
+		onrange={range.zoom}
 		yLabel={unitLabel(unit)}
 		{fmtY}
 		{fmtV}

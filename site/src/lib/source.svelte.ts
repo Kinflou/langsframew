@@ -1,6 +1,7 @@
 // A source as the pages read it: its index, and its values as their chunks load.
 import { SvelteMap } from 'svelte/reactivity';
 import type { Chunk, Indexes, Kind, Metric, Shards, Value } from './dataset.ts';
+import { inGroup } from './pick.ts';
 import { errText, fetchData, loadManifest } from './load.ts';
 
 /**
@@ -146,6 +147,25 @@ export class Source<K extends Kind = Kind> {
 	/** A row's name: the key, with the metric when it isn't the plain instruction count or the source has several. */
 	nameOf(m: Metric): string {
 		return this.multiMetric || m.metric !== 'instructions' ? `${m.key} · ${m.metric}` : m.key;
+	}
+	private places: Map<string, number> | null = null;
+	/** Where `key`'s metric of that name is in the index. */
+	find(key: string, metric: string): number | undefined {
+		this.places ??= new Map(this.index.metrics.map((m, i) => [`${m.key}\u0000${m.metric}`, i]));
+		return this.places.get(`${key}\u0000${metric}`);
+	}
+	/** Where the metrics are that are in `group` and have `text` in their name. */
+	matching(group: string, text: string, name = (m: Metric) => this.nameOf(m)): number[] {
+		const t = text.toLowerCase();
+		return this.index.metrics.flatMap((m, i) =>
+			inGroup(m.group, group) && (!t || name(m).toLowerCase().includes(t)) ? [i] : []
+		);
+	}
+	/** Metric `i`'s newest loaded value, and its version. */
+	newest(i: number): { v: Value; vi: number } | null {
+		void this.rev;
+		const vi = this.columns[i].findLastIndex((v) => v !== undefined && v !== null);
+		return vi < 0 ? null : { v: this.columns[i][vi]!, vi };
 	}
 	latest() {
 		return this.index.versions.length - 1;

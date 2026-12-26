@@ -34,6 +34,13 @@ export const byType = (components: ComponentInfo[]) =>
 		.map((g) => ({ ...g, list: components.filter((c) => c.type === g.type) }))
 		.filter((g) => g.list.length);
 
+/** The kinds whose page has a choice of metrics on its chart, `?s=`. */
+export const CHARTED: ReadonlySet<Kind> = new Set(['bench', 'size', 'compile', 'coverage']);
+
+/** A source's own page; a conformance source's is one implementation, a column per target. */
+export const sourcePath = (s: { kind: Kind; id: string }) =>
+	`/${s.kind === 'conformance' ? 'implementation' : s.kind}/${s.id}/` as const;
+
 /** A feature's page, or its group's: an id's segments are path segments (`/conformance/wire/closures/upvalue-capture/`). */
 export const featurePath = (matrix: string, feature: string) =>
 	`/conformance/${matrix}/${feature.split('/').map(encodeURIComponent).join('/')}/` as const;

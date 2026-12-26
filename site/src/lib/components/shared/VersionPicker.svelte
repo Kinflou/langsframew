@@ -1,21 +1,7 @@
-<script lang="ts" module>
-	export interface PickItem {
-		/** The value written to the URL. */
-		key: string;
-		label: string;
-		date: string;
-		commit: string;
-		release: boolean;
-		cycle: string;
-		repoUrl: string;
-		/** Extra text, e.g. the source on a combined matrix. */
-		note?: string;
-	}
-</script>
-
 <script lang="ts">
 	import { shortCommit, shortDate } from '#lib/format.ts';
 	import { mark } from '#lib/perf.ts';
+	import type { PickItem } from '#lib/pick.ts';
 
 	let {
 		items,
