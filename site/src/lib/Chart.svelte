@@ -81,6 +81,8 @@
 	let sig = '';
 	let applying = false;
 	let theme = $state(0);
+	/** Whether this chart has drawn data; `firstDraw` is the page's first, for the budget test. */
+	let drawn = false;
 
 	const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
 
@@ -285,12 +287,14 @@
 						drawMarks(u);
 						drawPins(u);
 						drawDots(u);
-						if (!firstDraw && u.data[0]?.length) {
+						if (drawn || !u.data[0]?.length) return;
+						drawn = true;
+						if (!firstDraw) {
 							firstDraw = true;
 							mark('chart-rendered');
 							(window as unknown as { __chartRendered: number }).__chartRendered = performance.now();
-							onrendered?.();
 						}
+						onrendered?.();
 					}
 				],
 				setScale: [

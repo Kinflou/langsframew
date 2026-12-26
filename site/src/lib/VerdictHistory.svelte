@@ -7,7 +7,7 @@
 		regressed: 'var(--critical)',
 		partial: 'var(--warning)',
 		ignored: 'var(--neutral)',
-		unsupported: 'var(--serious)'
+		unsupported: 'var(--critical)'
 	};
 </script>
 
@@ -114,7 +114,7 @@
 				<line x1={PL} x2={W - PR} y1={y(c)} y2={y(c)} stroke="var(--grid)" />
 				<text x={PL - 4} y={y(c) + 3} text-anchor="end">{Math.round(c)}</text>
 			{/each}
-			{#each layers as l (l.k)}<polygon points={l.points} fill={l.fill} stroke="var(--surface-1)" stroke-width="1" />{/each}
+			{#each layers as l (l.k)}<polygon points={l.points} fill={l.fill} stroke={l.k === 'regressed' ? 'var(--warning)' : 'var(--surface-1)'} stroke-width="1" />{/each}
 			{#if at !== null}<line class="at" x1={x(at)} x2={x(at)} y1={PT} y2={H - PB} />{/if}
 			{#if hover !== null && hover !== at}<line class="hover" x1={x(hover)} x2={x(hover)} y1={PT} y2={H - PB} />{/if}
 			{#if n}
