@@ -218,7 +218,9 @@
 	/** The cell's fuzz and bench keys' files: fuzz at the version its checks read, bench at the newest. */
 	let cellEvLocs = $state<{ fuzz: Record<string, Location>; bench: Record<string, Location> }>({ fuzz: {}, bench: {} });
 	let cellShardFor = $state('');
+	let cellErr = $state('');
 	$effect(() => {
+		cellErr = '';
 		if (!cell) return;
 		const s = cell.col.s,
 			vi = atVs[cell.col.k];
@@ -226,30 +228,37 @@
 		const key = `${s.index.id}/${vi}/${cell.col.subject}/${cell.feat}`;
 		const { subject } = cell.col,
 			feat = cell.feat;
-		s.shard<ConfShard>(vi).then((sh) => {
-			cellShard = sh.subjects?.[subject]?.[feat] ?? null;
-			cellAgainst = sh.against?.[subject] ?? null;
-			cellRole = sh.roles?.[subject] ?? null;
-			cellParts = sh.parts?.[subject]?.[feat] ?? null;
-			cellLocs = sh.locations ?? {};
-			cellShardFor = key;
-			cellEvLocs = { fuzz: {}, bench: {} };
-			const ev = s.index.evidence;
-			for (const kind of ['fuzz', 'bench'] as const) {
-				const id = ev?.[kind];
-				if (!id) continue;
-				loadSource(id).then(
-					async (e) => {
-						const at = kind === 'fuzz' && sh.evidence?.fuzz ? e.index.versions.findIndex((v) => v.id === sh.evidence.fuzz) : e.latest();
-						if (at < 0) return;
-						const locs = await locationsAt(e, at);
-						if (cellShardFor === key) cellEvLocs[kind] = locs;
-					},
-					() => {}
-				);
-			}
-		});
+		// Another cell or version was picked since: this one's shard is no longer wanted.
+		let current = true;
+		s.shard<ConfShard>(vi).then(
+			(sh) => {
+				if (!current) return;
+				cellShard = sh.subjects?.[subject]?.[feat] ?? null;
+				cellAgainst = sh.against?.[subject] ?? null;
+				cellRole = sh.roles?.[subject] ?? null;
+				cellParts = sh.parts?.[subject]?.[feat] ?? null;
+				cellLocs = sh.locations ?? {};
+				cellShardFor = key;
+				cellEvLocs = { fuzz: {}, bench: {} };
+				const ev = s.index.evidence;
+				for (const kind of ['fuzz', 'bench'] as const) {
+					const id = ev?.[kind];
+					if (!id) continue;
+					loadSource(id).then(
+						async (e) => {
+							const at = kind === 'fuzz' && sh.evidence?.fuzz ? e.index.versions.findIndex((v) => v.id === sh.evidence.fuzz) : e.latest();
+							if (at < 0) return;
+							const locs = await locationsAt(e, at);
+							if (cellShardFor === key) cellEvLocs[kind] = locs;
+						},
+						() => {}
+					);
+				}
+			},
+			(e) => current && (cellErr = errText(e))
+		);
 		s.loadAll(); // the timeline needs every version
+		return () => (current = false);
 	});
 	let timeline = $derived(cell ? changesOf(cell.col, cell.feat) : []);
 
@@ -265,12 +274,14 @@
 	let shardsAB = $state<{ key: string; a: (ConfShard | null)[]; b: (ConfShard | null)[] } | null>(null);
 	$effect(() => {
 		if (mode !== 'compare') return;
+		let current = true;
 		const key = JSON.stringify([aVs, bVs]);
 		const get = (s: Source, v: number | null) => (v === null ? Promise.resolve(null) : s.shard<ConfShard>(v));
 		const ss = srcs;
 		const av = aVs,
 			bv = bVs;
-		Promise.all([Promise.all(ss.map((s, k) => get(s, av[k]))), Promise.all(ss.map((s, k) => get(s, bv[k])))]).then(([a, b]) => (shardsAB = { key, a, b }));
+		Promise.all([Promise.all(ss.map((s, k) => get(s, av[k]))), Promise.all(ss.map((s, k) => get(s, bv[k])))]).then(([a, b]) => current && (shardsAB = { key, a, b }));
+		return () => (current = false);
 	});
 	let diffs = $derived.by(() => {
 		if (mode !== 'compare') return [];
@@ -359,7 +370,7 @@
 
 {#snippet rollup(t: Map<string, number>)}
 	<span class="rollup" title={[...t].map(([k, v]) => `${v} ${k === 'none' ? 'not listed' : k}`).join(', ')}>
-		<span class="bar">{#each Object.entries(VERDICT_FILL) as [k, fill] (k)}{#if t.get(k)}<i style:background={fill} style:flex-grow={t.get(k)}></i>{/if}{/each}</span>
+		<span class="bar">{#each Object.entries(VERDICT_FILL) as [k, fill] (k)}{#if t.get(k)}<i class:regressed={k === 'regressed'} style:background={fill} style:flex-grow={t.get(k)}></i>{/if}{/each}</span>
 		{provenOf(t)}/{totalOf(t)}
 	</span>
 {/snippet}
@@ -493,7 +504,9 @@
 					<button onclick={() => url.set({ cell: null })}>close</button>
 				</span>
 			</div>
-			{#if cellShardFor !== key}
+			{#if cellErr}
+				<p class="error">{cellErr}</p>
+			{:else if cellShardFor !== key}
 				<p class="muted">loading…</p>
 			{:else if !cellShard && cellRole && s.index.roles?.[cellRole] && !s.index.roles[cellRole].features.includes(cell.feat)}
 				{@const role = s.index.roles[cellRole]}
@@ -742,6 +755,10 @@
 	}
 	.bar i {
 		flex-basis: 0;
+	}
+	/* Ringed as its tile is: unsupported is the same red. */
+	.bar .regressed {
+		border: 2px solid var(--warning);
 	}
 	.at {
 		position: sticky;

@@ -11,7 +11,7 @@
 		const v = vi;
 		src.shard<T>(v).then(
 			(d) => v === vi && (data = d),
-			(e) => (err = errText(e))
+			(e) => v === vi && (err = errText(e))
 		);
 	});
 </script>

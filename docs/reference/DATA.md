@@ -173,8 +173,7 @@ A comparison is one page with every side on it; a reader can pick another side
 as the reference there. Each kind has an area of its own, which lists its
 comparisons at `/ratio/<kind>/` and has their pages at `/ratio/<kind>/<id>/`:
 "Benchmark ratios" (`bench`), "Size ratios" (`size`) and "Compile ratios"
-(`compile`). `/ratio/` has all three, and `/ratio/<id>/`, the address before
-there were kinds, leads to the comparison's page.
+(`compile`). `/ratio/` has all three.
 
 Compile times are compared by the whole build, `total`, with the crates below
 it: a mean over crates would count a small one as much as a large one. Compare

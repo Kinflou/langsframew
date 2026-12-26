@@ -69,16 +69,6 @@ test('the entrance has a section per kind, whose heading opens its list', async 
 	await expect(page).toHaveURL(new RegExp(`/${present[0].path}$`));
 });
 
-test("a comparison's old address leads to its page, with what it picked", async ({ page }) => {
-	test.skip(!benches.length, 'no comparison');
-	const [{ id, title, sources }] = benches;
-	const ref = `ref=${encodeURIComponent(sources[0].name)}`;
-	await page.goto(`ratio/${id}/?${ref}`);
-	await expect(page).toHaveURL(new RegExp(`/ratio/bench/${id}/\\?ref=`));
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
-	await expect(sides(page).locator('tr.ref')).toContainText(sources[0].name);
-});
-
 // The card's ratios are the collector's, the page's its own: they must agree.
 for (const c of comparisons) {
 	test(`${c.id}: its page has each side's ratio as its card does, the lowest first`, async ({ page }) => {
