@@ -59,7 +59,6 @@
 	--delta-bad: #b42323;
 }
 
-
 * {
 	box-sizing: border-box;
 }
@@ -67,7 +66,11 @@ body {
 	margin: 0;
 	background: var(--page);
 	color: var(--text-primary);
-	font: 14px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+	font:
+		14px/1.45 system-ui,
+		-apple-system,
+		'Segoe UI',
+		sans-serif;
 }
 a {
 	color: var(--link);

@@ -76,13 +76,19 @@ for (const c of comparisons) {
 		const card = page.locator(`[data-comparison="${c.id}"] [data-side]`);
 		await expect(card).toHaveCount(c.sources.length);
 		await expect(card.first().locator('.ratio')).toHaveText(/\d×$/);
-		const said = await card.evaluateAll((xs) => xs.map((x) => [x.getAttribute('data-side'), x.querySelector('.ratio')?.textContent?.trim()]));
+		const said = await card.evaluateAll((xs) =>
+			xs.map((x) => [x.getAttribute('data-side'), x.querySelector('.ratio')?.textContent?.trim()])
+		);
 		expect(said.map(([, r]) => number(r!))).toEqual(said.map(([, r]) => number(r!)).sort((a, b) => a - b));
 
 		await page.goto(`${pathOf(c)}${c.id}/`);
 		const rows = sides(page).locator('tbody tr:not(.ref)');
 		await expect(rows).toHaveCount(c.sources.length);
-		expect(await rows.evaluateAll((xs) => xs.map((x) => [x.getAttribute('data-side'), x.querySelector('td.num')?.textContent?.trim()]))).toEqual(said);
+		expect(
+			await rows.evaluateAll((xs) =>
+				xs.map((x) => [x.getAttribute('data-side'), x.querySelector('td.num')?.textContent?.trim()])
+			)
+		).toEqual(said);
 		await expect(sides(page).locator('tr.ref')).toContainText(`${c.against.name} compared with`);
 		// A column per side after the benchmark's name, and a version per source.
 		await expect(table(page).locator('thead th')).toHaveCount(c.sources.length + 2);
@@ -107,7 +113,8 @@ test('a part of the benchmarks, and another side as the reference', async ({ pag
 
 	// The other way round, a ratio is its inverse.
 	const other = c!.sources[c!.sources.length - 1].name;
-	const ratio = async (side: string) => number(await sides(page).locator(`[data-side="${side}"] td.num`).first().innerText());
+	const ratio = async (side: string) =>
+		number(await sides(page).locator(`[data-side="${side}"] td.num`).first().innerText());
 	const before = await ratio(other);
 	await page.getByLabel('compared with').selectOption(other);
 	await expect(sides(page).locator('tr.ref')).toContainText(other);
@@ -123,7 +130,9 @@ test('with many parts, a menu picks one instead of a column each', async ({ page
 	expect((await listed(page)).filter((b) => !b.startsWith('suite3/'))).toEqual([]);
 });
 
-test("a comparison within one source matches what its patterns' wildcards stand for, at one version", async ({ page }) => {
+test("a comparison within one source matches what its patterns' wildcards stand for, at one version", async ({
+	page
+}) => {
 	const within = comparisons.find((c) => c.id === 'route');
 	test.skip(!within, 'not the synthetic dataset');
 	await page.goto('ratio/bench/route/');
@@ -156,7 +165,9 @@ test('pointing at a ratio, or focusing it, says what it is of', async ({ page })
 	await expect(lines).toHaveText(tip);
 });
 
-test('with many sides a cell has the ratio or the instructions: a click switches it, the header all of them', async ({ page }) => {
+test('with many sides a cell has the ratio or the instructions: a click switches it, the header all of them', async ({
+	page
+}) => {
 	test.skip(!comparisons.some((c) => c.id === 'suites'), 'not the synthetic dataset');
 	await page.goto('ratio/bench/suites/');
 	const cells = table(page).locator('td[data-tip]');
@@ -209,12 +220,17 @@ test('sizes are compared too, per target', async ({ page }) => {
 	await expect(page).toHaveURL(/\/size\/syn-size\/\?s=/);
 });
 
-test("compile times are compared by the whole build, which comes first in the table", async ({ page }) => {
+test('compile times are compared by the whole build, which comes first in the table', async ({ page }) => {
 	test.skip(!comparisons.some((c) => c.id === 'features'), 'not the synthetic dataset');
 	await page.goto('ratio/compile/features/');
 	const lead = page.getByTestId('ratio-lead');
-	await expect(lead).toContainText(/Without crate-0 takes [\d.]+× the build time of All of it, for the whole build\./);
-	const first = table(page).locator('tbody tr', { has: page.locator('th') }).first();
+	await expect(lead).toContainText(
+		/Without crate-0 takes [\d.]+× the build time of All of it, for the whole build\./,
+		{ useInnerText: true }
+	);
+	const first = table(page)
+		.locator('tbody tr', { has: page.locator('th') })
+		.first();
 	await expect(first.locator('th')).toHaveText('total');
 	const [ratio] = (await first.locator('td[data-tip]').getAttribute('data-tip'))!.split('\n');
 	await expect(lead).toContainText(ratio);
@@ -241,7 +257,12 @@ test('a source reported per target has a column for each, at one version', async
 	await page.goto('bench/syn-bench-ts/');
 	await page.getByRole('tab', { name: 'Targets' }).click();
 	await expect(grid.locator('thead th')).toHaveText(['benchmark', 'no target', 'aarch64-linux']);
-	await expect(grid.locator('tbody tr', { has: page.locator('td.num') }).first().locator('td.num')).toHaveText([/^[\d,]+$/, /^[\d,]+$/]);
+	await expect(
+		grid
+			.locator('tbody tr', { has: page.locator('td.num') })
+			.first()
+			.locator('td.num')
+	).toHaveText([/^[\d,]+$/, /^[\d,]+$/]);
 
 	// A source without targets has no such tab.
 	await page.goto('bench/syn-bench/');

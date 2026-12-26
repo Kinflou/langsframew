@@ -10,7 +10,11 @@ export default defineConfig(
 	svelte.configs.recommended,
 	{
 		languageOptions: {
-			parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname, extraFileExtensions: ['.svelte'] }
+			parserOptions: {
+				projectService: true,
+				tsconfigRootDir: import.meta.dirname,
+				extraFileExtensions: ['.svelte']
+			}
 		},
 		rules: {
 			// `npm run check` reports undefined names, and knows the DOM's and Svelte's.

@@ -1,0 +1,8 @@
+.svelte-kit/
+build/
+playwright-report/
+static/
+test-results/
+package-lock.json
+# Prose is wrapped by hand, as in the rest of the repository.
+*.md

@@ -60,10 +60,12 @@ export interface ComponentInfo {
 }
 /** The declared components by type, libraries first; `id` is the group's anchor on /component/. */
 export const byType = (components: ComponentInfo[]) =>
-	([
-		{ id: 'libraries', label: 'Libraries', type: 'library' },
-		{ id: 'binaries', label: 'Binaries', type: 'binary' }
-	] as const)
+	(
+		[
+			{ id: 'libraries', label: 'Libraries', type: 'library' },
+			{ id: 'binaries', label: 'Binaries', type: 'binary' }
+		] as const
+	)
 		.map((g) => ({ ...g, list: components.filter((c) => c.type === g.type) }))
 		.filter((g) => g.list.length);
 /** The kinds of comparison, each an area of its own under `/ratio/`: a list at `path`, and a page per comparison below it. */
@@ -259,7 +261,10 @@ export function locTitle(loc: Location): string {
 export const whyText = (l: Lowered) => l.why.map((w) => (w.key ? `${w.key}: ${w.reason}` : w.reason)).join(', ');
 /** A claim's flags (DATA.md "Verdicts"), in legend order: the mark beside its verdict, and what it says. */
 export const FLAGS = {
-	contradicted: { glyph: '!', text: 'the claim and its evidence disagree: claimed supported with failing tests, or against its parts' },
+	contradicted: {
+		glyph: '!',
+		text: 'the claim and its evidence disagree: claimed supported with failing tests, or against its parts'
+	},
 	weakened: { glyph: '−', text: 'still proven, by fewer tests than the version before' },
 	premature: { glyph: '»', text: 'claimed for a feature newer than the version it was checked against' },
 	'out-of-role': { glyph: '/', text: "claimed for a feature outside the column's role" }
@@ -342,7 +347,8 @@ export const under = (path: string) => `${resolve('/')}${path.replace(/^\//, '')
 /** A conformance source's own page: one implementation, a column per target. */
 export const implementationHref = (source: string) => under(`/implementation/${source}/`);
 /** A feature's page: its id's segments are path segments (`/conformance/wire/closures/upvalue-capture/`). */
-export const featureHref = (matrix: string, feature: string) => under(`/conformance/${matrix}/${feature.split('/').map(encodeURIComponent).join('/')}/`);
+export const featureHref = (matrix: string, feature: string) =>
+	under(`/conformance/${matrix}/${feature.split('/').map(encodeURIComponent).join('/')}/`);
 
 /** Fetch a path relative to the dataset root, once. */
 export function fetchData<T>(path: string): Promise<T> {
@@ -383,7 +389,12 @@ export function loadMembers(c: ComponentInfo): Promise<Record<string, string[]>>
 export function parseSubject(subject: string) {
 	const m = /^(.*)\[(.*)\]$/.exec(subject);
 	if (!m) return { name: subject, axes: [] as [string, string][] };
-	return { name: m[1], axes: m[2].split(',').map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)] as [string, string]) };
+	return {
+		name: m[1],
+		axes: m[2]
+			.split(',')
+			.map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)] as [string, string])
+	};
 }
 
 /**
@@ -406,7 +417,8 @@ export class Source {
 
 	constructor(index: Index) {
 		this.index = index;
-		this.multiMetric = index.kind !== 'fuzz' && index.kind !== 'ci' && new Set(index.metrics.map((m) => m.metric)).size > 1;
+		this.multiMetric =
+			index.kind !== 'fuzz' && index.kind !== 'ci' && new Set(index.metrics.map((m) => m.metric)).size > 1;
 		const n = index.versions.length;
 		this.columns = index.metrics.map(() => new Array<Value | undefined>(n));
 		this.spreads = index.metrics.map(() => null);
@@ -527,7 +539,8 @@ export async function loadSource(id: string): Promise<Source> {
 		p = loadManifest().then(async (m) => {
 			const s = m.sources.find((x) => x.id === id);
 			if (!s) throw new Error(`no source "${id}" in the manifest`);
-			if (s.status !== 'ok' || !s.index) throw new Error(`"${s.title}" isn't published yet: ${s.reason ?? 'no reason given'}`);
+			if (s.status !== 'ok' || !s.index)
+				throw new Error(`"${s.title}" isn't published yet: ${s.reason ?? 'no reason given'}`);
 			return new Source(await fetchData<Index>(s.index));
 		});
 		p.catch(() => sources.delete(id));
@@ -539,7 +552,8 @@ export async function loadSource(id: string): Promise<Source> {
 /** An error as a page shows it. */
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** Whether a metric or family of `group` is in `filter`: that group or one under it; '' is every group. */
-export const inGroup = (group: string | null, filter: string) => !filter || group === filter || !!group?.startsWith(filter + '/');
+export const inGroup = (group: string | null, filter: string) =>
+	!filter || group === filter || !!group?.startsWith(filter + '/');
 
 export function shortCommit(c: string) {
 	return c.slice(0, 8);
@@ -559,7 +573,8 @@ export function fmtNum(v: Value | undefined): string {
 export function betterOf(m: Metric, kind: Kind): 'higher' | 'lower' | null {
 	if (m.better !== undefined) return m.better;
 	if (m.type !== 'number') return null;
-	if (kind === 'coverage' || (kind === 'fuzz' && (m.metric === 'executions' || m.metric === 'corpus'))) return 'higher';
+	if (kind === 'coverage' || (kind === 'fuzz' && (m.metric === 'executions' || m.metric === 'corpus')))
+		return 'higher';
 	if (kind === 'fuzz' && (m.metric === 'seconds' || m.metric === 'cases')) return null;
 	return 'lower';
 }

@@ -59,10 +59,22 @@
 			.filter((x): x is number => x !== null)
 	);
 	// The metrics reported per target; `targets` in the URL is the one shown, `of` its version.
-	let perTarget = $derived([...new Set((src?.index.metrics ?? []).flatMap((m) => (m.target ? [m.metric.slice(0, -m.target.length - 1)] : [])))]);
+	let perTarget = $derived([
+		...new Set(
+			(src?.index.metrics ?? []).flatMap((m) => (m.target ? [m.metric.slice(0, -m.target.length - 1)] : []))
+		)
+	]);
 	let shown = $derived(perTarget.find((m) => m === url.get('targets')) ?? perTarget[0]);
 	let of = $derived(idx(url.get('of')) ?? src?.latest() ?? 0);
-	let mode = $derived(url.get('a') !== null || url.get('b') !== null ? 'compare' : url.get('v') !== null ? 'multi' : url.get('targets') !== null && perTarget.length ? 'targets' : 'chart');
+	let mode = $derived(
+		url.get('a') !== null || url.get('b') !== null
+			? 'compare'
+			: url.get('v') !== null
+				? 'multi'
+				: url.get('targets') !== null && perTarget.length
+					? 'targets'
+					: 'chart'
+	);
 
 	// Anything referenced from the URL gets its chunk (and the opened one its shard).
 	$effect(() => {
@@ -91,7 +103,11 @@
 			const aa = a ?? (rel.length ? rel.at(-1)! : Math.max(0, last - 1));
 			url.set({ a: label(aa), b: label(b ?? last), v: null, targets: null, of: null });
 		} else {
-			const pick = vs.length ? vs : src.releaseIdx.length ? [...src.releaseIdx, last] : [Math.max(0, last - 4), last];
+			const pick = vs.length
+				? vs
+				: src.releaseIdx.length
+					? [...src.releaseIdx, last]
+					: [Math.max(0, last - 4), last];
 			url.set({ a: null, b: null, v: [...new Set(pick)].map(label).join(','), targets: null, of: null });
 		}
 	}
@@ -107,10 +123,22 @@
 		url.set({ v: cur.join(',') });
 	}
 	function removeVersion(l: string) {
-		url.set({ v: (url.get('v') ?? '').split(',').filter((x) => x && x !== l).join(',') || null });
+		url.set({
+			v:
+				(url.get('v') ?? '')
+					.split(',')
+					.filter((x) => x && x !== l)
+					.join(',') || null
+		});
 	}
 
-	let ctx = $derived<Ctx>({ at, open: (vi) => url.set({ at: label(vi) }), marked: mode === 'multi' ? vs : [], group, text });
+	let ctx = $derived<Ctx>({
+		at,
+		open: (vi) => url.set({ at: label(vi) }),
+		marked: mode === 'multi' ? vs : [],
+		group,
+		text
+	});
 </script>
 
 <svelte:head><title>{heading}{src ? `: ${src.index.title}` : ''} · {page.data.site.title}</title></svelte:head>
@@ -118,25 +146,47 @@
 <h1>{heading}{src ? `: ${src.index.title}` : ''}</h1>
 {#if src}
 	<p class="secondary">
-		<a href={src.index.repo_url}>{src.index.repo}</a> · <a class="mono" href="{src.index.repo_url}/blob/{src.index.branch}/{src.index.path}">{src.index.branch}:{src.index.path}</a> ·
+		<a href={src.index.repo_url}>{src.index.repo}</a> ·
+		<a class="mono" href="{src.index.repo_url}/blob/{src.index.branch}/{src.index.path}">
+			{src.index.branch}:{src.index.path}
+		</a>
+		·
 		{src.index.versions.length} versions, {src.index.metrics.length} series
 	</p>
 {/if}
 {#if err}<p class="error">{err}</p>{/if}
 
 <div class="row" role="tablist">
-	<button role="tab" class:on={mode === 'chart'} aria-selected={mode === 'chart'} onclick={() => setMode('chart')}>History</button>
-	<button role="tab" class:on={mode === 'compare'} aria-selected={mode === 'compare'} onclick={() => setMode('compare')} data-testid="tab-compare"
-		>Compare A / B</button
+	<button role="tab" class:on={mode === 'chart'} aria-selected={mode === 'chart'} onclick={() => setMode('chart')}>
+		History
+	</button>
+	<button
+		role="tab"
+		class:on={mode === 'compare'}
+		aria-selected={mode === 'compare'}
+		onclick={() => setMode('compare')}
+		data-testid="tab-compare"
 	>
-	<button role="tab" class:on={mode === 'multi'} aria-selected={mode === 'multi'} onclick={() => setMode('multi')}>N versions</button>
+		Compare A / B
+	</button>
+	<button role="tab" class:on={mode === 'multi'} aria-selected={mode === 'multi'} onclick={() => setMode('multi')}>
+		N versions
+	</button>
 	{#if perTarget.length}
-		<button role="tab" class:on={mode === 'targets'} aria-selected={mode === 'targets'} onclick={() => setMode('targets')}>Targets</button>
+		<button
+			role="tab"
+			class:on={mode === 'targets'}
+			aria-selected={mode === 'targets'}
+			onclick={() => setMode('targets')}
+		>
+			Targets
+		</button>
 	{/if}
 </div>
 
 <div class="row">
-	<label>group
+	<label>
+		group
 		<select bind:value={group}>
 			<option value="">all</option>
 			{#each groups as g (g)}<option value={g}>{g}</option>{/each}
@@ -165,7 +215,8 @@
 {:else if mode === 'targets'}
 	<div class="row">
 		{#if perTarget.length > 1}
-			<label>metric
+			<label>
+				metric
 				<select value={shown} onchange={(e) => url.set({ targets: e.currentTarget.value })}>
 					{#each perTarget as m (m)}<option value={m}>{m}</option>{/each}
 				</select>
@@ -182,7 +233,9 @@
 			<span>add</span>
 			<VersionPicker name="add" {items} value={null} onpick={addVersion} />
 			{#each vs as v (v)}
-				<span class="chip">{label(v)} <button aria-label="remove {label(v)}" onclick={() => removeVersion(label(v))}>×</button></span>
+				<span class="chip">
+					{label(v)} <button aria-label="remove {label(v)}" onclick={() => removeVersion(label(v))}>×</button>
+				</span>
 			{/each}
 		</div>
 	{/if}
@@ -201,8 +254,11 @@
 			<button onclick={() => url.set({ at: null })}>close</button>
 		</div>
 		<p class="secondary">
-			{shortDate(v.date)} · measured <a class="mono" href="{src.index.repo_url}/commit/{v.commit}">{shortCommit(v.commit)}</a>
-			{#if v.id !== v.commit}· published <a class="mono" href="{src.index.repo_url}/commit/{v.id}">{shortCommit(v.id)}</a>{/if}
+			{shortDate(v.date)} · measured
+			<a class="mono" href="{src.index.repo_url}/commit/{v.commit}">{shortCommit(v.commit)}</a>
+			{#if v.id !== v.commit}· published <a class="mono" href="{src.index.repo_url}/commit/{v.id}">
+					{shortCommit(v.id)}
+				</a>{/if}
 			{#if v.run}· <a href={v.run}>run</a>{/if}
 			{#if v.toolchain}· <span class="mono">{v.toolchain}</span>{/if}
 		</p>

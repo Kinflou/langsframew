@@ -34,7 +34,9 @@
 				</div>
 				<Sparkline values={c.spark} label="{c.sparkLabel}, newest cycle" />
 				<div class="muted small">{c.sparkLabel}, newest cycle</div>
-				{#if c.badge}<div class="state small">{#if c.badge.cls}<span class="swatch {c.badge.cls}"></span>{/if}{c.badge.text}</div>{/if}
+				{#if c.badge}<div class="state small">
+						{#if c.badge.cls}<span class="swatch {c.badge.cls}"></span>{/if}{c.badge.text}
+					</div>{/if}
 			{:else if !err}
 				<div class="muted">loading…</div>
 			{/if}

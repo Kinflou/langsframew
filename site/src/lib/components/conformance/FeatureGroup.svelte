@@ -3,10 +3,14 @@
 	// each column's newest verdict on each, their counts, and how they moved.
 	import Flags from './Flags.svelte';
 	import Verdict from './Verdict.svelte';
-	import { changesOf, columnId, columnsOf, countable, flagsAt, listedAt, matrixHref, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Catalog, type Column } from '#lib/conformance.ts';
+	import {
+		changesOf, columnId, columnsOf, countable, flagsAt, listedAt, matrixHref, parentsIn, provenOf, tally, titleIn,
+		totalOf, valueAt, type Catalog, type Column
+	} from '#lib/conformance.ts';
 	import { VERDICTS, featureHref, shortDate, type Source } from '#lib/data.svelte.ts';
 
-	let { matrix, catalog, members, srcs }: { matrix: string; catalog: Catalog; members: string[]; srcs: Source[] } = $props();
+	let { matrix, catalog, members, srcs }: { matrix: string; catalog: Catalog; members: string[]; srcs: Source[] } =
+		$props();
 
 	// Named as on the matrix, then those with a claim about any of them.
 	let columns = $derived(columnsOf(srcs).filter((c) => members.some((id) => c.rows.has(id))));
@@ -25,7 +29,10 @@
 		return countable(members.map((id) => ({ id, retired: catalog[id].retired, parts: parents.has(id) })));
 	});
 	const restOf = (t: Map<string, number>) =>
-		[...VERDICTS.filter((v) => v !== 'proven' && t.has(v)).map((v) => `${t.get(v)} ${v}`), ...(t.has('none') ? [`${t.get('none')} not listed`] : [])].join(', ');
+		[
+			...VERDICTS.filter((v) => v !== 'proven' && t.has(v)).map((v) => `${t.get(v)} ${v}`),
+			...(t.has('none') ? [`${t.get('none')} not listed`] : [])
+		].join(', ');
 
 	// Every verdict change, newest first; a feature's first listing isn't one.
 	let changes = $derived.by(() => {
@@ -50,24 +57,40 @@
 		<div class="scroll">
 			<table class="claims" data-testid="group-support">
 				<thead>
-					<tr><th>feature</th>{#each live as c (columnId(c))}<th>{c.title}<div class="muted small">{c.s.index.versions[c.s.latest()].label}</div></th>{/each}</tr>
+					<tr>
+						<th>feature</th>{#each live as c (columnId(c))}<th>
+								{c.title}
+								<div class="muted small">{c.s.index.versions[c.s.latest()].label}</div>
+							</th>{/each}
+					</tr>
 				</thead>
 				<tbody>
 					<tr class="total">
 						<th>{counted.length} {counted.length === 1 ? 'feature' : 'features'}</th>
 						{#each live as c (columnId(c))}
 							{@const t = tally(c, counted, c.s.latest())}
-							<td>{provenOf(t)} of {totalOf(t)} proven<div class="muted small">{restOf(t)}</div></td>
+							<td>
+								{provenOf(t)} of {totalOf(t)} proven
+								<div class="muted small">{restOf(t)}</div>
+							</td>
 						{/each}
 					</tr>
 					{#each shown as id (id)}
 						{@const f = catalog[id]}
 						<tr>
 							<th class:part={f.parent}>
-								<a href={featureHref(matrix, id)}>{titleOf(id)}</a>{#if f.optional || f.retired}{' '}<span class="muted small">{f.retired ? 'retired' : 'optional'}</span>{/if}
+								<a href={featureHref(matrix, id)}>
+									{titleOf(id)}
+								</a>{#if f.optional || f.retired}{' '}<span class="muted small">
+										{f.retired ? 'retired' : 'optional'}
+									</span>{/if}
 							</th>
 							{#each live as c (columnId(c))}
-								<td><a class="state" href={matrixHref(matrix, c, id)}><Verdict v={now(c, id)} /><Flags flags={flagsAt(c, id, c.s.latest())} /></a></td>
+								<td>
+									<a class="state" href={matrixHref(matrix, c, id)}>
+										<Verdict v={now(c, id)} /><Flags flags={flagsAt(c, id, c.s.latest())} />
+									</a>
+								</td>
 							{/each}
 						</tr>
 					{/each}
@@ -101,7 +124,9 @@
 					</li>
 				{/each}
 			</ol>
-			{#if !all && changes.length > FIRST}<button onclick={() => (all = true)}>show all {changes.length}</button>{/if}
+			{#if !all && changes.length > FIRST}<button onclick={() => (all = true)}>
+					show all {changes.length}
+				</button>{/if}
 		{:else}
 			<p class="muted">No verdict has changed.</p>
 		{/if}

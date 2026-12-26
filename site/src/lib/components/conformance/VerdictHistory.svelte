@@ -78,7 +78,12 @@
 		if (!d || !pts.length) return;
 		e.preventDefault();
 		const cur = pts.findIndex((p) => p.vi === at);
-		const next = cur >= 0 ? pts[cur + d] : d > 0 ? pts.find((p) => p.vi > (at ?? -1)) : pts.findLast((p) => p.vi < (at ?? n));
+		const next =
+			cur >= 0
+				? pts[cur + d]
+				: d > 0
+					? pts.find((p) => p.vi > (at ?? -1))
+					: pts.findLast((p) => p.vi < (at ?? n));
 		if (next) onpick(next.vi);
 	}
 	let shown = $derived(hover ?? at);
@@ -87,8 +92,13 @@
 
 <figure>
 	<figcaption>
-		<span>{title}{#each axes as [k, v] (k)}{' '}<span class="axis" title="{k}: {v}">{v}</span>{/each}</span>
-		<span class="muted">{#if shown !== null && shownCounts}{provenOf(shownCounts)}/{totalOf(shownCounts)} proven at {versions[shown].label}{/if}</span>
+		<span>
+			{title}{#each axes as [k, v] (k)}{' '}<span class="axis" title="{k}: {v}">{v}</span>{/each}
+		</span>
+		<span class="muted">
+			{#if shown !== null && shownCounts}{provenOf(shownCounts)}/{totalOf(shownCounts)} proven at {versions[shown]
+					.label}{/if}
+		</span>
 	</figcaption>
 	<div class="plot" bind:clientWidth={W}>
 		<svg
@@ -114,9 +124,20 @@
 				<line x1={PL} x2={W - PR} y1={y(c)} y2={y(c)} stroke="var(--grid)" />
 				<text x={PL - 4} y={y(c) + 3} text-anchor="end">{Math.round(c)}</text>
 			{/each}
-			{#each layers as l (l.k)}<polygon points={l.points} fill={l.fill} stroke={l.k === 'regressed' ? 'var(--warning)' : 'var(--surface-1)'} stroke-width="1" />{/each}
+			{#each layers as l (l.k)}<polygon
+					points={l.points}
+					fill={l.fill}
+					stroke={l.k === 'regressed' ? 'var(--warning)' : 'var(--surface-1)'}
+					stroke-width="1"
+				/>{/each}
 			{#if at !== null}<line class="at" x1={x(at)} x2={x(at)} y1={PT} y2={H - PB} />{/if}
-			{#if hover !== null && hover !== at}<line class="hover" x1={x(hover)} x2={x(hover)} y1={PT} y2={H - PB} />{/if}
+			{#if hover !== null && hover !== at}<line
+					class="hover"
+					x1={x(hover)}
+					x2={x(hover)}
+					y1={PT}
+					y2={H - PB}
+				/>{/if}
 			{#if n}
 				<text x={x(lo)} y={H - 3}>{versions[lo].label}</text>
 				{#if n - 1 > lo}<text x={x(n - 1)} y={H - 3} text-anchor="end">{versions[n - 1].label}</text>{/if}

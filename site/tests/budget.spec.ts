@@ -41,7 +41,9 @@ async function open(page: Page, path: string, chart: boolean) {
 	});
 	await page.goto(path);
 	if (chart) {
-		await page.waitForFunction(() => (window as unknown as { __chartRendered?: number }).__chartRendered !== undefined);
+		await page.waitForFunction(
+			() => (window as unknown as { __chartRendered?: number }).__chartRendered !== undefined
+		);
 		// What the page started fetching before the chart was drawn, by its own clock: what it fetches
 		// after (a bench source's steps) can't delay the chart, however soon after it starts.
 		const urls = await page.evaluate(() => {
@@ -51,7 +53,9 @@ async function open(page: Page, path: string, chart: boolean) {
 		fetched = urls.flatMap((u) => dataPath(u) ?? []);
 	} else await page.waitForLoadState('networkidle');
 	rendered = true;
-	const fcp = await page.evaluate(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity);
+	const fcp = await page.evaluate(
+		() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? Infinity
+	);
 	const bytes = [...new Set(fetched)].reduce((n, p) => n + gzipSize(p), 0);
 	return { fcp, bytes, files: fetched.length };
 }
@@ -77,7 +81,9 @@ const pages: [string, string, boolean][] = [
 for (const [name, path, chart] of pages) {
 	test(`${name}: first paint and initial data`, async ({ page }) => {
 		const r = await open(page, path, chart);
-		console.log(`${name}: FCP ${r.fcp.toFixed(0)} ms, initial data ${(r.bytes / 1024).toFixed(1)} KB gzip in ${r.files} files`);
+		console.log(
+			`${name}: FCP ${r.fcp.toFixed(0)} ms, initial data ${(r.bytes / 1024).toFixed(1)} KB gzip in ${r.files} files`
+		);
 		expect(r.fcp).toBeLessThan(FCP_MS);
 		expect(r.bytes).toBeLessThan(cardPages(name) ? CARDS_BYTES : DATA_BYTES);
 	});
@@ -93,7 +99,9 @@ const compares: [string, (typeof ok)[number] | undefined][] = [
 for (const [kind, src] of compares) {
 	test(`${kind}: switching compare A or B`, async ({ page }) => {
 		test.skip(!src, `no ${kind} source`);
-		const index = JSON.parse(readFileSync(new URL(src!.index!, DATA), 'utf8')) as { versions: { label: string; release: string | null }[] };
+		const index = JSON.parse(readFileSync(new URL(src!.index!, DATA), 'utf8')) as {
+			versions: { label: string; release: string | null }[];
+		};
 		const vs = index.versions;
 		const releases = vs.filter((v) => v.release).map((v) => v.label);
 		const latest = vs.at(-1)!.label;
@@ -109,13 +117,21 @@ for (const [kind, src] of compares) {
 		const times: number[] = [];
 		for (const [side, label] of picks) {
 			await page.locator(`[data-picker="${side}"]`).click();
-			const opt = page.locator('[role="listbox"] [role="option"]', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`) }).first();
+			const opt = page
+				.locator('[role="listbox"] [role="option"]', {
+					hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`)
+				})
+				.first();
 			if (!(await opt.count())) {
 				await page.locator('[role="listbox"] input[type="checkbox"]').check();
 			}
 			await page.evaluate(() => performance.clearMeasures('compare-switch'));
 			await opt.click();
-			const d = await page.waitForFunction(() => performance.getEntriesByName('compare-switch')[0]?.duration, undefined, { timeout: 5000 });
+			const d = await page.waitForFunction(
+				() => performance.getEntriesByName('compare-switch')[0]?.duration,
+				undefined,
+				{ timeout: 5000 }
+			);
 			times.push(await d.jsonValue());
 		}
 		console.log(`${kind} compare switch: ${times.map((t) => t.toFixed(1)).join(', ')} ms`);

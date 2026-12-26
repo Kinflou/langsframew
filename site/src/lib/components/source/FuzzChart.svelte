@@ -16,7 +16,9 @@
 	const xs = versions.map((_, i) => i);
 	const xLabel = (x: number) => versions[Math.round(x)]?.label ?? '';
 
-	const targets = [...new Set(metrics.filter((m) => m.type === 'number' && m.key !== 'proptest').map((m) => m.key))].sort();
+	const targets = [
+		...new Set(metrics.filter((m) => m.type === 'number' && m.key !== 'proptest').map((m) => m.key))
+	].sort();
 	const kinds = ['executions', 'corpus', 'findings', 'seconds'].filter((k) => metrics.some((m) => m.metric === k));
 	const properties = metrics.map((m, i) => [m, i] as const).filter(([m]) => m.type === 'verdict');
 	const rowOf = new Map(metrics.map((m, i) => [`${m.key}\u0000${m.metric}`, i]));
@@ -71,7 +73,13 @@
 		const lo = Math.max(0, Math.floor(range[0])),
 			hi = Math.min(versions.length - 1, Math.ceil(range[1]));
 		const vs = Array.from({ length: hi - lo + 1 }, (_, k) => lo + k);
-		return { vs, rows: properties.map(([m, i]) => ({ name: m.key.replace(/^proptest\//, ''), vals: vs.map((v) => src.columns[i][v]) })) };
+		return {
+			vs,
+			rows: properties.map(([m, i]) => ({
+				name: m.key.replace(/^proptest\//, ''),
+				vals: vs.map((v) => src.columns[i][v])
+			}))
+		};
 	});
 	const unit = (k: string) => metrics.find((m) => m.metric === k)?.unit ?? k;
 	// Each target's file at the opened version, else the newest (DATA.md "Locations").
@@ -83,7 +91,8 @@
 </script>
 
 <div class="row">
-	<label>measure
+	<label>
+		measure
 		<select bind:value={kind}>
 			{#each kinds as k (k)}<option value={k}>{k}</option>{/each}
 		</select>
@@ -93,7 +102,17 @@
 </div>
 
 <div class="panel">
-	<Chart {xs} {ys} {series} {xLabel} {marks} xRange={range} {onrange} yLabel={unit(kind)} onpick={(x) => ctx.open(x)} />
+	<Chart
+		{xs}
+		{ys}
+		{series}
+		{xLabel}
+		{marks}
+		xRange={range}
+		{onrange}
+		yLabel={unit(kind)}
+		onpick={(x) => ctx.open(x)}
+	/>
 </div>
 
 <details open={targets.length <= 12}>
@@ -101,7 +120,12 @@
 	<div class="targets">
 		{#each shownTargets as t (t)}
 			<label>
-				<input type="checkbox" checked={t in slots} disabled={!(t in slots) && selected.length >= MAX_SERIES} onchange={() => toggle(t)} />
+				<input
+					type="checkbox"
+					checked={t in slots}
+					disabled={!(t in slots) && selected.length >= MAX_SERIES}
+					onchange={() => toggle(t)}
+				/>
 				{#if t in slots}<span class="swatch" style:background="var({SERIES[slots[t]]})"></span>{/if}
 				{t}
 				<FileLink loc={locs.of[t]} />
@@ -119,12 +143,17 @@
 		· {strip.vs.length} versions in the chart's range
 	</p>
 	<VerdictStrip
-		rows={strip.rows.map((r) => ({ name: r.name, cells: r.vals.map((v, k) => ({ v, vi: strip.vs[k], label: versions[strip.vs[k]].label })) }))}
+		rows={strip.rows.map((r) => ({
+			name: r.name,
+			cells: r.vals.map((v, k) => ({ v, vi: strip.vs[k], label: versions[strip.vs[k]].label }))
+		}))}
 		onpick={(vi) => ctx.open(vi)}
 	/>
 {/if}
 {#if ctx.at !== null}
-	<p class="muted small">cases at {versions[ctx.at].label}: {fmtNum(src.columns[rowOf.get('proptest\u0000cases') ?? -1]?.[ctx.at])}</p>
+	<p class="muted small">
+		cases at {versions[ctx.at].label}: {fmtNum(src.columns[rowOf.get('proptest\u0000cases') ?? -1]?.[ctx.at])}
+	</p>
 {/if}
 
 <style>

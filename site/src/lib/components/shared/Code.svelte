@@ -5,7 +5,11 @@
 	let { text, loc, cls = '' }: { text: string; loc?: Location | null; cls?: string } = $props();
 </script>
 
-{#if loc}<a class="loc" class:unpinned={!loc.pinned} href={loc.url} title={locTitle(loc)}><code class={cls}>{text}</code></a>{:else}<code class={cls}>{text}</code>{/if}
+{#if loc}<a class="loc" class:unpinned={!loc.pinned} href={loc.url} title={locTitle(loc)}>
+		<code class={cls}>{text}</code>
+	</a>{:else}<code class={cls}>
+		{text}
+	</code>{/if}
 
 <style>
 	.loc {

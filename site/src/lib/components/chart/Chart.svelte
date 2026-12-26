@@ -148,8 +148,16 @@
 			const flush = () => {
 				if (run.length) {
 					ctx.beginPath();
-					for (const i of run) ctx.lineTo(u.valToPos(i, 'x', true), u.valToPos((ys[i] as number) * (1 + sp[i]! / 2), 'y', true));
-					for (const i of run.reverse()) ctx.lineTo(u.valToPos(i, 'x', true), u.valToPos((ys[i] as number) * (1 - sp[i]! / 2), 'y', true));
+					for (const i of run)
+						ctx.lineTo(
+							u.valToPos(i, 'x', true),
+							u.valToPos((ys[i] as number) * (1 + sp[i]! / 2), 'y', true)
+						);
+					for (const i of run.reverse())
+						ctx.lineTo(
+							u.valToPos(i, 'x', true),
+							u.valToPos((ys[i] as number) * (1 - sp[i]! / 2), 'y', true)
+						);
 					ctx.closePath();
 					ctx.fill();
 				}
@@ -182,7 +190,9 @@
 		const ph = 16 * dpr;
 		let lastEnd = Infinity;
 		// Right to left, so the newest label wins when two would overlap.
-		const xs = pins.map((p) => ({ p, x: Math.round(u.valToPos(p.x, 'x', true)) })).filter(({ x }) => x >= left && x <= left + width);
+		const xs = pins
+			.map((p) => ({ p, x: Math.round(u.valToPos(p.x, 'x', true)) }))
+			.filter(({ x }) => x >= left && x <= left + width);
 		xs.sort((a, b) => b.x - a.x);
 		for (const { x } of xs) {
 			ctx.strokeStyle = cssVar('--text-secondary');

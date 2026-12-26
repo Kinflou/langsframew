@@ -22,7 +22,9 @@
 			<Shard {src} {vi}>
 				{#snippet children(s: BenchShard)}
 					<VirtualTable rows={flat(s)} height={360}>
-						{#snippet header()}<tr><th>benchmark</th><th>metric</th><th class="num">value</th></tr>{/snippet}
+						{#snippet header()}<tr>
+								<th>benchmark</th><th>metric</th><th class="num">value</th>
+							</tr>{/snippet}
 						{#snippet row(r: { k: string; m: string; v: number | null })}
 							<tr><td title={r.k}>{r.k}</td><td>{r.m}</td><td class="num">{fmtNum(r.v)}</td></tr>
 						{/snippet}

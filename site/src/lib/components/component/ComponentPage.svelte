@@ -10,10 +10,19 @@
 	import Flags from '#lib/components/conformance/Flags.svelte';
 	import Verdict from '#lib/components/conformance/Verdict.svelte';
 	import FileLink from '#lib/components/shared/FileLink.svelte';
-	import { KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, openSource, errText, shortDate, under, type Claim, type ComponentInfo, type Kind, type Location, type Metric, type Source, type Value } from '#lib/data.svelte.ts';
-	import { catalogOf, columnId, columnsOf, countable, groupOf, listedAt, matrixHref, parentsIn, provenOf, tally, titleIn, totalOf, valueAt, type Column } from '#lib/conformance.ts';
+	import {
+		KINDS, featureHref, fmtUnit, kindLabel, loadManifest, loadMembers, openSource, errText, shortDate, under,
+		type Claim, type ComponentInfo, type Kind, type Location, type Metric, type Source, type Value
+	} from '#lib/data.svelte.ts';
+	import {
+		catalogOf, columnId, columnsOf, countable, groupOf, listedAt, matrixHref, parentsIn, provenOf, tally, titleIn,
+		totalOf, valueAt, type Column
+	} from '#lib/conformance.ts';
 
-	type ConfShard = { subjects: Record<string, Record<string, Pick<Claim, 'proven_by' | 'failing' | 'absent' | 'flags'>>>; locations?: Record<string, Location> };
+	type ConfShard = {
+		subjects: Record<string, Record<string, Pick<Claim, 'proven_by' | 'failing' | 'absent' | 'flags'>>>;
+		locations?: Record<string, Location>;
+	};
 	interface Feature {
 		id: string;
 		title: string;
@@ -28,7 +37,13 @@
 		rows: { key: string; at: (number | undefined)[] }[];
 	}
 	type Section =
-		| { kind: 'conformance'; id: string; matrix: string; cols: Column[]; groups: { name: string; feats: Feature[] }[] }
+		| {
+				kind: 'conformance';
+				id: string;
+				matrix: string;
+				cols: Column[];
+				groups: { name: string; feats: Feature[] }[];
+		  }
 		| { kind: Exclude<Kind, 'conformance'>; id: string; src: Source; tables: Table[] };
 
 	let { id }: { id: string } = $props();
@@ -73,7 +88,14 @@
 			.catch((e) => (err = errText(e)));
 	});
 
-	const ROW_LABEL: Record<string, string> = { bench: 'benchmark', fuzz: 'target', size: 'artifact', compile: 'crate', coverage: 'unit', ci: 'workflow' };
+	const ROW_LABEL: Record<string, string> = {
+		bench: 'benchmark',
+		fuzz: 'target',
+		size: 'artifact',
+		compile: 'crate',
+		coverage: 'unit',
+		ci: 'workflow'
+	};
 	const CHARTED = new Set(['bench', 'size', 'compile', 'coverage']); // pages with a `?s=` series selection
 
 	/** Per key, the metric index of each of its metrics. */
@@ -98,7 +120,13 @@
 		const shownParents = new Set([...have].map((id) => catalog[id]?.parent));
 		const feats = [...new Set([...Object.keys(catalog), ...have])]
 			.filter((id) => have.has(id))
-			.map((id): Feature => ({ id, title: titleIn(catalog, id), description: catalog[id]?.description ?? null, retired: catalog[id]?.retired ?? true, parts: shownParents.has(id) }))
+			.map((id): Feature => ({
+				id,
+				title: titleIn(catalog, id),
+				description: catalog[id]?.description ?? null,
+				retired: catalog[id]?.retired ?? true,
+				parts: shownParents.has(id)
+			}))
 			.sort((a, b) => Number(a.retired) - Number(b.retired));
 		// Grouped as on the matrix.
 		const parents = parentsIn(catalog);
@@ -108,7 +136,13 @@
 			if (!groups.has(g)) groups.set(g, []);
 			groups.get(g)!.push(f);
 		}
-		return { kind: 'conformance', id: `conformance:${matrix}`, matrix, cols, groups: [...groups].map(([name, feats]) => ({ name, feats })) };
+		return {
+			kind: 'conformance',
+			id: `conformance:${matrix}`,
+			matrix,
+			cols,
+			groups: [...groups].map(([name, feats]) => ({ name, feats }))
+		};
 	}
 
 	/** Any other kind: the source's rows, one table per set of metrics (fuzz targets apart from properties). */
@@ -130,11 +164,20 @@
 	// Features first, then the kinds in navigation order; sources in the manifest's order.
 	let sections = $derived.by(() => {
 		const out: Section[] = [];
-		const matrices = [...new Set(srcs.filter((s) => s.index.kind === 'conformance').map((s) => s.index.matrix ?? ''))];
-		for (const m of matrices) out.push(conformance(m, srcs.filter((s) => s.index.kind === 'conformance' && s.index.matrix === m)));
+		const matrices = [
+			...new Set(srcs.filter((s) => s.index.kind === 'conformance').map((s) => s.index.matrix ?? ''))
+		];
+		for (const m of matrices)
+			out.push(
+				conformance(
+					m,
+					srcs.filter((s) => s.index.kind === 'conformance' && s.index.matrix === m)
+				)
+			);
 		for (const k of KINDS)
 			if (k.kind !== 'conformance')
-				for (const s of srcs.filter((x) => x.index.kind === k.kind)) out.push({ kind: k.kind, id: s.index.id, src: s, tables: tables(s) });
+				for (const s of srcs.filter((x) => x.index.kind === k.kind))
+					out.push({ kind: k.kind, id: s.index.id, src: s, tables: tables(s) });
 		return out;
 	});
 
@@ -151,7 +194,8 @@
 		if (i === undefined) return null;
 		void s.rev;
 		const col = s.columns[i];
-		for (let vi = col.length - 1; vi >= 0; vi--) if (col[vi] !== undefined && col[vi] !== null) return { v: col[vi] as Value, vi };
+		for (let vi = col.length - 1; vi >= 0; vi--)
+			if (col[vi] !== undefined && col[vi] !== null) return { v: col[vi] as Value, vi };
 		return null;
 	}
 	function rowHref(s: Source, key: string, ms: string[]) {
@@ -160,7 +204,8 @@
 		const series = s.multiMetric ? ms.map((m) => `${key}~${m}`) : [key];
 		return `${base}?s=${series.map(encodeURIComponent).join(',')}`;
 	}
-	const metricOf = (s: Source, i: number | undefined): Metric | undefined => (i === undefined ? undefined : s.index.metrics[i]);
+	const metricOf = (s: Source, i: number | undefined): Metric | undefined =>
+		i === undefined ? undefined : s.index.metrics[i];
 </script>
 
 <svelte:head><title>{info?.title ?? id} · {page.data.site.title}</title></svelte:head>
@@ -181,7 +226,10 @@
 			{@const all = sec.groups.flatMap((g) => g.feats)}
 			<h2>Features and tests · <a href={under(`/conformance/${sec.matrix}/`)}>{sec.matrix}</a></h2>
 			<p class="muted">
-				{provenText(sec.cols, all)} at each source's newest version ({sec.cols.map((c) => `${c.s.index.title} ${c.s.index.versions[c.s.latest()].label}`).filter((x, k, a) => a.indexOf(x) === k).join(', ')}).
+				{provenText(sec.cols, all)} at each source's newest version ({sec.cols
+					.map((c) => `${c.s.index.title} ${c.s.index.versions[c.s.latest()].label}`)
+					.filter((x, k, a) => a.indexOf(x) === k)
+					.join(', ')}).
 			</p>
 			<div class="scroll">
 				<table class="claims">
@@ -190,7 +238,9 @@
 							<th>feature</th>
 							{#each sec.cols as c (columnId(c))}
 								<th title={c.s.index.title}>
-									{c.name}{#each c.axes as [k, v] (k)}{' '}<span class="axis" title={k}>{v}</span>{/each}
+									{c.name}{#each c.axes as [k, v] (k)}{' '}<span class="axis" title={k}>
+											{v}
+										</span>{/each}
 								</th>
 							{/each}
 						</tr>
@@ -198,11 +248,24 @@
 					<tbody>
 						{#each sec.groups as g (g.name)}
 							{#if sec.groups.length > 1}
-								<tr class="group"><th colspan={sec.cols.length + 1}>{g.name || '(no group)'} <span class="muted">· {provenText(sec.cols, g.feats)}</span></th></tr>
+								<tr class="group">
+									<th colspan={sec.cols.length + 1}>
+										{g.name || '(no group)'}
+										<span class="muted">· {provenText(sec.cols, g.feats)}</span>
+									</th>
+								</tr>
 							{/if}
 							{#each g.feats as f (f.id)}
 								<tr class:retired={f.retired}>
-									<td class="feat" title={[f.description, f.retired && 'retired: no longer in the catalog'].filter(Boolean).join('\n') || undefined}><a class="flink" href={featureHref(sec.matrix, f.id)}>{f.title}</a><div class="muted mono">{f.id}</div></td>
+									<td
+										class="feat"
+										title={[f.description, f.retired && 'retired: no longer in the catalog']
+											.filter(Boolean)
+											.join('\n') || undefined}
+									>
+										<a class="flink" href={featureHref(sec.matrix, f.id)}>{f.title}</a>
+										<div class="muted mono">{f.id}</div>
+									</td>
 									{#each sec.cols as c (columnId(c))}
 										{@const v = c.rows.has(f.id) ? valueAt(c, f.id, c.s.latest()) : undefined}
 										{@const claim = shards[c.s.index.id]?.subjects?.[c.subject]?.[f.id]}
@@ -210,7 +273,9 @@
 											{#if v === undefined}
 												<span class="muted">–</span>
 											{:else}
-												<a class="state" href={matrixHref(sec.matrix, c, f.id)}><Verdict v={v} /><Flags flags={Object.keys(claim?.flags ?? {})} /></a>
+												<a class="state" href={matrixHref(sec.matrix, c, f.id)}>
+													<Verdict {v} /><Flags flags={Object.keys(claim?.flags ?? {})} />
+												</a>
 												<Tests {claim} locs={shards[c.s.index.id]?.locations} />
 											{/if}
 										</td>
@@ -229,7 +294,9 @@
 			{#each sec.tables as t (t.metrics.join(','))}
 				<VirtualTable rows={t.rows} height={Math.min(420, 28 * (t.rows.length + 1) + 4)}>
 					{#snippet header()}
-						<tr><th>{t.label}</th>{#each t.metrics as m (m)}<th class="num">{m}</th>{/each}<th>version</th></tr>
+						<tr>
+							<th>{t.label}</th>{#each t.metrics as m (m)}<th class="num">{m}</th>{/each}<th>version</th>
+						</tr>
 					{/snippet}
 					{#snippet row(r: Table['rows'][number])}
 						{@const vals = r.at.map((i) => newest(s, i))}
@@ -242,7 +309,9 @@
 							{#each vals as x, k (k)}
 								{@const m = metricOf(s, r.at[k])}
 								<td class="num">
-									{#if x && m?.type === 'verdict'}<span class="state"><Verdict v={x.v} /></span>{:else}{fmtUnit(x?.v, m?.unit ?? null)}{/if}
+									{#if x && m?.type === 'verdict'}<span class="state">
+											<Verdict v={x.v} />
+										</span>{:else}{fmtUnit(x?.v, m?.unit ?? null)}{/if}
 								</td>
 							{/each}
 							<td class="muted">{vi >= 0 ? s.index.versions[vi].label : '–'}</td>

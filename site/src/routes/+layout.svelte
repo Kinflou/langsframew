@@ -3,12 +3,17 @@
 	import { page } from '$app/state';
 	import { afterNavigate } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { byType, type ComponentInfo, isRatioKind, type Kind, kindLabel, loadManifest, type Manifest, RATIOS, under } from '#lib/data.svelte.ts';
+	import {
+		byType, type ComponentInfo, isRatioKind, type Kind, kindLabel, loadManifest, type Manifest, RATIOS, under
+	} from '#lib/data.svelte.ts';
 
 	let { children } = $props();
 	let manifest = $state<Manifest | null>(null);
 	onMount(() => {
-		loadManifest().then((m) => (manifest = m), () => {});
+		loadManifest().then(
+			(m) => (manifest = m),
+			() => {}
+		);
 	});
 
 	type Item = { href: string; label: string; note?: string };
@@ -32,10 +37,18 @@
 			const matrices = [...new Set(sources.map((s) => s.matrix).filter((x) => x !== null))];
 			items = [
 				...matrices.map((x) => ({ href: `/conformance/${x}/`, label: x })),
-				...sources.map((s) => ({ href: `/implementation/${s.id}/`, label: s.title, note: s.status === 'ok' ? undefined : s.status }))
+				...sources.map((s) => ({
+					href: `/implementation/${s.id}/`,
+					label: s.title,
+					note: s.status === 'ok' ? undefined : s.status
+				}))
 			];
 		} else {
-			items = sources.map((s) => ({ href: `/${kind}/${s.id}/`, label: s.title, note: s.status === 'ok' ? undefined : s.status }));
+			items = sources.map((s) => ({
+				href: `/${kind}/${s.id}/`,
+				label: s.title,
+				note: s.status === 'ok' ? undefined : s.status
+			}));
 		}
 		return { label: kindLabel(kind), href: `/${kind}/`, items };
 	}
@@ -44,7 +57,9 @@
 	function column(m: Manifest, kind: Kind): Section {
 		if (!isRatioKind(kind)) return section(m, kind);
 		const { label, path } = RATIOS[kind];
-		const items = m.comparisons.filter((c) => c.kind === kind).map((c) => ({ href: `${path}${c.id}/`, label: c.title }));
+		const items = m.comparisons
+			.filter((c) => c.kind === kind)
+			.map((c) => ({ href: `${path}${c.id}/`, label: c.title }));
 		return { ...section(m, kind), below: items.length ? { label, href: path, items } : undefined };
 	}
 
@@ -71,7 +86,13 @@
 			});
 		for (const g of GROUPS) {
 			const kinds = g.kinds.filter((k) => m.sources.some((s) => s.kind === k));
-			const prefixes = kinds.flatMap((k) => (isRatioKind(k) ? [`/${k}/`, '/ratio/'] : k === 'conformance' ? ['/conformance/', '/implementation/'] : [`/${k}/`]));
+			const prefixes = kinds.flatMap((k) =>
+				isRatioKind(k)
+					? [`/${k}/`, '/ratio/']
+					: k === 'conformance'
+						? ['/conformance/', '/implementation/']
+						: [`/${k}/`]
+			);
 			const all = kinds.map((k) => column(m, k));
 			if (all.length === 1 && !all[0].below) {
 				const { label, href, items } = all[0];

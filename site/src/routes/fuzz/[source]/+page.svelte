@@ -30,7 +30,13 @@
 				{#snippet children(s: FuzzShard)}
 					<VirtualTable rows={Object.entries(s.targets ?? {})} height={300}>
 						{#snippet header()}
-							<tr><th>target</th><th class="num">executions</th><th class="num">corpus</th><th class="num">findings</th><th class="num">seconds</th><th>error</th></tr>
+							<tr>
+								<th>target</th><th class="num">executions</th><th class="num">corpus</th><th
+									class="num"
+								>
+									findings
+								</th><th class="num"> seconds </th><th>error</th>
+							</tr>
 						{/snippet}
 						{#snippet row([name, t]: [string, Target])}
 							<tr>

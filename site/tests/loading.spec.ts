@@ -5,8 +5,11 @@ interface Index {
 	steps: string | null;
 	versions: { label: string; shard: string }[];
 }
-const read = <T>(path: string) => JSON.parse(readFileSync(new URL(`../build/data/${path}`, import.meta.url), 'utf8')) as T;
-const sources = read<{ sources: { id: string; kind: string; title: string; status: string; index: string }[] }>('manifest.json')
+const read = <T>(path: string) =>
+	JSON.parse(readFileSync(new URL(`../build/data/${path}`, import.meta.url), 'utf8')) as T;
+const sources = read<{ sources: { id: string; kind: string; title: string; status: string; index: string }[] }>(
+	'manifest.json'
+)
 	.sources.filter((s) => s.status === 'ok')
 	.map((s) => ({ ...s, ...read<Index>(s.index) }));
 const conformance = sources.find((s) => s.kind === 'conformance' && s.versions.length > 1);
