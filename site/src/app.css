@@ -190,6 +190,19 @@ button.link {
 	z-index: 2;
 	background: var(--surface-2);
 }
+/* A table of verdicts, a column per implementation or version. */
+.matrix th,
+.matrix td {
+	padding: 2px 8px;
+	white-space: nowrap;
+}
+.matrix thead th {
+	vertical-align: bottom;
+}
+.matrix thead th:not(.pin),
+.matrix tbody td {
+	text-align: center;
+}
 /* A table of claims, a column per implementation or property. */
 .claims th,
 .claims td {

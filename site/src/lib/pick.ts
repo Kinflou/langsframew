@@ -30,6 +30,11 @@ export function pickItems(s: Source, prefix = '', note?: string): PickItem[] {
 
 export const itemLabel = (i: PickItem) => i.label + (i.note ? ` (${i.note})` : '');
 
+export function labelOf(items: PickItem[], key: string | null) {
+	const i = items.find((x) => x.key === key);
+	return i ? itemLabel(i) : '';
+}
+
 /** The versions a comparison starts with: the newest, and the release before it, or the version before when there is none. */
 export function firstPair(items: PickItem[]) {
 	const b = items.at(-1)?.key ?? null;

@@ -2,6 +2,7 @@
 import type { Feature, Flag, Lowered, Value } from './dataset.ts';
 import { under } from './links.ts';
 import { errText, loadManifest } from './load.ts';
+import { pickItems } from './pick.ts';
 import { loadSource, type Source } from './source.svelte.ts';
 
 /** A claim's verdict (DATA.md "Verdicts"), in legend order. */
@@ -106,6 +107,44 @@ export async function loadMatrix(matrix: string, init: (s: Source<'conformance'>
 	};
 }
 
+/** What a matrix's page shows, its releases and newest cycle loaded; of one source when `only` is given. */
+export async function openMatrix(matrix: string, only?: string) {
+	const { srcs, unpublished, failed, published } = await loadMatrix(matrix, (s) => s.loadInitial(), only);
+	const catalog = catalogOf(srcs);
+	return {
+		srcs,
+		unpublished,
+		failed,
+		published,
+		columns: columnsOf(srcs),
+		catalog,
+		rows: rowsOf(catalog),
+		/** Every source's versions, by date. */
+		items: srcs
+			.flatMap((s) => pickItems(s, `${s.index.id}:`, srcs.length > 1 ? s.index.title : undefined))
+			.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+	};
+}
+export type MatrixData = Awaited<ReturnType<typeof openMatrix>>;
+
+/** Each source's version when the one of `key` was published: its newest by then, or null without any. Its newest
+ * of all when no version has that key. */
+export function versionsAt({ srcs, items }: MatrixData, key: string | null) {
+	const date = items.find((i) => i.key === key)?.date;
+	return srcs.map((s) => {
+		const vi = date === undefined ? s.latest() : s.index.versions.findLastIndex((v) => v.date <= date);
+		return vi < 0 ? null : vi;
+	});
+}
+
+/** Loads the versions `vs` of `versionsAt`. */
+export function loadVersions({ srcs }: MatrixData, vs: (number | null)[]) {
+	srcs.forEach((s, k) => {
+		const vi = vs[k];
+		if (vi !== null) void s.loadVersion(vi);
+	});
+}
+
 /** Every subject of every source, in order; `keep` picks the keys (`<subject>/<feature>`) that count. */
 export function columnsOf(
 	srcs: Source<'conformance'>[],
@@ -140,6 +179,12 @@ export function columnsOf(
 /** A column's id: its key in a list, and the start of the matrix's `?cell=`. */
 export const columnId = (c: Column) => `${c.s.index.id}.${c.subject}`;
 
+/** A claim in the matrix's `?cell=`. */
+export const cellKey = (c: Column, feat: string) => `${columnId(c)}/${feat}`;
+
+/** A source's version in the matrix's `?at=`. */
+export const versionKey = (s: Source, vi: number) => `${s.index.id}:${s.index.versions[vi].label}`;
+
 /** A claim's verdict at version `vi`, or its `metric` row's value:
  * null when there is none, undefined while the version isn't loaded. */
 export function valueAt(c: Column, feat: string, vi: number | null, metric = 'verdict'): Value | undefined {
@@ -165,8 +210,8 @@ export const flagsAt = (c: Column, feat: string, vi: number | null) =>
 /** The matrix page with one claim open, at version `vi` or the newest. */
 export function matrixHref(matrix: string, c: Column, feat: string, vi?: number) {
 	const q = new URLSearchParams();
-	if (vi !== undefined) q.set('at', `${c.s.index.id}:${c.s.index.versions[vi].label}`);
-	q.set('cell', `${columnId(c)}/${feat}`);
+	if (vi !== undefined) q.set('at', versionKey(c.s, vi));
+	q.set('cell', cellKey(c, feat));
 	return `${under(`/conformance/${matrix}/`)}?${q}`;
 }
 
@@ -229,6 +274,48 @@ export function catalogOf(srcs: Source<'conformance'>[]): Catalog {
 
 /** A feature's title as plain text: a catalog's may have Markdown code spans. */
 export const titleIn = (catalog: Catalog, id: string) => (catalog[id]?.title ?? id).replaceAll('`', '');
+
+/** A feature as a matrix's row. */
+export interface Row {
+	id: string;
+	title: string;
+	description: string;
+	retired: boolean;
+	optional: boolean;
+	parent: string | null;
+	/** How many features it is a part of, one within the other. */
+	depth: number;
+	/** Whether it has parts, which its verdict comes from. */
+	parts: boolean;
+}
+
+/** The catalog's features, the retired last, with their parts below them (DATA.md "Composition"). */
+export function rowsOf(catalog: Catalog): Row[] {
+	const all = Object.entries(catalog).sort(([, a], [, b]) => Number(a.retired) - Number(b.retired));
+	const within = Map.groupBy(all, ([, f]) => (f.parent && catalog[f.parent] ? f.parent : null));
+	const below = (parent: string | null, depth: number): Row[] =>
+		(within.get(parent) ?? []).flatMap(([id, f]) => [
+			{
+				id,
+				title: titleIn(catalog, id),
+				description: [
+					f.description,
+					f.requires && `proven at "${f.requires}" or above (${f.levels!.join(' < ')})`,
+					f.optional && "optional: an implementation may leave it out, so it doesn't decide its parent",
+					f.retired && 'retired: no longer in the catalog'
+				]
+					.filter(Boolean)
+					.join('\n'),
+				retired: f.retired,
+				optional: f.optional,
+				parent: f.parent,
+				depth,
+				parts: within.has(id)
+			},
+			...below(id, depth + 1)
+		]);
+	return below(null, 0);
+}
 
 /** The features that have parts (DATA.md "Composition"). */
 export const parentsIn = (catalog: Catalog) => new Set(Object.values(catalog).flatMap((f) => f.parent ?? []));
