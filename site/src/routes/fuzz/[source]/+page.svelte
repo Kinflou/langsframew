@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import SourcePage from '#lib/SourcePage.svelte';
-	import FuzzChart from '#lib/FuzzChart.svelte';
-	import Shard from '#lib/Shard.svelte';
-	import VirtualTable from '#lib/VirtualTable.svelte';
+	import SourcePage from '#lib/components/source/SourcePage.svelte';
+	import FuzzChart from '#lib/components/source/FuzzChart.svelte';
+	import Shard from '#lib/components/source/Shard.svelte';
+	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import { fmtNum } from '#lib/data.svelte.ts';
 
 	interface Target {

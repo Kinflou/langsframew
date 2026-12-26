@@ -1,4 +1,4 @@
-import type { PickItem } from './VersionPicker.svelte';
+import type { PickItem } from './components/shared/VersionPicker.svelte';
 import type { Source } from './data.svelte';
 
 export function pickItems(s: Source, prefix = '', note?: string): PickItem[] {

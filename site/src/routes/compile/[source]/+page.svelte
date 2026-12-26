@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import MetricPage from '#lib/MetricPage.svelte';
+	import MetricPage from '#lib/components/source/MetricPage.svelte';
 	let id = $derived(page.params.source ?? '');
 </script>
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import RatioPage from '#lib/RatioPage.svelte';
+	import RatioPage from '#lib/components/ratio/RatioPage.svelte';
 	import { isRatioKind } from '#lib/data.svelte.ts';
 	let kind = $derived(page.params.kind ?? '');
 	let id = $derived(page.params.id ?? '');
