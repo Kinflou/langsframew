@@ -17,7 +17,8 @@
 //! ancestor of its commit) is skipped, so a slow run can't replace a newer
 //! one; that needs the history, so check out with `fetch-depth: 0`. A push
 //! that loses a race with another publish is retried on top of it, merging
-//! again: they never conflict.
+//! again: they never conflict. It is retried however often it loses, as each
+//! loss is another publish done, so any number of jobs can publish at once.
 //!
 //! With `merge`, a claims report may hold some of its columns only, such as the
 //! one target a job measured: each replaces that column of the published report,
@@ -29,16 +30,22 @@
 //! nothing; it needs no write access.
 
 //
+use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, HashMap};
+use std::hash::{BuildHasher, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 //
 use serde_json::{Map, Value, json};
 
 const REMOTE: &str = "origin";
+
+/// The pushes in a row that may fail with no other publish to explain it.
 const ATTEMPTS: u64 = 8;
+
 const NAME: &str = "github-actions[bot]";
 const EMAIL: &str = "41898282+github-actions[bot]@users.noreply.github.com";
 
@@ -338,10 +345,37 @@ pub struct Out {
 }
 
 pub fn main(reports: &[PathBuf], branch: &str, readme: Option<&Path>, merge: bool, dry_run: bool) -> Result<()> {
-    let git = Git::from_env();
+    publish(&Git::from_env(), reports, branch, readme, merge, dry_run, pause)
+}
 
-    for attempt in 1..=ATTEMPTS {
+/// How long to wait after `failed` pushes in a row: three seconds for each, give or take half, at
+/// random. Jobs that lost the same race would otherwise all come back at the same moment.
+fn pause(failed: u64) -> Duration {
+    // The standard library's only source of randomness: each state has its own keys.
+    let random = RandomState::new().build_hasher().finish() % 1000;
+
+    Duration::from_millis(failed * (1500 + random * 3))
+}
+
+pub fn publish(
+    git: &Git,
+    reports: &[PathBuf],
+    branch: &str,
+    readme: Option<&Path>,
+    merge: bool,
+    dry_run: bool,
+    pause: impl Fn(u64) -> Duration,
+) -> Result<()> {
+    let mut failed = 0;
+    let mut tried = None;
+
+    loop {
         let parent = git.fetch(branch)?;
+        // The branch moved: the last push failed because another publish got in first.
+        if tried.is_some_and(|t| t != parent) {
+            failed = 0;
+        }
+
         println!("{branch}: {}", parent.as_deref().unwrap_or("not created yet; this publish creates it"));
         let (commit, published) = git.build(parent.as_deref(), reports, readme, merge)?;
         let Some(commit) = commit else { return Ok(()) };
@@ -358,9 +392,13 @@ pub fn main(reports: &[PathBuf], branch: &str, readme: Option<&Path>, merge: boo
             return Ok(());
         }
 
-        println!("Push attempt {attempt} failed, retrying on the new head:\n{}", pushed.stderr);
-        std::thread::sleep(std::time::Duration::from_secs(attempt * 3));
-    }
+        failed += 1;
+        if failed == ATTEMPTS {
+            return Err(format!("couldn't push to {branch} in {ATTEMPTS} attempts:\n{}", pushed.stderr));
+        }
 
-    Err(format!("couldn't push to {branch} after {ATTEMPTS} attempts"))
+        println!("The push failed, retrying on the branch's head:\n{}", pushed.stderr);
+        std::thread::sleep(pause(failed));
+        tried = Some(parent);
+    }
 }

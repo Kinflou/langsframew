@@ -151,7 +151,9 @@ Neither a name nor an axis value may contain `/`.
 **When some targets take longer**, let each job publish its own column as it
 finishes: a report with that one subject, and `merge: true` on
 `publish-report`. The other columns stay as they were, and the site marks one
-that is still from an earlier commit. See the data contract's
+that is still from an earlier commit. See
+[Publishing from several jobs](CI.md#publishing-from-several-jobs) for which
+targets to publish apart and which together, and the data contract's
 [Columns published apart](../reference/DATA.md#columns-published-apart).
 
 **A subject that answers for part of the language only** names its role,

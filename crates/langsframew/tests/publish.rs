@@ -151,3 +151,66 @@ fn only_claims_merge() {
     let git = Git { dir: Some(d.path().to_path_buf()), vars: HashMap::new() };
     assert!(git.build(None, &[report], None, true).unwrap_err().contains("only claims merge"));
 }
+
+/// Publishes a report to `remote` without waiting between attempts: the result, and the pauses
+/// there would have been, each by the failures in a row before it.
+#[cfg(unix)]
+fn publish(dir: &Path, report: &Path, remote: &Path) -> (langsframew::Result<()>, Vec<u64>) {
+    sh(remote, &["init", "-q", "--bare"]);
+    sh(dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    let git = Git { dir: Some(dir.to_path_buf()), vars: HashMap::new() };
+    let pauses = std::cell::RefCell::new(Vec::new());
+    let pause = |failed| {
+        pauses.borrow_mut().push(failed);
+        std::time::Duration::ZERO
+    };
+    let result = langsframew::publish::publish(&git, &[report.to_path_buf()], "reports", None, false, false, pause);
+    (result, pauses.into_inner())
+}
+
+#[cfg(unix)]
+fn hook(path: PathBuf, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Twenty other publishes, each landing between this one's fetch and its push.
+#[cfg(unix)]
+#[test]
+fn a_lost_race_is_retried_however_often() {
+    let (d, report, _) = repo();
+    let remote = tempfile::tempdir().unwrap();
+    let r = remote.path().display();
+    hook(
+        d.path().join(".git/hooks/pre-push"),
+        &format!(
+            r#"unset GIT_DIR
+cd "{r}" || exit 1
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+n=$(git rev-list --count reports 2>/dev/null || echo 0)
+[ "$n" -lt 20 ] || exit 0
+tree=$(git mktree </dev/null)
+git update-ref refs/heads/reports "$(git commit-tree -m "other $n" $(git rev-parse -q --verify reports | sed 's/^/-p /') "$tree")""#
+        ),
+    );
+    let (result, pauses) = publish(d.path(), &report, remote.path());
+    result.unwrap();
+    assert_eq!(pauses, [1; 20]);
+    assert_eq!(sh(remote.path(), &["rev-list", "--count", "reports"]), "21");
+    assert_eq!(sh(remote.path(), &["ls-tree", "--name-only", "reports"]), "core.fuzz.json");
+}
+
+/// A push refused with no other publish on the branch, as without write access.
+#[cfg(unix)]
+#[test]
+fn a_refused_push_is_given_up_on() {
+    let (d, report, _) = repo();
+    let remote = tempfile::tempdir().unwrap();
+    hook(remote.path().join("hooks/pre-receive"), "echo no write access; exit 1");
+    let (result, pauses) = publish(d.path(), &report, remote.path());
+    let error = result.unwrap_err();
+    assert!(error.contains("no write access"), "{error}");
+    assert_eq!(pauses, [1, 2, 3, 4, 5, 6, 7]);
+}
