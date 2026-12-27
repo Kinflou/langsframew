@@ -9,7 +9,7 @@ import { featurePath, KINDS, RATIOS, sourcePath } from './src/lib/kinds.ts';
 // Prerender a shell for every source, matrix, feature, component and comparison the dataset has
 // (DATA.md: manifest.json). Sources added later still open through the 404.html fallback.
 function entries() {
-	const out: ('*' | `/${string}`)[] = ['*', '/component/'];
+	const out: ('*' | `/${string}`)[] = ['*', '/component/', '/implementation/'];
 	for (const { kind } of KINDS) out.push(`/${kind}/`);
 	for (const { path } of Object.values(RATIOS)) out.push(path);
 	const read = <T>(path: string) =>

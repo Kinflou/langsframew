@@ -246,6 +246,9 @@ implementation, in its own repository, joins it with one more source.
   alone, one per target when its subjects have a `target` axis, and the
   features whose verdict isn't the same in all of them. The matrix's column
   headings and the source's card lead to it.
+- `/implementation/` lists the sources by matrix. Below each matrix's are the
+  [comparisons](benchmarks.md) between them: those of two sources or more,
+  each a source of a component that is on the matrix.
 - A column is shown at the versions whose report lists it, so a subject that
   gains an axis (`clox`, then `clox[target=…]`) leaves its old column in the
   history only.

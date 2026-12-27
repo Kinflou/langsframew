@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 
 const manifest = JSON.parse(readFileSync(new URL('../build/data/manifest.json', import.meta.url), 'utf8')) as {
 	sources: { id: string; title: string; kind: string; matrix: string | null; status: string }[];
+	components: { sources: string[] }[];
+	comparisons: { id: string; against: { source: string }; sources: { source: string }[] }[];
 };
 const sources = manifest.sources.filter((s) => s.kind === 'conformance' && s.status === 'ok');
 
@@ -26,6 +28,46 @@ for (const s of sources) {
 		else expect(await own.count()).toBe(mine);
 	});
 }
+
+// The index has every matrix's sources below it, and leads to the matrix.
+test('the index lists the implementations by matrix', async ({ page }) => {
+	const all = manifest.sources.filter((s) => s.kind === 'conformance');
+	const matrices = [...new Set(all.map((s) => s.matrix!))];
+	await page.goto('implementation/');
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Implementations');
+	await expect(page.locator('header .entry.active')).toContainText('Testing');
+	await expect(page.locator('section[data-matrix]')).toHaveCount(matrices.length);
+	for (const m of matrices) {
+		const cards = page.locator(`section[data-matrix="${m}"] [data-source]`);
+		const ids = all.filter((s) => s.matrix === m).map((s) => s.id);
+		await expect(cards).toHaveCount(ids.length);
+		expect(await cards.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.source))).toEqual(ids);
+	}
+	await page.locator(`section[data-matrix="${matrices[0]}"] h2 a`).click();
+	await expect(page).toHaveURL(new RegExp(`/conformance/${matrices[0]}/$`));
+});
+
+// Only what compares a matrix's implementations with each other is below them: not one's numbers with its own, nor
+// with those of something that isn't on the matrix.
+test("a matrix's comparisons are between its implementations", async ({ page }) => {
+	const on = (matrix: string) => {
+		const ids = manifest.sources.filter((s) => s.matrix === matrix).map((s) => s.id);
+		return manifest.components.filter((c) => c.sources.some((id) => ids.includes(id)));
+	};
+	await page.goto('implementation/');
+	await expect(page.locator('section[data-matrix]').first()).toBeVisible();
+	for (const matrix of new Set(sources.map((s) => s.matrix!))) {
+		const shown = await page
+			.locator(`section[data-matrix="${matrix}"] [data-comparison]`)
+			.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.comparison));
+		const theirs = on(matrix).flatMap((c) => c.sources);
+		const expected = manifest.comparisons.filter((c) => {
+			const sides = [c.against, ...c.sources].map((s) => s.source);
+			return sides.some((s) => s !== sides[0]) && sides.every((s) => theirs.includes(s));
+		});
+		expect(shown.sort()).toEqual(expected.map((c) => c.id).sort());
+	}
+});
 
 // A column kept from an earlier version says which commit it was measured at; the others say nothing.
 test('a kept column names its commit', async ({ page }) => {

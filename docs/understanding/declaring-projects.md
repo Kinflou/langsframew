@@ -168,6 +168,7 @@ of those results are each binary's.
   feature in `lox/features.yaml` and one column per subject (`jlox`, `clox`,
   each with its axes).
 - `/implementation/lox-clox/`: one source's columns alone, one per target.
+  `/implementation/` lists both sources, with what compares them.
 - `/component/clox/`: clox's own page. It is marked as part of Lox and holds
   its claims, benchmarks and fuzz targets together. jlox has the same page,
   with only its claims.
