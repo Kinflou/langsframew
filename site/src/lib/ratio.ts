@@ -1,11 +1,22 @@
 // What the ratio pages compute (DATA.md "Comparisons"): each side's numbers by the work they measure, its ratios to
 // the reference, and how those are written and drawn.
-import type { Better, Comparison, Side } from './dataset.ts';
+import type { Better, Comparison, Manifest, Side } from './dataset.ts';
 import { fmtNum } from './format.ts';
 import type { Source } from './source.svelte.ts';
 
 /** A comparison's sides, the reference it is declared with first. */
 export const sidesOf = (c: Comparison): Side[] => [c.against, ...c.sources];
+
+/** The comparisons of a matrix's implementations with each other: of two sources or more, each of them a source of a
+ * component that is on the matrix. */
+export function comparisonsOn(m: Manifest, matrix: string): Comparison[] {
+	const on = new Set(m.sources.filter((s) => s.matrix === matrix).map((s) => s.id));
+	const theirs = new Set(m.components.filter((c) => c.sources.some((id) => on.has(id))).flatMap((c) => c.sources));
+	return m.comparisons.filter((c) => {
+		const sources = new Set(sidesOf(c).map((s) => s.source));
+		return sources.size > 1 && [...sources].every((id) => theirs.has(id));
+	});
+}
 
 /** What a side's `keys` leaves of a key, which the sides are matched by: what its wildcards stand for, joined by
  * `/`; null when the key isn't the side's. The same as the collector's `config::work`. */

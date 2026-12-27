@@ -26,7 +26,7 @@
 		{ label: 'CI', kinds: ['ci'] }
 	];
 
-	// A kind's menu section: its index, then each source (conformance: each matrix first).
+	// A kind's menu section: its index, then each source (conformance: each matrix, and the sources below them).
 	function section(m: Manifest, kind: Kind): Section {
 		const sources = m.sources.filter((s) => s.kind === kind);
 		const matrices = new Set(sources.map((s) => s.matrix).filter((x) => x !== null));
@@ -35,8 +35,13 @@
 			label: s.title,
 			note: s.status === 'ok' ? undefined : s.status
 		});
-		const items = [...[...matrices].map((x) => ({ href: `/conformance/${x}/`, label: x })), ...sources.map(item)];
-		return { label: kindLabel(kind), href: `/${kind}/`, items };
+		const heading = { label: kindLabel(kind), href: `/${kind}/` };
+		if (kind !== 'conformance') return { ...heading, items: sources.map(item) };
+		return {
+			...heading,
+			items: [...matrices].map((x) => ({ href: `/conformance/${x}/`, label: x })),
+			below: { label: 'Implementations', href: '/implementation/', items: sources.map(item) }
+		};
 	}
 
 	// A kind's column: its section, and below it the comparisons declared of it.
