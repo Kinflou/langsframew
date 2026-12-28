@@ -311,7 +311,7 @@
 	}
 	.at {
 		position: sticky;
-		top: 0;
+		top: var(--header, 0px);
 		z-index: 2;
 		margin-bottom: 12px;
 		padding: 2px 0 8px;

@@ -136,6 +136,10 @@
 		return () => clearInterval(timer);
 	});
 
+	// What sticks or is scrolled to goes below the header, whose height is by how many lines it wraps to.
+	let height = $state(0);
+	$effect(() => document.documentElement.style.setProperty('--header', `${height}px`));
+
 	// Dark unless the viewer chose light (app.html applies it before paint).
 	let light = $state(false);
 	onMount(() => (light = document.documentElement.dataset.theme === 'light'));
@@ -165,7 +169,7 @@
 	</div>
 {/snippet}
 
-<header>
+<header bind:offsetHeight={height}>
 	<a class="brand" href={under('/')}>{page.data.site.title}</a>
 	<nav>
 		{#each nav as e (e.label)}
@@ -232,7 +236,11 @@
 </main>
 
 <style>
+	/* Over the page and its popups, under a tip. */
 	header {
+		position: sticky;
+		top: 0;
+		z-index: 25;
 		display: flex;
 		flex-wrap: wrap;
 		gap: 4px 20px;
@@ -367,9 +375,6 @@
 	}
 	/* Narrow: the menu spans the header's width, its sections stacked. */
 	@media (max-width: 640px) {
-		header {
-			position: relative;
-		}
 		.entry {
 			position: static;
 		}
