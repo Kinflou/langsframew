@@ -1,5 +1,6 @@
 <script lang="ts">
-	// A matrix at one version, `?at=`: each column's history, its verdict on each feature, and the claim opened by `?cell=`.
+	// A matrix at one version, `?at=`: each column's verdict on each feature, the claim opened by `?cell=`, and each
+	// column's history.
 	import type { SvelteSet } from 'svelte/reactivity';
 	import type { UrlState } from '#lib/url.svelte.ts';
 	import {
@@ -9,6 +10,7 @@
 	import { featureHref, sourceHref } from '#lib/links.ts';
 	import type { Source } from '#lib/source.svelte.ts';
 	import Commit from '#lib/components/shared/Commit.svelte';
+	import PinnedScroll from '#lib/components/shared/PinnedScroll.svelte';
 	import VersionPicker from '#lib/components/shared/VersionPicker.svelte';
 	import Axes from './Axes.svelte';
 	import ClaimPanel from './ClaimPanel.svelte';
@@ -179,20 +181,7 @@
 		{/if}
 	</p>
 {/if}
-<div class="histories">
-	{#each columns as c, j (columnId(c))}
-		<VerdictHistory
-			title={c.name}
-			axes={c.axes}
-			versions={c.s.index.versions}
-			counts={histories[j]}
-			max={historyMax}
-			at={vs[c.k]}
-			onpick={(vi) => url.set({ at: versionKey(c.s, vi) })}
-		/>
-	{/each}
-</div>
-<div class="scroll">
+<PinnedScroll>
 	<table class="table matrix">
 		<thead>
 			<tr>
@@ -261,9 +250,23 @@
 			{/each}
 		</tbody>
 	</table>
-</div>
+</PinnedScroll>
 
 {#if cell}<ClaimPanel {matrix} {m} c={cell.c} feat={cell.feat} vi={vs[cell.c.k]} {url} />{/if}
+
+<div class="histories">
+	{#each columns as c, j (columnId(c))}
+		<VerdictHistory
+			title={c.name}
+			axes={c.axes}
+			versions={c.s.index.versions}
+			counts={histories[j]}
+			max={historyMax}
+			at={vs[c.k]}
+			onpick={(vi) => url.set({ at: versionKey(c.s, vi) })}
+		/>
+	{/each}
+</div>
 
 <style>
 	.matrix thead th.span {
@@ -310,6 +313,7 @@
 		position: sticky;
 		top: 0;
 		z-index: 2;
+		margin-bottom: 12px;
 		padding: 2px 0 8px;
 		background: var(--page);
 		border-bottom: 1px solid var(--border);

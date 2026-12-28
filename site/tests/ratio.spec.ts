@@ -269,3 +269,39 @@ test('a source reported per target has a column for each, at one version', async
 	await expect(page.getByRole('tab', { name: 'History' })).toBeVisible();
 	await expect(page.getByRole('tab', { name: 'Targets' })).toHaveCount(0);
 });
+
+test("the long table's scrollbars are along what scrolls only, and move it", async ({ page }) => {
+	test.skip(!comparisons.some((c) => c.id === 'runtime'), 'not the synthetic dataset');
+	await page.setViewportSize({ width: 480, height: 900 });
+	await page.goto('ratio/bench/runtime/');
+	const across = table(page).getByTestId('scrollbar-x');
+	const down = table(page).getByTestId('scrollbar-y');
+	await across.scrollIntoViewIfNeeded();
+	const corner = (await table(page).locator('thead .pin').boundingBox())!;
+	const x = (await across.boundingBox())!;
+	const y = (await down.boundingBox())!;
+	expect(Math.abs(x.x - (corner.x + corner.width))).toBeLessThanOrEqual(1);
+	expect(Math.abs(y.y - (corner.y + corner.height))).toBeLessThanOrEqual(1);
+	expect(x.x + x.width).toBeLessThanOrEqual(y.x + 1);
+	expect(y.y + y.height).toBeLessThanOrEqual(x.y + 1);
+
+	// Each to its end: the last column, then the last row, which wasn't rendered.
+	const names = table(page).locator('tbody th');
+	const first = await names.first().innerText();
+	await page.mouse.move(x.x + 2, x.y + x.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(x.x + x.width, x.y + x.height / 2);
+	await page.mouse.up();
+	const box = table(page).locator('.scroll');
+	await expect
+		.poll(() => box.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft))
+		.toBeLessThanOrEqual(1);
+	await page.mouse.move(y.x + y.width / 2, y.y + 2);
+	await page.mouse.down();
+	await page.mouse.move(y.x + y.width / 2, y.y + y.height);
+	await page.mouse.up();
+	await expect(names.first()).not.toHaveText(first);
+	const end = await names.last().boundingBox();
+	expect(Math.abs(end!.y + end!.height - x.y)).toBeLessThanOrEqual(1);
+	await expect(table(page).locator('thead .pin')).toBeInViewport({ ratio: 1 });
+});

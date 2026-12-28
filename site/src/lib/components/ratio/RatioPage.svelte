@@ -9,6 +9,7 @@
 	import PageTitle from '#lib/components/shared/PageTitle.svelte';
 	import LoadState from '#lib/components/shared/LoadState.svelte';
 	import LoadErrors from '#lib/components/shared/LoadErrors.svelte';
+	import PinnedScroll from '#lib/components/shared/PinnedScroll.svelte';
 	import VersionPicker from '#lib/components/shared/VersionPicker.svelte';
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import type { Comparison, RatioKind } from '#lib/dataset.ts';
@@ -316,7 +317,7 @@
 			<p class="secondary" data-testid="ratio-nothing">No {things}s in common.</p>
 		{:else}
 			<Tip>
-				<div class="scroll">
+				<PinnedScroll>
 					<table class="table sides" data-testid="ratio-sides">
 						<thead>
 							<tr>
@@ -412,7 +413,7 @@
 							{/each}
 						</tbody>
 					</table>
-				</div>
+				</PinnedScroll>
 				<p class="muted small">
 					Dot: the {byWhole ? 'whole build' : 'geometric mean'}. Line: from the lowest {things} to the highest.
 					Logarithmic scale, lowest first.
@@ -439,7 +440,7 @@
 					</div>
 				</div>
 				<div class={['benchmarks', { many: !both }]} data-testid="ratio-table">
-					<VirtualTable rows={listed} height={560} empty="No {things}'s name contains that.">
+					<VirtualTable rows={listed} height={560} pinned empty="No {things}'s name contains that.">
 						{#snippet header()}
 							<tr>
 								<th class="pin corner" scope="col" aria-sort={ariaSort('name')}>
