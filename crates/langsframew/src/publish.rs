@@ -6,10 +6,12 @@
 //! reports (`git log origin/reports -- rust.bench.json`), and a commit's raw
 //! URL keeps pointing at that report.
 //!
-//! The branch isn't the default branch, so no ruleset covers it, and nothing
-//! is ever pushed to the default branch. The workflows call this only on a
-//! push to the default branch, on `schedule`, and on `workflow_dispatch` from
-//! it; never on a pull request.
+//! It only adds commits to the branch, never a merge, so a ruleset there can
+//! block deletion, force pushes and merge commits. One that requires pull
+//! requests, status checks or signed commits would stop it. Nothing is ever
+//! pushed to the default branch. The workflows call this only on a push to the
+//! default branch, on `schedule`, and on `workflow_dispatch` from it; never on
+//! a pull request.
 //!
 //! A report names the commit it measured (`commit`), and the publish commit's
 //! message names the branch it was measured on: the run's `GITHUB_REF_NAME`,
