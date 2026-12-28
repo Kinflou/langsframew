@@ -16,6 +16,7 @@
   - [Conformance tests](setting-up/conformance.md)
   - [Fuzzing](setting-up/fuzzing.md)
   - [Benchmarks](setting-up/benchmarks.md)
+  - [Protecting the `reports` branch](setting-up/protecting-reports.md)
 
 # Reference
 

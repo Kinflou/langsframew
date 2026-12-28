@@ -117,6 +117,9 @@ checkout with `fetch-depth: 0`, and never from a pull request: see its
     reports: typescript.bench.json
 ```
 
+The branch's history is what the site shows, so
+[protect it](protecting-reports.md) from being deleted or rewritten.
+
 Reports measured the same way everywhere have actions that write them, each
 with its inputs in its `action.yml`:
 
