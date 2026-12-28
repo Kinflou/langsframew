@@ -137,7 +137,7 @@ never got a machine. None of its 2,018 Linux and Windows jobs had that problem.
 | What it stopped | What changed |
 |---|---|
 | One job published the claims of all 14 targets. In 5 of 20 runs on `main` it published none. | The four native targets each publish on their own, and the ten emulated on x86_64 Linux together. |
-| Pull requests couldn't be merged without their macOS check. | They are tested on Intel Macs, and Apple silicon once a week. |
+| Pull requests couldn't be merged without their macOS check. | They are tested on Intel Macs. Apple silicon is tested after the merge or once a week, depending on the repository. |
 | A development build of the VS Code extension failed for want of one package of six. | Development builds leave macOS out. Releases and dry runs still build it. |
 
 On 28 December the runtime's Apple silicon job got no machine, and neither did
