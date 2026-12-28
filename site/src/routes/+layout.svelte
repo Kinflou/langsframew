@@ -4,6 +4,8 @@
 	import { afterNavigate } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import type { ComponentInfo, Kind, Manifest, ManifestSource } from '#lib/dataset.ts';
+	import BuiltFrom from '#lib/components/shared/BuiltFrom.svelte';
+	import { ago } from '#lib/format.ts';
 	import { byType, isRatioKind, kindLabel, RATIOS, sourcePath } from '#lib/kinds.ts';
 	import { under } from '#lib/links.ts';
 	import { loadManifest } from '#lib/load.ts';
@@ -126,6 +128,14 @@
 		if (open && !(e.target as Element).closest?.('.entry')) open = null;
 	}
 
+	// The menu of when the site was built, and from what.
+	const UPDATED = 'Updated';
+	let now = $state(Date.now());
+	onMount(() => {
+		const timer = setInterval(() => (now = Date.now()), 60_000);
+		return () => clearInterval(timer);
+	});
+
 	// Dark unless the viewer chose light (app.html applies it before paint).
 	let light = $state(false);
 	onMount(() => (light = document.documentElement.dataset.theme === 'light'));
@@ -191,9 +201,31 @@
 			</div>
 		{/each}
 	</nav>
-	<button class="theme" onclick={toggleTheme} aria-label={light ? 'Switch to dark theme' : 'Switch to light theme'}>
-		{light ? 'Dark' : 'Light'}
-	</button>
+	<div class="end">
+		{#if manifest.value}
+			<div
+				class={['entry', { open: open === UPDATED }]}
+				role="none"
+				onpointerenter={(ev) => hover(ev, UPDATED)}
+				onpointerleave={(ev) => hover(ev, null)}
+				onfocusout={(ev) => leave(ev, UPDATED)}
+			>
+				<button class="toggle updated" aria-expanded={open === UPDATED} onclick={() => toggle(UPDATED)}>
+					Updated {ago(manifest.value.generated, now)}<span class="caret" aria-hidden="true">▾</span>
+				</button>
+				{#if open === UPDATED}
+					<div class="menu built"><BuiltFrom manifest={manifest.value} {now} /></div>
+				{/if}
+			</div>
+		{/if}
+		<button
+			class="theme"
+			onclick={toggleTheme}
+			aria-label={light ? 'Switch to dark theme' : 'Switch to light theme'}
+		>
+			{light ? 'Dark' : 'Light'}
+		</button>
+	</div>
 </header>
 <main>
 	{@render children()}
@@ -317,6 +349,22 @@
 		font-size: 0.85em;
 		color: var(--text-muted);
 	}
+	.end {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		margin-left: auto;
+	}
+	.updated {
+		font-size: 0.85em;
+	}
+	/* The last entry's menu opens towards the page. */
+	.menu.built {
+		flex-direction: column;
+		left: auto;
+		right: -12px;
+		width: max-content;
+	}
 	/* Narrow: the menu spans the header's width, its sections stacked. */
 	@media (max-width: 640px) {
 		header {
@@ -325,15 +373,16 @@
 		.entry {
 			position: static;
 		}
-		.menu {
+		.menu,
+		.menu.built {
 			flex-direction: column;
 			left: 16px;
 			right: 16px;
+			width: auto;
 			max-width: none;
 		}
 	}
 	.theme {
-		margin-left: auto;
 		font: inherit;
 		font-size: 0.85em;
 		color: var(--text-secondary);

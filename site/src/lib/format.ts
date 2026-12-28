@@ -9,6 +9,20 @@ export function shortDate(d: string | null) {
 	return d ? d.slice(0, 10) : '';
 }
 
+/** `2026-11-08 12:00 UTC`, of an ISO time in UTC. */
+export function utcTime(d: string) {
+	return `${d.slice(0, 10)} ${d.slice(11, 16)} UTC`;
+}
+
+/** How long before `now` (in milliseconds) a time was, in its largest whole unit: `4 h ago`. */
+export function ago(d: string, now: number): string {
+	const minutes = Math.floor((now - Date.parse(d)) / 60_000);
+	if (minutes < 1) return 'just now';
+	if (minutes < 60) return `${minutes} min ago`;
+	if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h ago`;
+	return `${Math.floor(minutes / (24 * 60))} days ago`;
+}
+
 export function fmtNum(v: Value | undefined): string {
 	if (v === null || v === undefined) return '–';
 	if (typeof v === 'string') return v;
