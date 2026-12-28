@@ -1,0 +1,82 @@
+name: release-platform
+
+# One platform's binary: built, then attached to the tag's release. release.yml
+# calls it per platform. Two jobs, so that the one that runs the dependencies'
+# code can't write to the repository.
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: The runner to build on.
+        type: string
+        required: true
+      target:
+        description: The target triple in the binary's name, which has to be the runner's own.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        if: runner.os == 'Linux'
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - run: tar -czf "langsframew-${GITHUB_REF_NAME#v}-$TARGET.tar.gz" -C target/release langsframew
+        env:
+          TARGET: ${{ inputs.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.os }}
+          path: langsframew-*.tar.gz
+          if-no-files-found: error
+
+  attach:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Runners of one target attach in turn, and the first one's binary stays:
+    # with another's checksum next to it, install.sh would refuse it.
+    concurrency:
+      group: attach-${{ github.ref_name }}-${{ inputs.target }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.os }}
+          path: dist
+      - name: Attach the binary
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          name="langsframew-${GITHUB_REF_NAME#v}-$TARGET.tar.gz"
+          attached="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')"
+          if grep -qxF "$name" <<<"$attached"; then
+            echo "$name is already attached"; exit 0
+          fi
+          sha256sum "$name" >"$name.sha256"
+          # The binary last: once it is there, so is its checksum.
+          gh release upload "$GITHUB_REF_NAME" --clobber "$name.sha256"
+          gh release upload "$GITHUB_REF_NAME" "$name"

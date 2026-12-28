@@ -1,8 +1,9 @@
 name: release
 
 # A `v*` tag (pushed, or made by creating its release) attaches a binary per
-# platform to its release, each with a `.sha256` next to it; the actions
-# download the one matching their crate version (.github/actions/install.sh).
+# platform to its release, each when it is built and with a `.sha256` next to
+# it; the actions download the one matching their crate version
+# (.github/actions/install.sh), and build from source until it is there.
 
 on:
   push:
@@ -12,22 +13,14 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
-          # Two pinned images for one target: capacity differs per image, and
-          # whichever is acquired supplies the binary.
-          - { os: macos-15, target: aarch64-apple-darwin }
-          - { os: macos-26, target: aarch64-apple-darwin }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+  # Before anything is built: the tag is right, and there is a release to attach to.
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
-        if: runner.os == 'Linux'
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,47 +32,32 @@ jobs:
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::tag $GITHUB_REF_NAME, but crates/langsframew is $version"; exit 1
           fi
-      - run: rustup toolchain install
-      - run: cargo test --locked
-      - run: cargo build --locked --release
-      - run: tar -czf "langsframew-${GITHUB_REF_NAME#v}-$TARGET.tar.gz" -C target/release langsframew
-        env:
-          TARGET: ${{ matrix.target }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ matrix.os }}
-          path: langsframew-*.tar.gz
-          if-no-files-found: error
-
-  # Attaches whatever built: hosted macOS runners are often never acquired
-  # (https://github.com/orgs/community/discussions/211885), and the actions
-  # build from source where there is no binary. Re-running the failed jobs
-  # attaches the rest. The Linux binaries are required.
-  release:
-    needs: build
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
-        with:
-          egress-policy: audit
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Attach the binaries
-        working-directory: dist
+      - name: The tag has a release
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
         run: |
-          for t in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
-            test -f "langsframew-${GITHUB_REF_NAME#v}-$t.tar.gz"
-          done
-          for f in *.tar.gz; do sha256sum "$f" >"$f.sha256"; done
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
-          gh release upload "$GITHUB_REF_NAME" --clobber ./*
+
+  # A workflow per platform, so that none waits for another: hosted macOS
+  # runners are often never acquired
+  # (https://github.com/orgs/community/discussions/211885).
+  platform:
+    name: ${{ matrix.os }}
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          # Two pinned images for one target: capacity differs per image, and
+          # whichever is built first supplies the binary.
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-26, target: aarch64-apple-darwin }
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-platform.yml
+    with:
+      os: ${{ matrix.os }}
+      target: ${{ matrix.target }}
