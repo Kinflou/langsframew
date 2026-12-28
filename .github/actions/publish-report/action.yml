@@ -30,6 +30,26 @@ inputs:
     description: Build the commit and print it, but push nothing.
     default: 'false'
 
+  site:
+    description: >
+      The workflow that builds the site, as `<owner>/<repository>/<workflow file>`.
+      It is started after a publish, so the site shows the report within
+      minutes, not at its next scheduled build. Needs `site-token`.
+    default: ''
+  site-token:
+    description: >
+      A token that may start that workflow: `actions: write` on its repository,
+      which the job's own token never has on another one. Without it the site
+      waits for its schedule.
+    default: ''
+
+outputs:
+  published:
+    description: >
+      `true` when a commit was pushed; empty on a dry run, and when the branch
+      had these reports or newer ones.
+    value: ${{ steps.publish.outputs.published }}
+
 runs:
   using: composite
   steps:
@@ -37,7 +57,8 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: bash "$GITHUB_ACTION_PATH/../install.sh"
-    - shell: bash
+    - id: publish
+      shell: bash
       env:
         REPORTS: ${{ inputs.reports }}
         BRANCH: ${{ inputs.branch }}
@@ -51,3 +72,18 @@ runs:
         [ "$DRY_RUN" = true ] && args+=(--dry-run)
         # shellcheck disable=SC2086 # reports are space-separated on purpose
         langsframew publish "${args[@]}" $REPORTS
+    # The report is published by now, so a site that can't be started is a
+    # warning: it shows the report at its next scheduled build.
+    - if: steps.publish.outputs.published == 'true' && inputs.site != ''
+      shell: bash
+      env:
+        SITE: ${{ inputs.site }}
+        GH_TOKEN: ${{ inputs.site-token }}
+      run: |
+        if [ -z "$GH_TOKEN" ]; then
+          echo "::notice::No site-token, so $SITE isn't started: the site shows this at its next scheduled build."
+        elif gh workflow run "${SITE##*/}" --repo "${SITE%/*}"; then
+          echo "Started $SITE."
+        else
+          echo "::warning::$SITE couldn't be started (has site-token expired?): the site shows this at its next scheduled build."
+        fi
