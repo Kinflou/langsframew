@@ -728,7 +728,7 @@ fn unpublished_path_missing() {
 #[test]
 fn manifest() {
     let m = read(&out().join("manifest.json"));
-    assert_eq!(m["format"], 11);
+    assert_eq!(m["format"], 12);
     assert_eq!(
         strs(&m["sources"], "id"),
         json!(["bench", "wire", "claims", "fuzz", "gone"]).as_array().unwrap().clone()
@@ -750,6 +750,54 @@ fn manifest() {
         json!([{"id": "wire", "description": "Wire features × runtimes.", "project": "lox"},
                {"id": "lang", "description": null, "project": "lox"}])
     );
+}
+
+/// What the dataset was built from: the newest report of the repository, whichever source has it,
+/// and the run, unless the output is to depend on the input only.
+#[test]
+fn built_from() {
+    let f = fixture();
+    let again = "
+  - id: again
+    kind: coverage
+    title: Of the same repository, by its other name
+    repo: r2
+    branch: reports
+    path: x.coverage.json
+";
+    let p = f.sources(&format!("{NEW_SOURCES}{again}"), "b.yaml");
+    let built = |name: &str, epoch: Option<&str>| {
+        let out = f.root.join(name);
+        let mut c = Command::new(env!("CARGO_BIN_EXE_langsframew"));
+        c.args(["collect", "--no-network", "--sources", p.to_str().unwrap(), "--out", out.to_str().unwrap()])
+            .args(["--local", &f.local(), "--local", &format!("r2={}", f.clone.display())])
+            .env("GITHUB_SERVER_URL", "https://github.com")
+            .env("GITHUB_REPOSITORY", "o/observatory")
+            .env("GITHUB_RUN_ID", "7")
+            .env_remove("SOURCE_DATE_EPOCH");
+        if let Some(e) = epoch {
+            c.env("SOURCE_DATE_EPOCH", e);
+        }
+        assert!(c.output().unwrap().status.success());
+        (read(&out.join("manifest.json")), out)
+    };
+    let (m, out) = built("o-run", None);
+    assert_eq!(m["run"], "https://github.com/o/observatory/actions/runs/7");
+
+    let versions: Vec<Value> = ["bench", "wire", "claims", "fuzz", "size", "compile", "cov", "again"]
+        .iter()
+        .filter_map(|id| load(&out, id).1)
+        .map(|i| i["versions"].as_array().unwrap().last().unwrap().clone())
+        .collect();
+    let newest = versions.iter().map(|v| v["date"].as_str().unwrap()).max().unwrap();
+    let reports = m["reports"].as_array().unwrap();
+    assert_eq!(strs(&m["reports"], "repo"), ["r"]);
+    assert_eq!(reports[0]["published"], newest);
+    assert!(versions.iter().any(|v| v["date"] == newest && v["commit"] == reports[0]["commit"]), "{reports:?}");
+
+    let (fixed, _) = built("o-fixed", Some("0"));
+    assert_eq!((&fixed["run"], &fixed["generated"]), (&Value::Null, &json!("1970-01-01T00:00:00Z")));
+    assert_eq!(fixed["reports"], m["reports"]);
 }
 
 #[test]

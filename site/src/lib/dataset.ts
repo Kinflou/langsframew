@@ -1,6 +1,6 @@
-// The dataset's files as DATA.md describes them (format 11): types only, and the format itself.
+// The dataset's files as DATA.md describes them (format 12): types only, and the format itself.
 
-export const FORMAT = 11;
+export const FORMAT = 12;
 
 export type Kind = 'bench' | 'fuzz' | 'conformance' | 'size' | 'coverage' | 'compile' | 'ci';
 
@@ -82,9 +82,21 @@ export interface Comparison {
 	sources: Side[];
 }
 
+/** A repository's newest report: the commit it measured, and when it was published. */
+export interface NewestReport {
+	repo: string;
+	url: string;
+	commit: string;
+	published: string;
+}
+
 export interface Manifest {
 	format: number;
 	generated: string;
+	/** The GitHub Actions run that wrote it, null elsewhere. */
+	run: string | null;
+	/** One per repository with reports, the newest first. */
+	reports: NewestReport[];
 	site: Site;
 	/** The declared comparisons, in the sources file's order. */
 	comparisons: Comparison[];

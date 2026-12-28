@@ -187,10 +187,43 @@ pub fn reset_out(out: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(out)
 }
 
-fn now_utc() -> String {
-    let epoch = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|e| e.parse::<i64>().ok());
+/// The time `SOURCE_DATE_EPOCH` sets, for output that depends on the input only.
+fn fixed_time() -> Option<chrono::DateTime<chrono::Utc>> {
+    let epoch = std::env::var("SOURCE_DATE_EPOCH").ok()?.parse().ok()?;
 
-    super::iso(epoch.and_then(|e| chrono::DateTime::from_timestamp(e, 0)).unwrap_or_else(chrono::Utc::now))
+    chrono::DateTime::from_timestamp(epoch, 0)
+}
+
+/// The GitHub Actions run this is, if it is one.
+fn run_url() -> Option<String> {
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+
+    Some(format!("{}/{}/actions/runs/{}", var("GITHUB_SERVER_URL")?, var("GITHUB_REPOSITORY")?, var("GITHUB_RUN_ID")?))
+}
+
+/// The newest report of each repository, newest first (DATA.md "`manifest.json`").
+/// One declared more than once, as for releases of its own, goes by the name its
+/// first source has. `ci` sources have runs, not reports.
+fn newest_reports(out: &Path, entries: &[Value]) -> std::io::Result<Vec<Value>> {
+    let mut newest: BTreeMap<String, Value> = BTreeMap::new();
+
+    for e in entries.iter().filter(|e| e["status"] == "ok" && e["kind"] != "ci") {
+        let index = summary::read_json(&out.join(e["index"].as_str().expect("an index path")))?;
+        let Some(v) = index["versions"].as_array().and_then(|v| v.last()) else { continue };
+        let url = index["repo_url"].as_str().expect("a repository's URL");
+        let report = newest
+            .entry(url.to_string())
+            .or_insert_with(|| json!({"repo": e["repo"], "url": url, "commit": null, "published": null}));
+        if report["published"].as_str() < v["date"].as_str() {
+            report["commit"] = v["commit"].clone();
+            report["published"] = v["date"].clone();
+        }
+    }
+
+    let mut newest: Vec<Value> = newest.into_values().collect();
+    newest.sort_by(|a, b| b["published"].as_str().cmp(&a["published"].as_str()));
+
+    Ok(newest)
 }
 
 pub fn write_manifest(
@@ -203,8 +236,11 @@ pub fn write_manifest(
     components: &[Component],
 ) -> std::io::Result<()> {
     let components = components.iter().map(|c| write_component(out, entries, c)).collect::<Result<Vec<_>, _>>()?;
+    let fixed = fixed_time();
     let manifest = json!({
-        "format": super::FORMAT, "generated": now_utc(), "sources": entries,
+        "format": super::FORMAT, "generated": super::iso(fixed.unwrap_or_else(chrono::Utc::now)),
+        "run": if fixed.is_none() { run_url() } else { None },
+        "reports": newest_reports(out, entries)?, "sources": entries,
         "summary": summary::write_summary(out, entries, comparisons)?, "site": site,
         "comparisons": comparisons, "projects": projects, "matrices": matrices,
         "components": components,

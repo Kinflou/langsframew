@@ -299,8 +299,11 @@ byte-identical output and the same names. Paths inside files are relative to
 
 ```json
 {
-  "format": 11,
+  "format": 12,
   "generated": "2026-11-08T12:00:00Z",
+  "run": "https://github.com/example/observatory/actions/runs/1234567890",
+  "reports": [ { "repo": "runtime", "url": "https://github.com/example/runtime",
+                 "commit": "3f2a…", "published": "2026-11-08T11:52:10Z" } ],
   "summary": "sources/summary.9c41….json",
   "site": { "title": "Example Observatory" },
   "comparisons": [ { "id": "runtimes", "kind": "bench", "title": "Runtimes",
@@ -329,6 +332,13 @@ byte-identical output and the same names. Paths inside files are relative to
 `site`, `projects` and `matrices` are `site`, `project` and `matrix` as
 configured, with the defaults filled in (a missing `description` is `null`; a project's `catalog` is left out). The site reads them at build time, and uses the
 defaults only when there is no dataset.
+
+`generated`, `run` and `reports` say when the dataset was written and from what;
+the site's header shows them. `run` is the GitHub Actions run that wrote it,
+`null` elsewhere. `reports` has the newest report of each repository, the newest
+first: the `commit` it measured, and when it was `published` to the reports
+branch. Repositories declared with the same `url` are one, by the name its first
+source has. `ci` sources read runs, so a repository with nothing else isn't in it.
 
 A source that fails for any reason (unreachable, no versions, a report that
 doesn't parse) is `"unpublished"` with a `reason`; the run still succeeds. The
@@ -1154,7 +1164,8 @@ langsframew collect [--sources sources.yaml] --out site/static/data \
   unpublished.
 
 - `generated` in the manifest is the current time, or `SOURCE_DATE_EPOCH`
-  when that is set (the only non-deterministic byte in the output).
+  when that is set; `run` is `null` then. Nothing else in the output depends on
+  anything but the input.
 
 - `--out/sources/` is deleted at the start of every run, so stale hashed files
   don't pile up; nothing else outside it is removed.
