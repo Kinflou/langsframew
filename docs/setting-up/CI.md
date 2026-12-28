@@ -25,6 +25,12 @@ on:
 permissions:
   contents: read
 
+# One build at a time. Of those waiting, GitHub keeps the last, which collects
+# every report published until then.
+concurrency:
+  group: site
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -65,6 +71,38 @@ example, a frequent schedule can collect with `--no-network` and
 `SOURCE_DATE_EPOCH=0`, and build only when the manifest's hash differs from
 the last deployed one (every data file's content reaches it); the Comline
 Observatory's `site.yml` does this.
+
+
+### Showing a report once it's published
+
+The site shows the reports there were when it was built. A schedule alone
+leaves it behind for hours: GitHub starts scheduled runs when it has room for
+them, and skips many. One asked for every 15 minutes ran every four hours or
+so, and once only after seven.
+
+So let the publish start the build, and keep the schedule for when that fails
+and for `ci` sources, which nothing publishes:
+
+```yaml
+- uses: Kinflou/langsframew/.github/actions/publish-report@v0.19.1
+  with:
+    reports: typescript.bench.json
+    site: example/observatory/site.yml
+    site-token: ${{ secrets.OBSERVATORY_TOKEN }}
+```
+
+`site` is the config repository's workflow, which needs the
+`workflow_dispatch` trigger. It is started only when the publish pushed
+something. A job's own token can't start a workflow of another repository, so
+`site-token` is one you make: a
+[fine-grained personal access token](https://github.com/settings/personal-access-tokens/new),
+or a GitHub App's, for the config repository alone, with the permission
+**Actions: read and write**. It can manage that repository's workflows and
+their runs, and can't change its files. Save it as a secret of the organization,
+or of each repository that publishes.
+
+A token that is missing or has expired doesn't fail the publish: the step says
+so, and the report waits for the site's schedule.
 
 
 ### Producing reports

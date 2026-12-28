@@ -214,3 +214,25 @@ fn a_refused_push_is_given_up_on() {
     assert!(error.contains("no write access"), "{error}");
     assert_eq!(pauses, [1, 2, 3, 4, 5, 6, 7]);
 }
+
+/// The step's output says whether there is something new on the branch, for what starts the site's build.
+#[test]
+fn a_publish_says_that_it_published() {
+    let (d, report, _) = repo();
+    let remote = tempfile::tempdir().unwrap();
+    sh(remote.path(), &["init", "-q", "--bare"]);
+    sh(d.path(), &["remote", "add", "origin", remote.path().to_str().unwrap()]);
+    let output = d.path().join("output");
+    let vars = HashMap::from([("GITHUB_OUTPUT".to_string(), output.display().to_string())]);
+    let git = Git { dir: Some(d.path().to_path_buf()), vars };
+    let published = |dry_run| {
+        std::fs::write(&output, "before=1\n").unwrap();
+        let pause = |_| std::time::Duration::ZERO;
+        let reports = std::slice::from_ref(&report);
+        langsframew::publish::publish(&git, reports, "reports", None, false, dry_run, pause).unwrap();
+        std::fs::read_to_string(&output).unwrap()
+    };
+    assert_eq!(published(true), "before=1\n");
+    assert_eq!(published(false), "before=1\npublished=true\n");
+    assert_eq!(published(false), "before=1\n"); // the branch has it already
+}

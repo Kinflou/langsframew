@@ -26,12 +26,16 @@
 //! "conformance"). So a target publishes as soon as it is done. A column is
 //! skipped, as a report is, when the published one measured a newer commit.
 //!
+//! In GitHub Actions, a publish that pushed sets the step's output `published`
+//! to `true`, for what is to follow it only then.
+//!
 //! A dry run builds the commit and prints what it would push, and pushes
 //! nothing; it needs no write access.
 
 //
 use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, HashMap};
+use std::fs::OpenOptions;
 use std::hash::{BuildHasher, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -67,6 +71,14 @@ impl Git {
 
     fn var(&self, k: &str) -> Option<&str> {
         self.vars.get(k).map(String::as_str)
+    }
+
+    /// Set the step's output `name`, in GitHub Actions.
+    fn output(&self, name: &str, value: &str) -> Result<()> {
+        let Some(path) = self.var("GITHUB_OUTPUT").filter(|p| !p.is_empty()) else { return Ok(()) };
+        let mut file = OpenOptions::new().append(true).create(true).open(path).map_err(|e| format!("{path}: {e}"))?;
+
+        writeln!(file, "{name}={value}").map_err(|e| format!("{path}: {e}"))
     }
 
     pub fn run(&self, args: &[&str], input: Option<&str>) -> Result<Out> {
@@ -389,7 +401,7 @@ pub fn publish(
         let pushed = git.run(&["push", REMOTE, &format!("{commit}:refs/heads/{branch}")], None)?;
         if pushed.code == 0 {
             println!("Pushed {commit} to {branch}.");
-            return Ok(());
+            return git.output("published", "true");
         }
 
         failed += 1;
