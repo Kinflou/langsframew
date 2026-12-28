@@ -101,7 +101,7 @@ jobs:
           merge-multiple: true
       - run: |
           jq -s '.[0] + { subjects: map(.subjects[]) }' measured/*.json >clox.claims.json
-      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.20.1
+      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.20.2
         with:
           reports: clox.claims.json
           merge: true
