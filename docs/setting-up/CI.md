@@ -117,6 +117,9 @@ checkout with `fetch-depth: 0`, and never from a pull request: see its
     reports: typescript.bench.json
 ```
 
+The branch's history is what the site shows, so
+[protect it](protecting-reports.md) from being deleted or rewritten.
+
 Reports measured the same way everywhere have actions that write them, each
 with its inputs in its `action.yml`:
 
@@ -154,7 +157,7 @@ Gungraun and Criterion, or your own harness; gated, if you want, by
 own.
 
 A report measured on many targets needn't wait for all of them: see
-[Publishing from several jobs](#publishing-from-several-jobs).
+[When a runner never comes](missing-runners.md).
 
 The coverage, compile and bench actions expect the Rust toolchain to be set
 up already, and the bench actions valgrind too. Every action runs the
@@ -166,99 +169,14 @@ cargo. `ci` sources need no producer: the collector reads the GitHub API.
 
 ### Publishing from several jobs
 
-When a matrix of jobs measures many targets, decide what may hold back what.
-GitHub doesn't always have a runner to spare: a macOS job can wait half an
-hour, then fail without having started. If one job `needs` the whole matrix and
-publishes everything, that target keeps every other from being published, and
-the site goes on showing an older commit, with nothing to say why.
-
-- **Publish apart what may not arrive.** A target on a runner that is often
-  busy publishes its own part when it finishes. Claims can be published a
-  column at a time, with `merge: true`: a target that wasn't measured keeps its
-  last column, which the site marks with its commit. Other reports are
-  published whole, so give such a target a report, and a source, of its own.
-- **Publish together what arrives together.** Targets on the same kind of
-  runner, such as those emulated on x86_64 Linux, can share one publish, and so
-  one commit on the `reports` branch. With `if: ${{ !cancelled() }}`, it
-  publishes the columns there are, and a target that failed holds back only
-  its own.
-- **Don't let a waiting run hold back the next.** Runs in one `concurrency`
-  group wait for each other, and a job waiting for a runner counts as running.
-  Give each target its own group, and keep what waits for a rare runner in a
-  workflow apart from the other reports.
-
 Any number of jobs may publish at once. `publish-report` puts its commit on top
 of whichever was first, as often as it takes, and skips a result older than the
 published one.
 
-A job that `needs` a matrix waits for all of it, so a target that publishes
-apart has its two jobs in a workflow of its own, which the matrix calls:
-
-```yaml
-name: claims
-on:
-  push:
-    branches: [main]
-
-permissions:
-  contents: read
-
-jobs:
-  # Each publishes when it finishes.
-  native:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { target: aarch64-macos, os: macos-15 }
-          - { target: x86_64-windows, os: windows-2025 }
-    concurrency:                     # a newer commit replaces a target's run
-      group: claims-${{ matrix.target }}
-      cancel-in-progress: true
-    permissions:
-      contents: write
-    uses: ./.github/workflows/claims-target.yml   # measures, then publishes with `merge: true`
-    with:
-      target: ${{ matrix.target }}
-      os: ${{ matrix.os }}
-
-  emulated:
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [s390x-linux, powerpc-linux, armv5te-linux]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - run: ./tools/claims.sh ${{ matrix.target }} >${{ matrix.target }}.json
-      - uses: actions/upload-artifact@v7
-        with:
-          name: emulated-${{ matrix.target }}
-          path: ${{ matrix.target }}.json
-
-  # Those that were measured, in one commit.
-  publish:
-    needs: emulated
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: emulated-*
-          path: measured
-          merge-multiple: true
-      - run: |
-          jq -s '.[0] + { subjects: map(.subjects[]) }' measured/*.json >clox.claims.json
-      - uses: Kinflou/langsframew/.github/actions/publish-report@v0.20.1
-        with:
-          reports: clox.claims.json
-          merge: true
-```
+Decide what may hold back what, though. If one job waits for every target and
+publishes them all, a target that never gets a machine keeps the others from
+being published: see [When a runner never comes](missing-runners.md), which has
+a workflow to start from.
 
 
 ### Versions

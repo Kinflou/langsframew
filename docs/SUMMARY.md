@@ -16,6 +16,8 @@
   - [Conformance tests](setting-up/conformance.md)
   - [Fuzzing](setting-up/fuzzing.md)
   - [Benchmarks](setting-up/benchmarks.md)
+  - [When a runner never comes](setting-up/missing-runners.md)
+  - [Protecting the `reports` branch](setting-up/protecting-reports.md)
 
 # Reference
 
