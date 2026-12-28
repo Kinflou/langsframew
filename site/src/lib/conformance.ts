@@ -1,5 +1,5 @@
 // What the conformance pages share: a matrix's sources, their columns, the claims in them and their verdicts.
-import type { Feature, Flag, Lowered, Value } from './dataset.ts';
+import type { Claim, Feature, Flag, Lowered, Value } from './dataset.ts';
 import { under } from './links.ts';
 import { errText, loadManifest } from './load.ts';
 import { pickItems } from './pick.ts';
@@ -23,6 +23,21 @@ export const isFlag = (f: string): f is Flag => f in FLAGS;
 
 /** `why` as a line: `t2: missing, proptest/p: failing`. */
 export const whyText = (l: Lowered) => l.why.map((w) => (w.key ? `${w.key}: ${w.reason}` : w.reason)).join(', ');
+
+/** What says which tests a claim has; nothing, when its report doesn't. */
+export type Tested = Partial<Pick<Claim, 'proven_by' | 'failing' | 'absent'>> | null | undefined;
+
+/** A claim's tests, each once, as they're shown: those that passed, ✕ those that failed (`proven_by` may have them
+ * too), and ∅ the catalog's it didn't run (DATA.md "Verdicts"). */
+export function testsOf(claim: Tested) {
+	const failing = claim?.failing ?? [];
+	const passed = (claim?.proven_by ?? []).filter((t) => !failing.includes(t));
+	return [
+		...passed.map((t) => ({ t, text: t, cls: '' })),
+		...failing.map((t) => ({ t, text: `✕ ${t}`, cls: 'failing' })),
+		...(claim?.absent ?? []).map((t) => ({ t, text: `∅ ${t}`, cls: 'absent' }))
+	];
+}
 
 /** Whether test `id` is one a catalog's `tests` entry names (DATA.md "Catalogs"): an exact id, or a
  * glob whose `*`, `?` and `[…]` stay within a `/` segment and whose `**` crosses them. */

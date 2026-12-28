@@ -1,8 +1,9 @@
 <script lang="ts">
 	// /component/<id>/: everything that is one binary's or library's own (DATA.md
-	// "Components"). Its features by group, each column's verdict with the tests that
-	// prove it; then, per source, the newest value of each of its benchmarks, fuzz
-	// targets, artifacts, crates and workflows. Every row links to its source's page.
+	// "Components"). Its features by group, each column's verdict with a count of its
+	// tests, which opens them, and those that failed or didn't run; then, per source, the
+	// newest value of each of its benchmarks, fuzz targets, artifacts, crates and
+	// workflows. Every row links to its source's page.
 	import { page } from '$app/state';
 	import PageTitle from '#lib/components/shared/PageTitle.svelte';
 	import LoadState from '#lib/components/shared/LoadState.svelte';
@@ -10,6 +11,7 @@
 	import VirtualTable from '#lib/components/shared/VirtualTable.svelte';
 	import Axes from '#lib/components/conformance/Axes.svelte';
 	import Tests from '#lib/components/conformance/Tests.svelte';
+	import TestCount from '#lib/components/conformance/TestCount.svelte';
 	import Flags from '#lib/components/conformance/Flags.svelte';
 	import Verdict from '#lib/components/conformance/Verdict.svelte';
 	import FileLink from '#lib/components/shared/FileLink.svelte';
@@ -241,7 +243,15 @@
 												<a class="state" href={matrixHref(sec.matrix, c, f.id)}>
 													<Verdict {v} /><Flags flags={Object.keys(claim?.flags ?? {})} />
 												</a>
-												<Tests {claim} locs={locs[c.s.index.id]} />
+												<TestCount
+													{claim}
+													locs={locs[c.s.index.id]}
+													title="{f.title} · {c.title}"
+												/>
+												<Tests
+													claim={{ ...claim, proven_by: null }}
+													locs={locs[c.s.index.id]}
+												/>
 											{/if}
 										</td>
 									{/each}
