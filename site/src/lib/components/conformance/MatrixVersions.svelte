@@ -4,6 +4,7 @@
 	import { columnId, loadVersions, valueAt, versionsAt, type MatrixData } from '#lib/conformance.ts';
 	import { labelOf } from '#lib/pick.ts';
 	import PickList from '#lib/components/shared/PickList.svelte';
+	import PinnedScroll from '#lib/components/shared/PinnedScroll.svelte';
 	import Verdict from './Verdict.svelte';
 
 	let { m, url }: { m: MatrixData; url: UrlState } = $props();
@@ -16,7 +17,7 @@
 </script>
 
 <PickList items={m.items} {keys} {url} />
-<div class="scroll">
+<PinnedScroll>
 	<table class="table matrix">
 		<thead>
 			<tr>
@@ -37,4 +38,4 @@
 			{/each}
 		</tbody>
 	</table>
-</div>
+</PinnedScroll>

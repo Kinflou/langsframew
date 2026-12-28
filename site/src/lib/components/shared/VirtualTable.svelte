@@ -1,11 +1,13 @@
 <script lang="ts" generics="T">
 	// Only the visible rows (plus a small overscan) are in the DOM.
 	import type { Snippet } from 'svelte';
+	import PinnedScroll from './PinnedScroll.svelte';
 
 	let {
 		rows,
 		rowHeight = 28,
 		height = 420,
+		pinned = false,
 		header,
 		row,
 		empty = 'Nothing to show.'
@@ -13,6 +15,8 @@
 		rows: T[];
 		rowHeight?: number;
 		height?: number;
+		/** Whether its first column is a `.pin`. */
+		pinned?: boolean;
 		header: Snippet;
 		row: Snippet<[T, number]>;
 		empty?: string;
@@ -25,7 +29,7 @@
 	let visible = $derived(rows.slice(start, end));
 </script>
 
-<div class="vt" style:max-height="{height}px" onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
+{#snippet table()}
 	<table class="table">
 		<thead>{@render header()}</thead>
 		<tbody>
@@ -40,11 +44,21 @@
 			{/if}
 		</tbody>
 	</table>
+{/snippet}
+
+<div class="vt">
+	{#if pinned}
+		<PinnedScroll {height} bind:top={scrollTop}>{@render table()}</PinnedScroll>
+	{:else}
+		<div class="box" style:max-height="{height}px" onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}>
+			{@render table()}
+		</div>
+	{/if}
 </div>
 <p class="count muted">{rows.length.toLocaleString('en-US')} rows</p>
 
 <style>
-	.vt {
+	.box {
 		overflow: auto;
 		border: 1px solid var(--border);
 		border-radius: 6px;

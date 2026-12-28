@@ -107,5 +107,38 @@ test('the feature column stays over the scrolled columns', async ({ page }) => {
 			nameOnTop: el.closest('tr')!.querySelector('th')!.contains(top)
 		};
 	});
-	expect(seen).toEqual({ tile: 20, header: 1, nameOnTop: true });
+	expect(seen).toEqual({ tile: 20, header: 0, nameOnTop: true });
+});
+
+// The features' names don't scroll, so the scrollbar isn't under them.
+test('the scrollbar is under the scrolled columns only, and moves with them', async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 900 });
+	await page.goto(`conformance/${sources[0].matrix}/`);
+	const bar = page.getByTestId('scrollbar-x');
+	await bar.scrollIntoViewIfNeeded();
+	const box = page.locator('.scroll', { has: page.locator('table.matrix') });
+	const at = (await bar.boundingBox())!;
+	const names = (await page.locator('thead .pin').boundingBox())!;
+	const table = (await box.boundingBox())!;
+	expect(Math.abs(at.x - (names.x + names.width))).toBeLessThanOrEqual(1);
+	expect(Math.abs(at.x + at.width - (table.x + table.width))).toBeLessThanOrEqual(1);
+
+	// Held by its edge, the thumb goes as far as the pointer does, also off the bar, and stops at its end.
+	const moved = async () => Math.round((await bar.locator('.thumb').boundingBox())!.x - at.x);
+	const y = at.y + at.height / 2;
+	await page.mouse.move(at.x + 2, y);
+	await page.mouse.down();
+	expect(await moved()).toBe(0);
+	await page.mouse.move(at.x + 22, y);
+	await expect.poll(moved).toBe(20);
+	await page.mouse.move(at.x + at.width, y - 100);
+	await page.mouse.up();
+	const unseen = () => box.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft);
+	await expect.poll(unseen).toBeLessThanOrEqual(1);
+
+	await box.evaluate((el) => (el.scrollLeft = 0));
+	await expect.poll(moved).toBe(0);
+	// Let go, it no longer follows the pointer.
+	await page.mouse.move(at.x + 22, y);
+	expect(await moved()).toBe(0);
 });
