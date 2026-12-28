@@ -363,6 +363,7 @@
 		flex-direction: column;
 		left: auto;
 		right: -12px;
+		width: max-content;
 	}
 	/* Narrow: the menu spans the header's width, its sections stacked. */
 	@media (max-width: 640px) {
@@ -377,6 +378,7 @@
 			flex-direction: column;
 			left: 16px;
 			right: 16px;
+			width: auto;
 			max-width: none;
 		}
 	}

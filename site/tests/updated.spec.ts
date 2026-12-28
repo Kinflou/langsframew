@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 const manifest = JSON.parse(readFileSync(new URL('../build/data/manifest.json', import.meta.url), 'utf8')) as {
@@ -36,15 +36,25 @@ test('its menu says when, and lists the newest report of each repository', async
 	await expect(menu).toHaveCount(0);
 });
 
-test('on a narrow screen the menu fits', async ({ page }) => {
-	await page.setViewportSize({ width: 360, height: 740 });
+/** The menu of a site whose repositories have long names. */
+async function longNames(page: Page) {
 	await page.route('**/data/manifest.json', (route) => {
 		const reports = manifest.reports.map((r) => ({ ...r, repo: 'a-typescript-generator-with-a-long-name' }));
 		return route.fulfill({ json: { ...manifest, reports } });
 	});
 	await page.goto('');
 	await page.getByRole('button', { name: 'Updated' }).click();
-	const menu = page.locator('.menu');
+	return page.locator('.menu');
+}
+
+test('on a wide screen a name stays on one line', async ({ page }) => {
+	const name = (await longNames(page)).locator('tbody a').first();
+	expect(await name.evaluate((a) => a.getClientRects().length)).toBe(1);
+});
+
+test('on a narrow screen the menu fits', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	const menu = await longNames(page);
 	const box = (await menu.boundingBox())!;
 	expect(box.x).toBeGreaterThanOrEqual(0);
 	expect(box.x + box.width).toBeLessThanOrEqual(360);
